@@ -1,0 +1,195 @@
+import * as THREE from 'three';
+import { buildHands, GRIP, WRIST } from './hands';
+import { matter, matterMaterial } from './matter';
+import { ANKLE, buildHead, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
+import { mirror } from './sculpt';
+import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
+import type { World } from './world';
+
+export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean }
+export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge';
+
+const GRAVITY = 12;
+
+export class Bike {
+  readonly group = new THREE.Group();
+  readonly position = new THREE.Vector3();
+  heading = 0; speed = 0; pedalling = false; airborne = false; airTime = 0;
+  onEvent: (e: BikeEvent, strength: number) => void = () => {};
+  private rise = 0; private steer = 0; private lean = 0; private pitch = 0; private crank = 0; private roll = 0; private stuck = 0;
+  private frame = new THREE.Group(); private rake = new THREE.Group(); private front = new THREE.Group(); private trunk = new THREE.Group(); private head = new THREE.Group();
+  private wheels: THREE.Object3D[] = []; private cranks!: THREE.Mesh; private hands!: THREE.Mesh; private shoes: THREE.Mesh[] = [];
+  private limbs = new Limbs(); private body: THREE.Mesh[] = []; private arms!: THREE.Mesh;
+  /** 0..1: fingers on the levers, and seconds since the bell was struck. */
+  private braking = 0; private struck = 9; private turned = 0; private first = false; private stand = 0;
+  /** Extra movement in the first person: how far the frame is shaken by the road, in metres. */
+  shake = 0; swing = 1;
+  readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4);
+
+  /** `bare`: physics only, without anything to look at; for the robot, which takes hundreds of thousands of steps. */
+  constructor(private world: World, private bare = false) {
+    if (!bare) this.build();
+    this.group.add(this.frame);
+  }
+
+  private build() {
+    const material = matterMaterial();
+    const solid = (g: THREE.BufferGeometry, to: THREE.Object3D) => { const o = new THREE.Mesh(g, material); o.castShadow = o.receiveShadow = true; to.add(o); return o; };
+    solid(buildFrame(), this.frame);
+    const rear = solid(buildWheel(true), this.frame); rear.position.set(0, WHEEL, REAR);
+    // Everything that turns with the handlebar swings around the tilted steering axis; the parts are built upright and moved there.
+    this.rake.position.set(...HEAD); this.rake.rotation.x = -RAKE; this.rake.updateMatrix();
+    const inverse = this.rake.matrix.clone().invert(), upright = new THREE.Group();
+    inverse.decompose(upright.position, upright.quaternion, upright.scale);
+    this.frame.add(this.rake); this.rake.add(this.front); this.front.add(upright);
+    solid(buildFront(), upright);
+    this.hands = solid(buildHands(), upright); this.hands.morphTargetInfluences = [0, 0];
+    const fw = solid(buildWheel(false), upright); fw.position.set(0, WHEEL, FRONT); this.wheels = [rear, fw];
+    this.cranks = solid(buildCranks(), this.frame); this.cranks.position.set(...BOTTOM);
+    const shoe = buildShoe(); this.shoes = [solid(shoe, this.frame), solid(mirror(shoe), this.frame)];
+    const trunk = solid(buildTrunk(), this.trunk), head = solid(buildHead(), this.head);
+    this.head.position.set(...NECK); this.trunk.add(this.head); this.frame.add(this.trunk);
+    this.arms = solid(this.limbs.geometry, this.frame); this.arms.frustumCulled = false;
+    this.body = [trunk, head, ...this.shoes];
+    this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
+    this.group.add(this.light, this.light.target);
+  }
+
+  private from = new THREE.Vector3(); private to = new THREE.Vector3(); private joint = new THREE.Vector3(); private dir = new THREE.Vector3(); private side = new THREE.Vector3();
+  /** Two-bone pose: place a limb from `from` to `to` with the joint bending towards `out`. A limb that is too short gets longer. */
+  private pose(limb: number, a: number, b: number, out: THREE.Vector3) {
+    const { from, to, joint, dir, side } = this, len = dir.subVectors(to, from).length(), grow = Math.max(1, len / (a + b) * 1.012);
+    a *= grow; b *= grow; dir.divideScalar(len);
+    const k = (a * a - b * b + len * len) / (2 * len), h = Math.sqrt(Math.max(0, a * a - k * k));
+    side.copy(out).addScaledVector(dir, -out.dot(dir)).normalize();
+    joint.copy(from).addScaledVector(dir, k).addScaledVector(side, h);
+    this.limbs.bend(limb, from, joint, to);
+  }
+
+  place(x: number, y: number, z: number, heading: number) {
+    this.position.set(x, y, z); this.heading = heading;
+    this.speed = this.rise = this.steer = this.lean = this.stuck = 0; this.airborne = false;
+    this.settle(0);
+  }
+
+  private free(x: number, z: number): boolean {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading);
+    for (const [f, r] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) if (this.world.blocked(x + s * f + c * r, z + c * f - s * r)) return false;
+    const y = this.position.y, h = this.world.surface(x, z, y);
+    if (!this.airborne && h - y > 0.45) return false; // quay walls and steep banks
+    if (this.airborne && h - y > 0.3) return false;
+    // Railings: nobody rides off a bridge sideways.
+    if (!this.airborne && y - h > 0.9 && this.world.deck(this.position.x, this.position.z, y + 1) !== null) return false;
+    return this.world.inside(x, z, 14);
+  }
+
+  update(dt: number, c: Controls) {
+    const w = this.world, p = this.position;
+    const s = Math.sin(this.heading), k = Math.cos(this.heading);
+    const slope = this.airborne ? 0 : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
+    this.pedalling = c.pedal > 0.05;
+    if (!this.airborne) {
+      const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
+      if (this.pedalling && this.speed < top) this.speed += c.pedal * push * Math.max(0.12, 1 - Math.max(0, this.speed) / (top * 1.08)) * dt;
+      this.speed -= slope * 6.2 * dt;
+      this.speed -= (0.12 + 0.0035 * this.speed * Math.abs(this.speed)) * Math.sign(this.speed) * dt * 1.4;
+      if (this.pedalling && this.speed < 1.8) this.speed += (1.8 - this.speed) * dt * 3; // always makes it up the hill
+      if (c.brake > 0.05) this.speed = this.speed > 0.15 ? Math.max(0, this.speed - c.brake * 9 * dt) : Math.max(-1.6, this.speed - 2 * dt);
+      else if (this.speed < 0 && !this.pedalling) this.speed = Math.min(0, this.speed + 3 * dt);
+      if (Math.abs(this.speed) < 0.06 && !this.pedalling && Math.abs(slope) < 0.05) this.speed = 0;
+      if (c.hop) { this.rise = 4.3; this.airborne = true; this.airTime = 0; p.y += 0.05; }
+    }
+    this.steer += (c.steer - this.steer) * Math.min(1, dt * 7);
+    const rate = 2.1 / (1 + Math.abs(this.speed) * 0.13) * Math.min(1, Math.abs(this.speed) / 1.4) * Math.sign(this.speed || 1);
+    const turn = this.steer * rate * (this.airborne ? 0.5 : 1);
+    this.heading += turn * dt;
+
+    const step = this.speed * dt, nx = p.x + Math.sin(this.heading) * step, nz = p.z + Math.cos(this.heading) * step;
+    if (this.free(nx, nz)) { p.x = nx; p.z = nz; this.stuck = Math.max(0, this.stuck - dt); }
+    else {
+      const slideX = this.free(nx, p.z), slideZ = this.free(p.x, nz);
+      if (Math.abs(this.speed) > 4) this.onEvent('crash', this.speed);
+      if (slideX) p.x = nx; else if (slideZ) p.z = nz;
+      this.speed *= slideX || slideZ ? Math.exp(-4 * dt) : -0.25;
+      if (!w.inside(nx, nz, 15)) this.onEvent('edge', 1);
+      if (Math.abs(this.speed) > 0.5 || this.pedalling) this.stuck += dt * 2;
+    }
+
+    const h = w.surface(p.x, p.z, p.y);
+    if (this.airborne) {
+      this.airTime += dt; this.rise -= GRAVITY * dt; p.y += this.rise * dt;
+      if (p.y <= h) { if (this.rise < -2) this.onEvent('land', -this.rise); p.y = h; this.airborne = false; this.rise = 0; }
+    } else if (p.y - h > 0.22) { this.airborne = true; this.airTime = 0; this.rise = Math.min(3, Math.max(0, -slope) * 0 + slope * this.speed); }
+    else p.y += (h - p.y) * Math.min(1, dt * 22);
+    if (w.inWater(p.x, p.z) && p.y - w.terrain(p.x, p.z) < 0.25 && w.deck(p.x, p.z, p.y + 0.5) === null) this.onEvent('splash', 1);
+
+    const lean = THREE.MathUtils.clamp(-turn * this.speed * 0.085, -0.55, 0.55);
+    this.lean += (lean - this.lean) * Math.min(1, dt * 8);
+    this.pitch += ((this.airborne ? -0.12 : -Math.atan(slope)) - this.pitch) * Math.min(1, dt * 12);
+    this.roll += this.speed * dt / WHEEL;
+    if (this.pedalling) this.crank += Math.max(3, Math.min(9.5, this.speed * 1.05)) * dt;
+    this.braking += ((c.brake > 0.05 ? 1 : 0) - this.braking) * Math.min(1, dt * 13); this.struck += dt;
+    this.turned += (this.steer * Math.min(1, 0.4 + Math.abs(this.speed) * 0.2) - this.turned) * Math.min(1, dt * 5);
+    this.settle(c.sprint && this.pedalling ? 1 : 0);
+  }
+
+  /** The thumb strikes the bell twice, as the sound does. */
+  ring() { this.struck = 0; }
+
+  get isStuck() { return this.stuck > 2.5; }
+
+  private wrist = new THREE.Vector3(); private out = new THREE.Vector3();
+  private settle(standing: number) {
+    if (this.bare) return;
+    this.stand += (standing - this.stand) * 0.12;
+    this.group.position.copy(this.position);
+    this.group.rotation.set(0, this.heading, 0);
+    const { first, crank, stand, from, to, out } = this, step = Math.sin(crank), work = this.pedalling ? 1 : 0.25;
+    // The rider's own weight rocks the bike; seen from the saddle the lean is smaller, or the street would tilt too much.
+    this.frame.rotation.set(this.pitch, 0, this.lean * (first ? 0.4 : 1) + step * this.swing * work * (0.006 + 0.03 * stand));
+    this.frame.position.y = this.shake;
+    this.front.rotation.y = this.steer * (first ? 0.32 : 0.5) / (1 + Math.abs(this.speed) * 0.12) - step * 0.012 * work * this.swing;
+    for (const w of this.wheels) w.rotation.x = this.roll;
+    this.cranks.rotation.x = crank; matter.chain.value = crank * 0.0885; matter.glow.value = this.light.intensity / 60;
+    this.hands.morphTargetInfluences![0] = this.braking;
+    this.hands.morphTargetInfluences![1] = this.struck > 0.6 ? 0 : Math.min(1, this.struck / 0.05) * (this.struck < 0.14 ? 1 - 0.3 * Math.max(0, Math.sin((this.struck - 0.04) / 0.1 * Math.PI)) : 1 - THREE.MathUtils.smoothstep(this.struck, 0.26, 0.58));
+    // Hips stay on the saddle, shoulders sway a little against the pedals; standing up lifts everything.
+    const lift = stand * 0.12, ahead = stand * 0.13, sway = step * (0.008 * work + 0.045 * stand), tilt = -step * (0.014 * work + 0.05 * stand);
+    this.trunk.position.set(sway, lift, ahead); this.trunk.rotation.set(0, 0, tilt);
+    this.head.rotation.set(-0.08 + stand * 0.05, this.turned * 0.38, -tilt - this.lean * 0.35);
+    for (const e of [1, -1]) {
+      const i = e > 0 ? 0 : 1, a = crank + (e > 0 ? 0 : Math.PI), c = Math.cos(a), s = Math.sin(a), tip = 0.16 - 0.17 * c - 0.06 * s; // heel up at the bottom
+      const shoe = this.shoes[i]; shoe.position.set(e * STANCE, BOTTOM[1] + c * CRANK, BOTTOM[2] + s * CRANK); shoe.rotation.x = tip;
+      from.set(e * HIP[0] + sway, HIP[1] + lift, HIP[2] + ahead);
+      to.set(shoe.position.x, shoe.position.y + ANKLE[1] * Math.cos(tip) - ANKLE[2] * Math.sin(tip), shoe.position.z + ANKLE[1] * Math.sin(tip) + ANKLE[2] * Math.cos(tip));
+      this.pose(i + 2, THIGH, SHIN, out.set(e * 0.16, 0.3, 1));
+      if (first) from.set(e * 0.2, 1.36 + lift * 0.4, -0.3); // the eyes sit further back than in the figure, and so do the shoulders
+      else from.set(e * SHOULDER[0], SHOULDER[1], SHOULDER[2]).applyMatrix4((this.trunk.updateMatrix(), this.trunk.matrix));
+      // The wrist goes round the steering axis with the bar.
+      const w = this.wrist, k = Math.cos(GRIP.yaw), q = Math.sin(GRIP.yaw);
+      w.set(e * (GRIP.at[0] + WRIST[0] * k + WRIST[2] * q), GRIP.at[1] + WRIST[1], GRIP.at[2] - WRIST[0] * q + WRIST[2] * k);
+      to.copy(w).sub(this.rake.position).applyAxisAngle(X, RAKE).applyAxisAngle(Y, this.front.rotation.y).applyAxisAngle(X, -RAKE).add(this.rake.position);
+      this.pose(i, UPPER, FORE, first ? out.set(e * 0.75, -0.75, 0) : out.set(e * 0.7, -0.75, -0.3));
+    }
+    this.limbs.done();
+  }
+
+  /** The view from the saddle keeps bike, hands and sleeves; the rest of the rider only casts its shadow. */
+  firstPerson(on: boolean) {
+    this.first = on;
+    for (const m of this.body) m.material = on ? UNSEEN : this.hands.material;
+    this.settle(0);
+  }
+  /** Looking over the shoulder the arms would hang in the air. */
+  showArms(on: boolean) { this.arms.material = on ? this.hands.material : UNSEEN; }
+  /** A point given in the frame of the bike, with its lean and slope. */
+  toWorld(p: THREE.Vector3) { this.group.updateMatrixWorld(true); return p.applyMatrix4(this.frame.matrixWorld); }
+  get leaning() { return this.frame.rotation.z; }
+  get slope() { return this.pitch; }
+  get standing() { return this.stand; }
+  get cranked() { return this.crank; }
+  get steering() { return this.steer; }
+}
+
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+const UNSEEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });

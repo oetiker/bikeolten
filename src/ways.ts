@@ -1,0 +1,98 @@
+import type { World } from './world';
+
+/** A point of a route: where to ride, how fast at most, how far along, and what comes there. */
+export interface Mark { x: number; y: number; z: number; s: number; top: number; max: number; room: number; kind: number; turn: number; dx: number; dz: number }
+export interface Edge { to: number; kind: number; w: number; len: number; dx: number; dz: number }
+
+/** Where people cycle, how fast (m/s), how much they like it, how far right of the middle. */
+const KINDS: Record<string, [speed: number, like: number, right: (w: number) => number]> = {
+  primary: [5.4, 0.7, w => w / 2 - 0.8], secondary: [5.4, 0.8, w => w / 2 - 0.8], tertiary: [5.2, 1, w => w / 2 - 0.8], unclassified: [5, 0.9, w => w / 2 - 0.8],
+  residential: [4.6, 0.9, w => w / 2 - 0.8], living_street: [3.8, 1.5, () => 1.5], pedestrian: [3.1, 2.2, () => 1.1], cycleway: [5.4, 2, () => 0.75], track: [4.2, 0.6, () => 0.7], service: [3.4, 0.3, () => 0.9],
+};
+const NAMES = Object.keys(KINDS);
+export const PEDESTRIAN = NAMES.indexOf('pedestrian');
+
+/** The streets for bicycles as a net of crossings, without dead ends, and the routes through it. */
+export class Ways {
+  readonly nodes: { x: number; y: number; z: number; out: Edge[] }[] = [];
+  /** Nodes with somewhere to go, where a ride may start. */
+  readonly starts: number[] = [];
+
+  constructor(private world: World, private rnd: () => number) {
+    const bins = new Map<number, number[]>(), key = (x: number, z: number) => Math.floor(x / 4) * 65536 + Math.floor(z / 4);
+    const near = (x: number, y: number, z: number, reach: number) => { let best = reach, hit = -1; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of bins.get(key(x + a * 4, z + b * 4)) ?? []) { const n = this.nodes[i], d = Math.hypot(n.x - x, n.z - z); if (d < best && Math.abs(n.y - y) < 1.2) { best = d; hit = i; } } return hit; };
+    const node = (x: number, y: number, z: number) => { let i = near(x, y, z, 0.6); if (i < 0) { i = this.nodes.push({ x, y, z, out: [] }) - 1; const k = key(x, z); (bins.get(k) ?? bins.set(k, []).get(k)!).push(i); } return i; };
+    const link = (a: number, b: number, kind: number, w: number, both: boolean) => {
+      const p = this.nodes[a], q = this.nodes[b], len = Math.hypot(q.x - p.x, q.z - p.z); if (a === b || len < 0.05) return;
+      p.out.push({ to: b, kind, w, len, dx: (q.x - p.x) / len, dz: (q.z - p.z) / len }); if (both) q.out.push({ to: a, kind, w, len, dx: (p.x - q.x) / len, dz: (p.z - q.z) / len });
+    };
+    const roads = world.data.roads.filter(r => KINDS[r.k]), ends: [number, number, number][] = [];
+    for (const r of roads) {
+      const kind = NAMES.indexOf(r.k), n = r.p.length / 3; let last = -1;
+      for (let i = 0; i < n; i++) {
+        const x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2];
+        if (i && !this.open(r.p[i * 3 - 3], r.p[i * 3 - 2], r.p[i * 3 - 1], x, y, z)) last = -1;
+        const here = node(x, y, z); if (last >= 0) link(last, here, kind, r.w, !r.o); last = here;
+        if (!i || i === n - 1) ends.push([here, kind, r.w]);
+      }
+    }
+    // Ends that miss the next street by a little are joined to it.
+    for (const [i, kind, w] of ends) {
+      const p = this.nodes[i]; if (p.out.length > 1) continue; let best = 3.2, hit = -1;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of bins.get(key(p.x + a * 4, p.z + b * 4)) ?? []) { const q = this.nodes[j], d = Math.hypot(q.x - p.x, q.z - p.z); if (j !== i && d < best && Math.abs(q.y - p.y) < 1 && !p.out.some(e => e.to === j)) { best = d; hit = j; } }
+      if (hit >= 0) link(i, hit, kind, w, true);
+    }
+    // Dead ends are taken away until none is left: whoever turns into a street gets out at its other end.
+    const into: number[][] = this.nodes.map(() => []); this.nodes.forEach((n, i) => { for (const e of n.out) into[e.to].push(i); });
+    for (let todo = this.nodes.map((_, i) => i); todo.length;) {
+      const next = new Set<number>();
+      for (const i of todo) { const n = this.nodes[i], keep = n.out.filter(e => this.nodes[e.to].out.some(o => o.to !== i)); if (keep.length < n.out.length) { n.out = keep; for (const j of into[i]) next.add(j); } }
+      todo = [...next];
+    }
+    this.nodes.forEach((n, i) => { if (n.out.length) this.starts.push(i); });
+  }
+
+  /** Not through houses, not over the edge of the map, not up stairs. */
+  private open(ax: number, ay: number, az: number, bx: number, by: number, bz: number) {
+    const { world } = this, len = Math.hypot(bx - ax, bz - az); if (Math.abs(by - ay) > 0.6 + len * 0.17) return false;
+    for (let i = 0, n = Math.ceil(len / 0.8); i <= n; i++) { const k = i / Math.max(1, n), x = ax + (bx - ax) * k, z = az + (bz - az) * k; if (!world.inside(x, z, 40) || world.blocked(x, z) || (world.inWater(x, z) && world.deck(x, z, ay + (by - ay) * k + 1) === null)) return false; }
+    return true;
+  }
+
+  /** Where to go from a node, coming with a direction; mostly straight on, along pleasant streets and rather towards (tx, tz). */
+  pick(at: number, dx: number, dz: number, from: number, tx: number, tz: number): Edge | undefined {
+    const n = this.nodes[at], pull = Math.hypot(tx - n.x, tz - n.z), options = n.out.filter(e => e.to !== from); let sum = 0;
+    const weights = options.map(e => {
+      const straight = e.dx * dx + e.dz * dz, home = pull > 70 ? (e.dx * (tx - n.x) + e.dz * (tz - n.z)) / pull : 0;
+      const w = KINDS[NAMES[e.kind]][1] * Math.max(0.004, (straight + 0.75) * (options.length > 2 ? 1 : 3)) * (1 + 0.65 * home); sum += w; return w;
+    });
+    let r = this.rnd() * sum; return options[weights.findIndex(w => (r -= w) < 0)] ?? options[0];
+  }
+
+  /** Adds an edge to a route: marks every two metres, shifted to the right as far as the walls allow. */
+  extend(route: Mark[], from: number, e: Edge, habit: number, junction: boolean) {
+    const { world } = this, a = this.nodes[from], b = this.nodes[e.to], [speed, , right] = KINDS[NAMES[e.kind]], n = Math.max(1, Math.round(e.len / 2)), last = route[route.length - 1];
+    const slope = (b.y - a.y) / Math.max(1, e.len);
+    if (last && junction) { const cross = last.dx * e.dz - last.dz * e.dx, along = last.dx * e.dx + last.dz * e.dz; if (Math.abs(cross) > 0.6 || along < -0.3) last.turn = cross > 0 ? 1 : -1; }
+    for (let i = last ? 1 : 0; i <= n; i++) {
+      const k = i / n, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = a.y + (b.y - a.y) * k; let shift = right(e.w) + habit * 0.25;
+      const clear = (s: number) => [s - 0.4, s, s + 0.55].every(q => !world.blocked(x - e.dz * q, z + e.dx * q)) && Math.abs(world.surface(x - e.dz * s, z + e.dx * s, y + 0.5) - world.surface(x - e.dz * (s + 0.4), z + e.dx * (s + 0.4), y + 0.5)) < 0.25;
+      while (shift > 0 && !clear(shift)) shift -= 0.3;
+      shift = Math.max(0, shift); const px = x - e.dz * shift, pz = z + e.dx * shift, before = route[route.length - 1];
+      if (before) { const d = Math.hypot(px - before.x, pz - before.z); if (d < 0.5 || (px - before.x) * e.dx + (pz - before.z) * e.dz < 0.2) { before.dx = e.dx; before.dz = e.dz; continue; } }
+      route.push({ x: px, y, z: pz, s: before ? before.s + Math.hypot(px - before.x, pz - before.z) : 0, top: speed * Math.min(1.25, Math.max(0.5, 1 - slope * 5.5)), max: 99, room: right(e.w), kind: e.kind, turn: 0, dx: e.dx, dz: e.dz });
+    }
+  }
+
+  /** Rounds the corners from mark `from` on and says how fast they can be ridden. */
+  smooth(route: Mark[], from: number) {
+    for (let round = 0; round < 3; round++) for (let i = Math.max(1, from); i < route.length - 1; i++) {
+      const p = route[i], a = route[i - 1], b = route[i + 1], x = p.x * 0.5 + (a.x + b.x) * 0.25, z = p.z * 0.5 + (a.z + b.z) * 0.25; if (!this.world.blocked(x, z)) { p.x = x; p.z = z; }
+    }
+    for (let i = Math.max(1, from); i < route.length; i++) { const p = route[i], a = route[i - 1]; p.s = a.s + Math.hypot(p.x - a.x, p.z - a.z); }
+    for (let i = Math.max(2, from); i < route.length - 2; i++) {
+      const a = route[i - 2], p = route[i], b = route[i + 2], h = Math.atan2(p.x - a.x, p.z - a.z), k = Math.atan2(b.x - p.x, b.z - p.z), bend = Math.abs(Math.atan2(Math.sin(k - h), Math.cos(k - h))) / Math.max(1, (b.s - a.s) / 2);
+      p.max = Math.max(1.7, Math.sqrt(1.7 / Math.max(0.02, bend)));
+    }
+  }
+}

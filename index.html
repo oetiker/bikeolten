@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Mit dem Velo durch Olten: über die Alte Brücke, durch die Altstadt und hinauf zum Känzeli. Direkt im Browser.">
+<meta name="theme-color" content="#24343a">
+<title>Velo Olten</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23c4252d'/><g fill='none' stroke='white' stroke-width='2'><circle cx='9' cy='20' r='5'/><circle cx='23' cy='20' r='5'/><path d='M9 20l5-9h7l2 9M14 11l3 9h-8'/></g></svg>">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body class="intro">
+<canvas id="view" tabindex="0" aria-label="Velofahrt durch Olten"></canvas>
+<div id="bubbles"></div>
+<div id="hud">
+  <div id="street"></div>
+  <button id="count" title="Funde anzeigen"></button>
+  <div id="hint"><span id="arrow">➤</span><span id="hintText"></span></div>
+  <div id="meter"><b id="speed">0</b><small>km/h</small></div>
+  <canvas id="mini" width="360" height="360" title="Karte öffnen"></canvas>
+  <div id="buttons"><button data-do="bell" title="Klingeln (B)">🔔</button><button data-do="hour" title="Tageszeit (T)">☀️</button><button data-do="mist" title="Nebel (N)">🌫️</button><button data-do="view" title="Ansicht (V)">👁️</button><button data-do="help" title="Hilfe (Esc)">?</button></div>
+</div>
+<div id="toast" role="status"></div>
+<div id="touch"><div id="stick"><i></i></div><button id="hop">Hopp</button><button id="stop">Bremse</button></div>
+<section id="cover">
+  <h1>Velo Olten</h1>
+  <p>Vom Bahnhof über die Aare in die Altstadt. Zwanzig goldene Tannen warten.</p>
+  <button id="go" disabled>Lädt …</button>
+  <div id="bar"><i></i></div>
+</section>
+<dialog id="map"><canvas id="big" width="1640" height="1544"></canvas><p>Klick auf die Karte, und du stehst dort. <button data-close>Schliessen</button></p></dialog>
+<dialog id="help">
+  <h2>So fährst du</h2>
+  <dl id="keys"></dl>
+  <h2>Funde</h2>
+  <ol id="finds"></ol>
+  <p class="small">Gebäude, Gelände und Luftbild: © swisstopo. Strassen, Bäume und Orte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL). 3D-Technik: Three.js. Fassaden der Altstadt und der Strassen darum herum: nach Strassenfotos von <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> (CC BY-SA) nachgezeichnet. Alle anderen Fassaden und die Ladenschilder sind erfunden. Angeregt von <a href="https://bikearoundnyc.com" target="_blank" rel="noopener">Bike Around NYC</a>.</p>
+  <button data-close autofocus>Weiterfahren</button> <button id="again">Funde zurücksetzen</button>
+</dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+# Velo Olten
+
+Ride a bike through Olten in the browser: station, Bahnhofbrücke, Alte Brücke, old town and beyond (about 1.6 x 1.5 km).
+Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
+
+    pnpm install
+    pnpm dev        # development server
+    pnpm build      # static site in dist/, can be hosted anywhere
+
+The generated city (`public/world/`) is ready to use. To rebuild it from the open geodata:
+
+    uv venv .venv && uv pip install --python .venv/bin/python numpy shapely pyproj pyogrio rasterio
+    tools/fetch.sh                                  # swisstopo files, about 47 MB
+    .venv/bin/python tools/fetch_backdrop.py        # hills around the town
+    .venv/bin/python tools/build_world.py
+
+`tools/build_textures.py` packs the surface textures into `public/textures/` (2.2 MB); its header lists the four files to download.
+
+`data/raw/osm/*.json` comes from hand-run Overpass queries and is not refetched by the scripts.
+
+## Real façades
+
+`tools/facades.json` describes real fronts by swisstopo building id: colours, storeys, `bay` (metres per window axis), `window` (glass width), ground floor
+(`windows`, `shop`, `arches`). `fronts` overrides single walls of a building, matched by width. Buildings without an entry keep an invented look.
+`build_world.py` reads the file.
+
+`"detail": true` builds a house as real geometry (`src/facade.ts`): recessed windows, sills, shutters, shop fronts, eaves, gutters. So far that is
+126 houses in the old town and around Hübelistrasse, Klosterplatz and Konradstrasse. Optional keys: `joinery`, `door`, `soffit` (colours), `height` (of the windows, metres), `rail` (iron rails),
+`plan` (ground floor from left to right with widths, e.g. `"passage:3.3 shop:5.1"`; also `window`, `door`, `arch`, `archdoor`, `blank`),
+`parts` (several houses behind one wall).
+
+To look at more streets (needs a Mapillary token in `.env`):
+
+    .venv/bin/python tools/fetch_mapillary.py
+    .venv/bin/python tools/facade_views.py plan     # also: fetch, sheets
+
+## Quality levels
+
+2 draws everything, 1 leaves out the soft shading in corners and has coarser shadows, 0 also the rooms behind the windows.
+The game starts at 2 and steps down by itself, then lowers the resolution, when the graphics card cannot keep up. `?q=0`, `1` or `2` sets the start.
+
+## Checks
+
+In the console of the development server:
+
+- `await velo.robot()` rides every street with the real physics and lists where it gets stuck.
+- `velo.look([x, z, height], [x, z, height])` looks from a fixed spot, `velo.look()` returns to the bike; `velo.quality(0..2)` sets the level.
+- `await velo.leaks()` renders the old town from all streets and lists walls that are seen from their inside.
+- Key I shows and copies a link to the spot where the bike stands, to point out faults.
+- `await velo.unreachable()` lists finds that cannot be reached from the current position.
+
+## Data
+
+- Buildings, terrain, aerial images: © swisstopo
+- Streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
+- Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
+- Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
+- Invented: all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.

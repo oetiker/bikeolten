@@ -1,0 +1,193 @@
+import * as THREE from 'three';
+import { Sound } from './audio';
+import { Bike } from './bike';
+import { Contact } from './contact';
+import { Eyes } from './eyes';
+import { Buildings } from './buildings';
+import { Ground } from './ground';
+import { Input } from './input';
+import { model, piece, tube } from './kit';
+import { Life } from './life';
+import { light } from './glass';
+import { Nature } from './nature';
+import { plants } from './plants';
+import { Post } from './post';
+import { HOURS, Sky, type Hour } from './sky';
+import { Street } from './street';
+import { loadTextures } from './textures';
+import { Ui } from './ui';
+import { World } from './world';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
+
+async function main() {
+  const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search);
+  const bar = $('bar').firstElementChild as HTMLElement;
+  // The graphics card wakes up while the files are on their way.
+  const loading = Promise.all([World.load(s => { bar.style.width = s * 80 + '%'; }), loadTextures()]);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const [world] = await loading;
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
+  let ratio = Math.min(devicePixelRatio, 2);
+  const post = new Post(renderer);
+  const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  addEventListener('resize', size); size();
+
+  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world);
+  const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world), input = new Input(canvas);
+  scene.add(ground.group, buildings.group, street.group, nature.group, life.group, bike.group);
+
+  // Golden firs: the three firs are Olten's coat of arms.
+  const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });
+  const tree = model(piece(tube(0.09, 0.12, 0.5), 0xffc93c, 0, 0.25), ...[[0.75, 0.9, 0.85], [0.58, 0.8, 1.35], [0.4, 0.75, 1.85]].map(([r, h, y]) => piece(new THREE.ConeGeometry(r, h, 10), 0xffc93c, 0, y)));
+  const beam = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  const finds = world.data.finds.map(f => {
+    const g = new THREE.Group(); g.position.set(f[2], f[3], f[4]);
+    g.add(new THREE.Mesh(tree, gold), new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 40, 12, 1, true).translate(0, 20, 0), beam));
+    scene.add(g); return { f, g };
+  });
+
+  const eyes = new Eyes(), contact = new Contact(); scene.add(contact.mesh);
+  let hour: Hour = 'Tag', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
+  const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
+  const mood = () => {
+    sky.set(hour, mist);
+    const dark = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
+    street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
+    bike.light.intensity = dark * 60; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
+    document.querySelector('[data-do=hour]')!.textContent = { Morgen: '🌅', Tag: '☀️', Abend: '🌇', Nacht: '🌙' }[hour];
+  };
+  mood();
+
+  // Quality: 2 everything, 1 without ambient occlusion and with coarser shadows, 0 also without rooms behind the windows.
+  const quality = (level: number) => {
+    post.level = level; light.rich.value = level ? 1 : 0; plants.thrift.value = [1.9, 1.4, 1][level];
+    const s = sky.sun.shadow, size = level === 2 ? 2048 : 1024;
+    if (s.mapSize.x !== size) { s.mapSize.set(size, size); s.map?.dispose(); s.map = null; }
+  };
+  quality(params.has('q') ? THREE.MathUtils.clamp(Number(params.get('q')), 0, 2) : 2);
+
+  const put = (x: number, z: number) => { const r = world.nearestRoad(x, z); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
+  let snap = true;
+  put(Number(params.get('x') ?? START.x), Number(params.get('z') ?? START.z));
+  if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
+  if (params.has('h')) bike.heading = Number(params.get('h'));
+
+  const actions: Record<string, () => void> = {
+    bell: () => { sound.bell(); bike.ring(); life.ring(bike.position); },
+    hour: () => { hour = HOURS[(HOURS.indexOf(hour) + 1) % HOURS.length]; mood(); ui.toast(hour, { Morgen: 'Die Stadt erwacht.', Tag: 'Bestes Velowetter.', Abend: 'Goldenes Licht über der Aare.', Nacht: 'Licht an!' }[hour], 1.8); },
+    mist: () => { mist = !mist; mood(); ui.toast(mist ? 'Oltner Nebel' : 'Nebel weg', mist ? 'Jetzt fühlt es sich richtig nach Olten an.' : 'Der Jura ist wieder da.', 2.5); },
+    view: () => { firstPerson = !firstPerson; bike.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
+    help: () => ui.openHelp(),
+  };
+  const map = () => ui.openMap(bike.position, (x, z) => put(x, z));
+  for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) b.onclick = () => { actions[b.dataset.do!](); b.blur(); };
+  $('mini').onclick = map; $('count').onclick = () => ui.openHelp();
+  $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
+  input.onKey = code => {
+    if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
+    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: () => put(bike.position.x, bike.position.z),
+      // Development: a link to exactly this spot, to point out faults.
+      KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${bike.position.x.toFixed(1)}&z=${bike.position.z.toFixed(1)}&h=${bike.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
+      KeyH: () => document.body.classList.toggle('bare'), KeyX: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); } } as Record<string, () => void>)[code]?.();
+  };
+  const begin = () => {
+    if (playing) return;
+    playing = true; document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
+    ui.toast('Gute Fahrt!', matchMedia('(pointer: coarse)').matches ? 'Mit dem Kreis links treten und lenken.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
+  };
+  const go = $<HTMLButtonElement>('go'); go.onclick = begin;
+
+  bike.onEvent = (e, strength) => {
+    if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
+    else if (e === 'crash') sound.bump(strength);
+    else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1)} Sekunden in der Luft`, 1.8); }
+    else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden.', 2.5); }
+  };
+  life.onGreet = (text, at) => ui.bubble(text, at);
+  life.cyclists.onBell = distance => sound.answer(distance);
+
+  const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), from = new THREE.Vector3();
+  let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3] | null = null;
+  const follow = (dt: number) => {
+    const p = bike.position, back = input.held('KeyQ') ? Math.PI : 0;
+    let d = bike.heading - camHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
+    camHeading = snap ? bike.heading : camHeading + d * Math.min(1, dt * 4.2);
+    const h = (firstPerson ? bike.heading : camHeading) + back, s = Math.sin(h), c = Math.cos(h);
+    if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
+    else {
+      let far = 4.4 + Math.min(2, Math.abs(bike.speed) * 0.13);
+      for (let q = 0.8; q <= far; q += 0.3) if (world.blocked(p.x - s * q, p.z - c * q)) { far = Math.max(1.1, q - 0.5); break; }
+      want.set(p.x - s * far, 0, p.z - c * far);
+      want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, p.y + 1) + 0.7);
+      aim.set(p.x + s * 3, p.y + 1.25, p.z + c * 3);
+    }
+    const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);
+    eye.lerp(want, k); look.lerp(aim, k); snap = false;
+  };
+
+  const frame = (dt: number) => {
+    t += dt; edge -= dt; bumped -= dt;
+    const open = document.querySelector('dialog[open]') !== null;
+    if (playing && !open) {
+      bike.update(dt, input.read());
+      if (bike.isStuck) { ui.toast('Festgefahren?', 'Mit R geht es zurück auf die Strasse.', 2); bike.speed = 0; }
+      for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - bike.position.x, f[4] - bike.position.z) < 3.4 && Math.abs(f[3] - bike.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
+    }
+    if (!open && life.update(dt, bike.position) && bumped <= 0 && playing) {
+      bumped = 1.5; sound.bump(5); bike.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
+    }
+    for (const { f, g } of finds) { g.visible = !ui.found.has(f[0]); g.children[0].rotation.y = t * 1.4; g.children[0].position.y = 0.35 + Math.sin(t * 2) * 0.12; }
+    follow(dt);
+    if (!playing || flight > 0) {
+      // The opening flight circles the old town, then glides down to the bike.
+      const a = t * 0.045 + 2.2;
+      from.set(-60 + Math.sin(a) * 330, 505, 70 + Math.cos(a) * 330);
+      if (playing) flight = Math.max(0, flight - dt / 3.2);
+      const k = playing ? THREE.MathUtils.smootherstep(flight, 0, 1) : 1;
+      camera.position.lerpVectors(eye, from, k);
+      camera.lookAt(want.lerpVectors(look, aim.set(-60, 398, 70), k));
+    } else { camera.position.copy(eye); camera.lookAt(look); if (firstPerson) camera.rotateZ(eyes.roll); }
+    if (tripod) { camera.position.copy(tripod[0]); camera.lookAt(tripod[1]); }
+    const own = firstPerson && !tripod && !flight, fov = own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);
+    if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
+    if (bike.light.intensity) {
+      const near = (world.data.objects.lamp ?? []).map(l => [Math.hypot(l[0] - bike.position.x, l[2] - bike.position.z), l] as const).sort((x, y) => x[0] - y[0]);
+      lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
+    }
+    ground.update(camera.position, dt); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
+    contact.update(bike, world);
+    sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
+    ui.update(dt, bike.position, bike.heading, bike.speed, camera);
+    post.render(scene, camera);
+  };
+
+  bar.style.width = '90%';
+  renderer.setRenderTarget(post.target);
+  await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
+  frame(0); // uploads geometry and textures while the start button still waits
+  let last = performance.now(), slow = 0;
+  renderer.setAnimationLoop(now => {
+    const real = (now - last) / 1000; last = now;
+    frame(Math.min(0.05, real));
+    // Drop the expensive passes, then the resolution, when the graphics card cannot keep up.
+    slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
+    if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
+    else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
+  });
+  document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren';
+  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async () => (await import('./robot')).robot(world), leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+    /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h]); velo.look() goes back to the bike. */
+    look: (from?: number[], to?: number[]) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to)] : null; },
+    info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });
+}
+
+main().catch((e: unknown) => {
+  console.error(e);
+  const go = $<HTMLButtonElement>('go'); go.disabled = true;
+  go.textContent = 'Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).';
+});
