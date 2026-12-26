@@ -56,3 +56,8 @@ In the console of the development server:
 - Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
 - Invented: all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). It does not cover the geodata and textures in `public/`, nor the façade
+descriptions read from Mapillary photos in `tools/facades.json`: these stay under the terms of their sources, listed under Data.
