@@ -11,7 +11,7 @@ import shapely
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import unary_union
+from shapely.ops import substring, unary_union
 
 OE, ON = 2635200, 1244500
 GRASS, MASKS = 6, 7  # kinds of surface in `top` besides those of the bridge decks: grass, and whatever the ground masks show there
@@ -19,13 +19,14 @@ TILE = 24            # larger cuttings are cut into several pads
 
 # Not surveyed, only guessed:
 CLEAR_A, CROWN_A = 5.0, 6.6    # Hausmatt: clear height at the walls, and below the crown of the vault
-BOX_EAST, BOX_WEST = 104, 58   # metres of box (flat ceiling) at each end: 257 m of the 419 m were driven as a vault; how the rest is shared out is a guess
-CLEAR_B = 4.7                  # Rötzmatt: no height limit is signed
+BOX_EAST, BOX_WEST = 90.7, 58   # metres of box (flat ceiling) at each end: 257 m of the 406 m were driven as a vault; how the rest is shared out is a guess
+SPRING_B, RISE_B = 396.73, 4.49  # Rötzmatt, from a photo of the south-west mouth: the round vault begins at this height above sea all the way, 2.4 m above the street there
+TOP_B = 403.17                 # and its slab; the copings of the wing walls fall from there (metres per metre) along the surveyed outer edges
+WINGS_B = dict(w1=([(-407.58, 344.4), (-419.14, 348.94)], 0.623), w2=([(-396.01, 355.2), (-399.26, 366.43)], 0.667))
 KERB = 0.08
-ROOF_EAST = 400.6              # roof of the box at the bridge; at the other end it meets the ground
-RIM = 0.25                     # edge of that roof above the grass
+FACE_EAST = 13.3               # the survey draws the covered road from the first beams of the portal on; the tube begins so far behind them, at the side walls
+NOOK = np.array([(-357.25, 320.17), (-355.75, 318.55)])
 CREST = 0.12                   # top of the retaining walls above the ground behind them
-SLAB = 1.4                     # floor of the box, as thick as the bridge deck
 
 
 def cutting(tunnel, streets, above, natural, e, n):
@@ -339,7 +340,8 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     # --- plan ---
     middle = shape(tubes, 79.65, 543.67)
     whole = unary_union([middle, shape(tubes, -308.83, 449.48), shape(tubes, -315.79, 457.32)]).buffer(0.03, join_style="mitre").buffer(-0.03, join_style="mitre")
-    north, south = edge(whole, (77.56, 530.97), (-308.83, 449.48)), edge(whole, (79.65, 543.67), (-315.79, 457.32))
+    north, south = (np.array(substring(LineString(g), FACE_EAST, 1e4).coords) for g in (
+        edge(whole, (77.56, 530.97), (-308.83, 449.48)), edge(whole, (79.65, 543.67), (-315.79, 457.32))))
     bridge = next(d for d in decks if d["n"] == "Gäustrasse" and abs(d["o"][0] - 108) < 9)
 
     def deck_level(x, z):
@@ -349,11 +351,13 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     q = (north[0] + south[0]) / 2
     out = unit(right(north[0] - south[0]))
     out = out if out[0] > 0 else -out
-    east = deck_level(*q), (deck_level(*q) - deck_level(*(q + 8 * out))) / 8
+    seen = q + FACE_EAST * out  # from here on the surface model shows the deck; behind it the deck runs on evenly below the portal
+    fall = (deck_level(*seen) - deck_level(*(seen + 8 * out))) / 8
+    east = deck_level(*seen) + fall * FACE_EAST, fall
     q = (north[-1] + south[-1]) / 2
     far = unit(q - (north[-3] + south[-3]) / 2)
     west_level, west_slope = level_ahead(raw, q, far)
-    a = Tube(south, north, middle, east, (west_level, west_slope), split=53)
+    a = Tube(south, north, middle, east, (west_level, west_slope), split=53 - FACE_EAST)
 
     lane = shape(tubes, -404.85, 346.47)
     walk = shape(tubes, -365.72, 317.5)
@@ -383,10 +387,13 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     for key, f in (("w1", fronts[0]), ("w2", fronts[0]), ("w3", fronts[1]), ("w4", fronts[1])):  # they begin on the line of the face
         (p, q), (u, v) = lines[key][:2], (f[0], f[-1])
         lines[key][0] = p + (q - p) * np.cross([*(u - p), 0], [*(v - u), 0])[2] / np.cross([*(q - p), 0], [*(v - u), 0])[2]
+        if key in WINGS_B:  # the survey runs them into the arch; in the photo they stand 0.6 m beside it
+            lines[key][0] += unit(np.subtract(WINGS_B[key][0][0], lines[key][0])) * 0.6
     # The survey has an opening here towards a yard 4 m higher, too narrow for the 2 m terrain: closed with a wall, only guessed.
     lines["gap"] = np.vstack([lines["s"][-1], lines["s2"][0]])
     yard = Polygon(np.vstack([lines["gap"], (lines["gap"] + right(unit(lines["gap"][1] - lines["gap"][0])) * -0.6)[::-1]]))
-    bodies = dict(gap=yard, n=trough, s=trough, s2=opposite, w1=wings[0], w2=wings[1], w3=wings[2], w4=wings[3])
+    lines["w5"] = NOOK  # invented: closes the step between w4 and the house beside it
+    bodies = dict(gap=yard, n=trough, s=trough, s2=opposite, w5=Polygon([*NOOK, NOOK[1] + [0.33, 0.3], NOOK[0] + [0.33, 0.3]]), w1=wings[0], w2=wings[1], w3=wings[2], w4=wings[3])
     # The street runs between walls all the way from the underpass to the west portal of the tunnel.
     long = Cutting(ground, [np.vstack([lines["w1"][::-1], lines["w2"], lines["n"][-2::-1], lines["s"], lines["s2"]])],
                    [(a.xz[-1], a.direction(a.length), a.y[-1], west_slope), (b.xz[0], -b.direction(0), b.y[0], -ends[0][1])])
@@ -398,7 +405,7 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     for level in (dem, before.dem):
         level[i, j] = level[i, j + 1]
 
-    # --- box above the river bank ---
+    # --- plan of the portal above the river bank, which src/portals.ts draws ---
     rim = shape(mauer, 48.83, 534.13)
     box = Polygon([(48.83, 534.13), (76.49, 528.67), (77.17, 528.59), (80.03, 546.0), (79.5, 546.1), (52.25, 549.53), (51.34, 549.73)])
     box = Polygon([edge(rim, c, c)[0] for c in np.array(box.exterior.coords)[:-1]])
@@ -425,6 +432,14 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     dem[i[ok], j[ok]] = 401.2
     roof_west = np.array([[48.83, 534.13], [51.34, 549.73]])
 
+    for line, drop in WINGS_B.values():  # the bank does not rise above the copings
+        i, j, x, z = ground.nodes(LineString(line).buffer(3))
+        p, line = shapely.points(x, z), LineString(line)
+        off = shapely.distance(line, p)
+        ok = (off < 3) & ~shapely.contains_xy(rings, x, z)
+        most = TOP_B - 0.1 - drop * shapely.line_locate_point(line, p) + 0.35 * np.maximum(0, off - 0.6)
+        dem[i[ok], j[ok]] = np.minimum(dem[i[ok], j[ok]], most[ok])
+
     dem[:] = dem.round(2)
 
     # --- floor grids ---
@@ -443,19 +458,7 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
         """0 for pads near the tunnel Hausmatt, 1 for those near the underpass."""
         q = ring_of(g).centroid
         return int(q.distance(Point(a.xz[-1])) > min(q.distance(Point(b.xz[k])) for k in (0, -1)))
-    axis = unit(np.array([77.56, 530.97]) - [50.72, 535.3])
-    length = float((np.array([78.6, 537.3]) - roof_west[0]) @ axis)
-
-    def roof_height(x, z):
-        s = (x - roof_west[0, 0]) * axis[0] + (z - roof_west[0, 1]) * axis[1]
-        top = 401.2 + (ROOF_EAST - 401.2) * s / length
-        w = smooth(shapely.distance(roof_open, shapely.points(x, z)) / 1.5)
-        return ground.at(x, z) * (1 - w) + top * w
-
     sides = unary_union([LineString(box.exterior.coords[:3]), LineString(box.exterior.coords[2:7])])
-    roof_ring, roof_open = on_grid(box, LineString([box.exterior.coords[6], box.exterior.coords[0]]), sides, ground)
-    roof = raster(roof_ring, roof_height, GRASS)
-    under = round(float(a.y[0]) - SLAB, 2)
     hole_end = []
     for side in ((box.exterior.coords[0], box.exterior.coords[1]), (box.exterior.coords[5], box.exterior.coords[4])):
         line = even(side, 0.25)
@@ -500,7 +503,17 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
         pieces = [(ends[0] - n * o, a + n * 0.01, bottom), (a - n * 0.02, b + n * 0.02, y + tube.clear), (b - n * 0.01, ends[1] + n * o, bottom)]
         return [dict(k="head", p=flat([u, v], 3), lo=flat([lo, lo]), hi=flat([top(u), top(v)]), t=t, side=side) for u, v, lo in pieces if np.dot(np.subtract(v, u), n) > 0.012]
 
-    a.clear, b.clear = CLEAR_A, CLEAR_B
+    def battered(key, outer, fall=None):
+        """A wing wall that leans back: `q` is the outer edge of its coping, one point for each one of its foot `p`; `hi` the height there."""
+        w = wall("wing", lines[key], bodies[key])
+        foot, outer = np.reshape(w["p"], (-1, 2)), np.array(outer, float)
+        corners = [np.linalg.norm(foot - c, axis=1).argmin() for c in lines[key]] if len(lines[key]) == len(outer) else [0, len(foot) - 1]
+        q = np.column_stack([np.interp(np.arange(len(foot)), corners, outer[:, k]) for k in (0, 1)])
+        s = np.r_[0, np.hypot(*np.diff(q, axis=0).T).cumsum()]
+        w.update(q=flat(q), hi=flat(TOP_B - fall * s if fall else behind(q, w["side"], 0)))
+        return w
+
+    a.clear, b.clear = CLEAR_A, float(SPRING_B - b.y[0])
 
     def crest(tube, start):
         """Ground right behind a face, along its whole width."""
@@ -511,31 +524,27 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
             return float(ground.at(back[:, 0], back[:, 1]).max()) + CREST
         return top
 
-    outer = [np.array(box.exterior.coords[k]) for k in (0, 1, 2, 3, 4, 5, 6)]
-    walls_a = head(a, True, (outer[2], outer[3]), under, lambda p: ROOF_EAST + RIM)
-    walls_a += head(a, False, (lines["s"][0], lines["n"][0]), float(a.y[-1]) - 0.4, crest(a, False), 1.2)
+    walls_a = head(a, False, (lines["s"][0], lines["n"][0]), float(a.y[-1]) - 0.4, crest(a, False), 1.2)
     walls_a += [wall("wing", lines[k], bodies[k]) for k in ("n", "s", "gap", "s2")]
-    for k, (line, side) in enumerate((((outer[0], outer[1], outer[2]), 1), ((outer[6], outer[5], outer[4], outer[3]), -1))):
-        line = even_corners(np.array(line), 2)
-        earth = ground.at(line[:, 0], line[:, 1])
-        walls_a.append(dict(k="side", p=flat(line), lo=flat(np.where(earth > under + 0.4, np.minimum(earth, a.y[0]) - 1.2, under)),
-                            hi=flat(roof_height(line[:, 0], line[:, 1]) + RIM), t=2.0, side=side))
     walls_b = head(b, True, (lines["w1"][0], lines["w2"][0]), float(b.y[0]) - 0.4, crest(b, True)) + head(b, False, (lines["w3"][0], lines["w4"][0]), float(b.y[-1]) - 0.4, crest(b, False))
-    walls_b += [wall("wing", lines[k], bodies[k]) for k in ("w1", "w2", "w3", "w4")]
+    walls_b += [battered(k, *WINGS_B[k]) for k in ("w1", "w2")]
+    walls_b += [battered("w3", [(-373.99, 309.37), (-370.44, 305.76), (-367.72, 301.3), (-368.19, 295.56), (-372.19, 286.65)]), *(wall("wing", lines[k], bodies[k]) for k in ("w4", "w5"))]
+    leaning = [Polygon(np.vstack([np.reshape(w["p"], (-1, 2)), np.reshape(w["q"], (-1, 2))[::-1]])).buffer(0) for w in walls_b if "q" in w]
+    under_b = [max(getattr(g, "geoms", [g]), key=lambda v: v.area) for g in (v.difference(LineString(np.reshape(w["q"], (-1, 2))).buffer(0.2)).difference(rings) for v, w in zip(leaning, (w for w in walls_b if "q" in w)))]
 
     # --- roads ---
     tunnels = []
     for index, (tube, name, k, lanes, c, vault, crown, group, hole_, roof_, walls, under_) in enumerate((
-            (a, "Tunnel Hausmatt", "primary", 2, 0, [BOX_EAST, round(a.length - BOX_WEST, 2)], CROWN_A, [g for g in pads if not mine(g)], [flat(np.array(hole.exterior.coords)[:-1])], roof, walls_a, under),
-            (b, "Rötzmattunterführung", "residential", 2, -1, None, CLEAR_B, [g for g in pads if mine(g)], [], None, walls_b, None))):
+            (a, "Tunnel Hausmatt", "primary", 2, 0, [BOX_EAST, round(a.length - BOX_WEST, 2)], CROWN_A, [g for g in pads if not mine(g)], [flat(np.array(hole.exterior.coords)[:-1])], None, walls_a, None),
+            (b, "Rötzmattunterführung", "residential", 2, -1, [-2, round(b.length + 2, 2)], b.clear + RISE_B, [g for g in pads if mine(g)], [flat(np.array(g.exterior.coords)[:-1]) for g in under_b], None, walls_b, None))):
         p = np.column_stack([tube.xz[:, 0], tube.y, tube.xz[:, 1]])
         cut = tube.cut.round(3)
         tunnels.append(dict(n=name, k=k, l=lanes, c=c, p=flat(p, 3), s=flat(tube.s, 3), w=[flat(cut[:, 0], 3), flat(cut[:, 1], 3)], kerb=[flat(cut[:, 2], 3), flat(cut[:, 3], 3)],
-                            up=KERB, h=tube.clear, vault=vault, crown=crown, pads=group, hole=hole_, roof=roof_, walls=walls, under=under_))
+                            up=KERB, h=round(tube.clear, 3), **(dict(level=SPRING_B) if tube is b else {}), vault=vault, crown=crown, pads=group, hole=hole_, roof=roof_, walls=walls, under=under_))
         street = "Gäustrasse" if tube is a else "Rötzmattweg"
         for end in (0, -1):
             face, d = tube.xz[end], tube.direction(0 if end == 0 else tube.length) * (-1 if end == 0 else 1)  # d points out of the tunnel
-            best = min(((np.linalg.norm(np.array(r["p"])[[0, 2] if e == 0 else [-3, -1]] - tube.xz[end] - (0 if end or tube is b else [-11, 1.7])), n, e)
+            best = min(((np.linalg.norm(np.array(r["p"])[[0, 2] if e == 0 else [-3, -1]] - tube.xz[end] - (0 if end or tube is b else [2.2, -0.4])), n, e)
                         for n, r in enumerate(roads) if r["n"] == street and "t" not in r for e in (0, -1)), key=lambda v: v[0])
             r = roads[best[1]]
             pts = np.array(r["p"]).reshape(-1, 3)
@@ -578,14 +587,16 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
             pts[on, 1] += np.where(low > 0.05, low, 0)
             r["p"] = flat(pts)
 
-    # --- bridge deck below the box ---
+    # --- bridge deck below the portal ---
     ox, oz, dx, dz = bridge["o"]
     for k in range(len(bridge["h"])):
         s = bridge["s"] + k * bridge["step"]
         q = np.array([ox + dx * s, oz + dz * s])
-        if q[0] < a.xz[0, 0] - 2.1:
+        if q[0] < seen[0] and q[0] >= a.xz[0, 0] - 2.1:
+            bridge["h"][k] = round(east[0] - fall * float((q - a.xz[0]) @ out), 3)
+        elif q[0] < seen[0]:
             bridge["h"][k] = round(float(np.interp(a.line.project(Point(q)), a.s, a.y)) - 0.06, 3)
-    inside, top = a.outline().union(box), []  # its surface ends at the face, where the floor of the tunnel begins
+    inside, top = a.outline(), []  # its surface ends at the face, where the floor of the tunnel begins
     for kind, tri in bridge["top"]:
         out = []
         for t in np.array(tri).reshape(-1, 3, 2):
@@ -605,21 +616,20 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     # --- solid mask, trees, objects ---
     # As drawn: the survey shapes are thicker in places and carry thin walls that nobody sees.
     stone = [LineString(np.reshape(w["p"], (-1, 2))).simplify(0.01).buffer(w["t"] * w["side"], single_sided=True, join_style="mitre").buffer(0.05) for w in walls_a + walls_b if w["k"] == "wing"]
-    for tube, first, wide in ((a, True, 0), (a, False, 0), (b, True, 0.6), (b, False, 0.6)):
+    stone += [g.buffer(0.05) for g in leaning]
+    for tube, first, wide in ((a, False, 0), (b, True, 0.6), (b, False, 0.6)):
         q, d = tube.xz[0 if first else -1], tube.direction(0 if first else tube.length) * (1 if first else -1)
         n, cut = right(d), tube.cut[0 if first else -1][:2] + 0.6 + wide
         cut = cut if first else cut[::-1]
         stone.append(Polygon([q - n * cut[0], q + n * cut[1], q + n * cut[1] + d, q - n * cut[0] + d]))
-    inner = np.array([[44.99, 536.06], [47.08, 549.09], [77.4, 544.19], [75.31, 531.17]])  # open towards the plateau
-    stone.append(box.difference(Polygon(inner)))
-    stone.append(box.intersection(shapely.box(61, 500, 63, 560)))
     # The narrow house between the end of w4 and the next one is an "open building" in the data, which one can walk through. It is drawn with
     # walls down to the ground and has no opening; through it one fell into the cutting.
     stone.append(shape([flip(s) for s in survey.cover["house"]], -357.25, 320.17))
     transform = from_origin(x0, -z0, mask, mask)
     solid |= rasterize([shapely.transform(s, lambda c: c * [1, -1]) for s in stone if not s.is_empty], out_shape=solid.shape, transform=transform, default_value=1, dtype="uint8")
 
-    gone = unary_union([rings, masonry.buffer(0.7), box.buffer(1.5)])
+    bare = Polygon([(43.5, 535), (70, 535), (70, 515), (64, 494), (56, 494), (56, 513), (50, 520), (46, 526)])  # slope north of the portal: photos show low shrubs only
+    gone = unary_union([rings, masonry.buffer(0.7), box.buffer(1.5), bare])
     x, z = trees[:, 0] / 20, trees[:, 2] / 20
     keep = ~shapely.contains_xy(gone, x, z)
     near = np.zeros(len(trees), bool)

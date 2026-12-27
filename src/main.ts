@@ -18,6 +18,7 @@ import { Nature } from './nature';
 import { plants } from './plants';
 import { Post } from './post';
 import { HOURS, Sky, type Hour } from './sky';
+import { mastLights } from './portals';
 import { Street } from './street';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
@@ -201,6 +202,7 @@ async function main() {
     if (headlamp) {
       const { x, z } = bike.position, near: (readonly [number, number[]])[] = [];
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const l of world.tile(x + a * TILE, z + b * TILE)?.objects.lamp ?? []) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
+      for (const l of mastLights(world)) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }

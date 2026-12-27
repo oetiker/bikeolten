@@ -3,6 +3,8 @@ import type { Bike } from './bike';
 import { light } from './glass';
 import { Strips } from './kit';
 import { mouths } from './mouths';
+import { portalCeiling } from './portals';
+import { foldedMouth, underpass } from './portals-west';
 import { grain } from './surface';
 import { textures } from './textures';
 import type { World } from './world';
@@ -12,16 +14,18 @@ export interface Patch { ring: number[]; o: [number, number, number, number]; st
 /**
  * A road tunnel: `p` [x, y, z, ...] on the carriageway from face to face, `s` its running length, `w` and `kerb` the distances of walls and
  * kerbs per point, left and right of the direction of p. `h` is the clear height at the walls, `crown` that of the vault between the
- * lengths `vault`; `under` the lower side of the slab where the box stands free. Walls: front on p, body to the right for side 1.
+ * lengths `vault`; `under` the lower side of the slab where the box stands free. Walls: front on p, body to the right for side 1; `q`: outer edge
+ * of the coping of a wall that leans back. `level`: height above sea where a level vault begins, whatever the road does; h is the clear height at its first end.
  */
 export interface Tunnel {
   n: string; k: string; l: number; c: number; p: number[]; s: number[]; w: [number[], number[]]; kerb: [number[], number[]]; up: number;
   h: number; vault: [number, number] | null; crown: number; under: number | null;
-  pads: Patch[]; hole: number[][]; roof: Patch | null; walls: { k: string; p: number[]; lo: number[]; hi: number[]; t: number; side: number }[];
+  pads: Patch[]; hole: number[][]; roof: Patch | null; walls: { k: string; p: number[]; lo: number[]; hi: number[]; t: number; side: number; q?: number[] }[];
+  level?: number;
 }
 
 /** Lamps: rows across, spacing in metres; every second one is left out more than 40 m inside. */
-const LAMPS = { primary: { rows: [-2.2, 2.2], gap: 5, thin: true }, other: { rows: [-0.6, 1.9], gap: 6, thin: false } };
+const LAMPS = { primary: { rows: [-2.2, 2.2], gap: 5, thin: true }, other: { rows: [-4, 4], gap: 6.5, thin: false } };
 const lampsOf = (t: Tunnel) => t.k === 'primary' ? LAMPS.primary : LAMPS.other;
 const CELL = 8, LAMP = new THREE.Color(1, 0.93, 0.8), POWER = 4.6;
 
@@ -93,7 +97,7 @@ export class Bores {
   private inside(x: number, z: number, y: number, side: number, ends: number): Spot | null {
     if (!this.near(x, z)) return null;
     const q = this.find(x, z)!, { t, s, v } = q;
-    return s >= -ends && s <= t.s[t.s.length - 1] + ends && v >= -q.left - side && v <= q.right + side && y > q.y - 1.2 && y < q.y + clear(t, s, v, q.left, q.right) + 0.2 ? q : null;
+    return s >= -ends && s <= t.s[t.s.length - 1] + ends && v >= -q.left - side && v <= q.right + side && y > q.y - 1.2 && y < q.y + clear(t, s, v, q.left, q.right, q.y) + 0.2 ? q : null;
   }
 
   /** Floor under something at height y, or null outside. The kerb is a short ramp for wheels. */
@@ -119,8 +123,9 @@ export class Bores {
 
   /** The lowest ceiling above a point at height y. */
   ceiling(x: number, z: number, y: number): number {
+    const under = portalCeiling(x, z, y); if (under < Infinity) return under;
     if (!this.near(x, z)) return Infinity;
-    const q = this.inside(x, z, y, 1.2, 0); if (q) return q.y + clear(q.t, q.s, Math.max(-q.left, Math.min(q.right, q.v)), q.left, q.right);
+    const q = this.inside(x, z, y, 1.2, 0); if (q) return q.y + clear(q.t, q.s, Math.max(-q.left, Math.min(q.right, q.v)), q.left, q.right, q.y);
     const { t } = this.find(x, z)!; return t.under !== null && y < t.under && t.roof && within(t.roof.ring, x, z) ? t.under : Infinity;
   }
 
@@ -153,7 +158,7 @@ export class Bores {
   keep(at: THREE.Vector3, room: number) {
     const q = this.inside(at.x, at.z, at.y - 1, 1.2, 0); if (!q) return;
     const v = Math.max(-q.left + room, Math.min(q.right - room, q.v)), d = v - q.v;
-    at.y = Math.min(at.y, q.y + clear(q.t, q.s, v, q.left, q.right) - room);
+    at.y = Math.min(at.y, q.y + clear(q.t, q.s, v, q.left, q.right, q.y) - room);
     if (d) { const e = 0.05, s = q.v, dx = (this.find(at.x + e, at.z)!.v - s) / e, dz = (this.find(at.x, at.z + e)!.v - s) / e; at.x += dx * d; at.z += dz * d; }
   }
 
@@ -203,13 +208,15 @@ const NONE: [number, number] = [0, 0];
 const rise = (t: Tunnel, s: number) => t.up * Math.max(0, Math.min(1, s / 2, (t.s[t.s.length - 1] - s) / 2));
 const bounds = (r: number[]) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < r.length; i += 2) { b[0] = Math.min(b[0], r[i]); b[1] = Math.min(b[1], r[i + 1]); b[2] = Math.max(b[2], r[i]); b[3] = Math.max(b[3], r[i + 1]); } return b; };
 
+/** Clear height at the walls above a road at height `road`. */
+const low = (t: Tunnel, road: number) => t.level === undefined ? t.h : t.level - road;
 /** Clear height at length s, v metres to the right of the line. */
-function clear(t: Tunnel, s: number, v: number, left: number, right: number): number {
-  if (!t.vault || s < t.vault[0] || s > t.vault[1]) return t.h;
-  const u = Math.min(1, Math.abs(2 * v - right + left) / (left + right)); return t.h + (t.crown - t.h) * Math.sqrt(1 - u * u);
+function clear(t: Tunnel, s: number, v: number, left: number, right: number, road: number): number {
+  const h = low(t, road); if (!t.vault || s < t.vault[0] || s > t.vault[1]) return h;
+  const u = Math.min(1, Math.abs(2 * v - right + left) / (left + right)); return h + (t.crown - t.h) * Math.sqrt(1 - u * u);
 }
 /** Height of the lamps above the road. */
-const hang = (t: Tunnel, s: number) => (t.vault && s > t.vault[0] && s < t.vault[1] ? t.h + (t.crown - t.h) * 0.8 : t.h) - 0.12;
+const hang = (t: Tunnel, s: number) => t.level !== undefined ? 3.1 : (t.vault && s > t.vault[0] && s < t.vault[1] ? t.h + (t.crown - t.h) * 0.8 : t.h) - 0.12;
 const burns = (t: Tunnel, i: number) => { const { gap, thin } = lampsOf(t), s = (i + 0.5) * gap, len = t.s[t.s.length - 1]; return s > 1 && s < len - 1 && (!thin || !(i & 1) || Math.min(s, len - s) < 40); };
 /** The same sum as in the shader, for a surface that faces up. */
 function lampsAt(t: Tunnel, s: number, v: number, y: number): number {
@@ -276,7 +283,7 @@ export class Tunnels {
     const quad = (a: V, b: V, c: V, d: V) => { for (const p of [a, b, c, a, c, d]) { pos.push(...p.x); at.push(...p.q); nor.push(...p.n); turn.push(...p.m); info.push(...p.i); } };
     // The outline of the tube from the left kerb over floor, right wall and ceiling back to the left; the same number of edges everywhere.
     const outline = (i: number, vault: boolean) => {
-      const L = -t.w[0][i], R = t.w[1][i], kl = -t.kerb[0][i], kr = t.kerb[1][i], e: V[][] = [], h = t.h, u = rise(t, t.s[i]), c = (L + R) / 2, r = (R - L) / 2, b = 0.02;
+      const L = -t.w[0][i], R = t.w[1][i], kl = -t.kerb[0][i], kr = t.kerb[1][i], e: V[][] = [], h = low(t, t.p[i * 3 + 1]), u = rise(t, t.s[i]), c = (L + R) / 2, r = (R - L) / 2, b = 0.02;
       e.push([vertex(i, kl, 0, 0, 1, Part.Road), vertex(i, kr, 0, 0, 1, Part.Road)], [vertex(i, kr, 0, -1, 0, Part.Kerb), vertex(i, kr + (R > kr + 0.05 ? b : 0), R > kr + 0.05 ? u : 0, -1, 0, Part.Kerb)], [vertex(i, kr, R > kr + 0.05 ? u : 0, 0, 1, Part.Walk), vertex(i, R, R > kr + 0.05 ? u : 0, 0, 1, Part.Walk)],
         [vertex(i, R, 0, -1, 0, Part.Wall), vertex(i, R, h, -1, 0, Part.Wall)]);
       for (let k = 0; k < 14; k++) e.push([k, k + 1].map(j => { const a = j / 14 * Math.PI, cs = Math.cos(a), sn = Math.sin(a), f = t.crown - t.h; if (!vault) return vertex(i, c + r * cs, h, 0, -1, Part.Ceiling); const l = Math.hypot(cs / r, sn / f); return vertex(i, c + r * cs, h + f * sn, -cs / r / l, -sn / f / l, Part.Ceiling); }));
@@ -309,8 +316,8 @@ export class Tunnels {
     const mist = { value: 0 }, sun = [{ value: new THREE.Vector4() }, { value: new THREE.Vector4() }], L = lampsOf(t);
     const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: {
       ...textures, ...this.beam, grainMap: { value: grain() }, wallSoft: light.wallSoft, wallSun: light.wallSun, haze: light.skyLow, mist, sunA: sun[0], sunB: sun[1],
-      size: { value: new THREE.Vector4(len, t.h, t.w[0][0], t.w[1][0]) }, sizeB: { value: new THREE.Vector2(t.w[0][n - 1], t.w[1][n - 1]) }, vault: { value: new THREE.Vector4(...(t.vault ?? [1e5, 1e5]), t.h - 0.12, t.h + (t.crown - t.h) * 0.8 - 0.12) },
-      lamps: { value: new THREE.Vector4(L.rows[0], L.rows[1], L.gap, L.thin ? 1 : 0) }, power: { value: POWER }, lampColor: { value: LAMP }, cycle: { value: t.c }, wide: { value: from > 0 ? t.s[from] : 0 }, mainRoad: { value: t.k === 'primary' ? 1 : 0 } } }));
+      size: { value: new THREE.Vector4(len, t.h, t.w[0][0], t.w[1][0]) }, sizeB: { value: new THREE.Vector2(t.w[0][n - 1], t.w[1][n - 1]) }, vault: { value: new THREE.Vector4(...(t.vault ?? [1e5, 1e5]), hang(t, 0), t.vault ? hang(t, (t.vault[0] + t.vault[1]) / 2) : 0) },
+      lamps: { value: new THREE.Vector4(L.rows[0], L.rows[1], L.gap, L.thin ? 1 : 0) }, power: { value: POWER }, lampColor: { value: LAMP }, arch: { value: t.level === undefined ? 0 : t.crown - t.h }, cycle: { value: t.c }, wide: { value: from > 0 ? t.s[from] : 0 }, mainRoad: { value: t.k === 'primary' ? 1 : 0 } } }));
     mesh.matrixAutoUpdate = false; this.group.add(mesh);
     const end = (i: number, sign: number) => { const [dx, dz] = this.frame(t, i); return { at: new THREE.Vector3(...t.p.slice(i * 3, i * 3 + 3)), out: new THREE.Vector3(dx * sign, 0, dz * sign) }; };
     this.tubes.push({ t, mesh, mist, sun, ends: [end(0, -1), end(n - 1, 1)] });
@@ -319,6 +326,8 @@ export class Tunnels {
   /** Head, wing and retaining walls, sides and slab of the free box, with coping and railing. */
   private outside(t: Tunnel, s: Strips) {
     const grey = new THREE.Color(0x9b978e), cap = new THREE.Color(0xaaa69c), shade = new THREE.Color(0x827f79), iron = new THREE.Color(0x59646a);
+    if (t.level !== undefined) { this.group.add(underpass(t)); return; }
+    if (t.k === 'primary') foldedMouth(t, s);
     for (const w of t.walls) {
       const n = w.p.length / 2, front = Array.from({ length: n }, (_, i) => [w.p[i * 2], w.p[i * 2 + 1]]);
       const back = front.map((_, i) => {
@@ -356,12 +365,12 @@ export class Tunnels {
 
   /** Terrain throws no shadow; this unseen cover keeps the sun from shining out of a mouth from behind. */
   private lid(t: Tunnel) {
-    const s = new Strips(), c = new THREE.Color(), n = t.s.length, len = t.s[n - 1];
+    const high = (t.level === undefined ? t.h : t.crown) + 0.2, s = new Strips(), c = new THREE.Color(), n = t.s.length, len = t.s[n - 1];
     for (const back of [false, true]) {
       const order = t.s.map((_, i) => back ? n - 1 - i : i).filter(i => { const d = back ? len - t.s[i] : t.s[i]; return d < 16; });
       const at = (i: number, e: number, y: number) => { const [dx, dz] = this.frame(t, i), v = e < 0 ? -t.w[0][i] - 0.3 : t.w[1][i] + 0.3, in_ = i === 0 ? 0.3 : i === n - 1 ? -0.3 : 0; return [t.p[i * 3] - dz * v + dx * in_, t.p[i * 3 + 1] + y, t.p[i * 3 + 2] + dx * v + dz * in_]; };
-      order.slice(1).forEach((j, k) => { const i = order[k]; s.quad(at(i, -1, t.h + 0.2), at(j, -1, t.h + 0.2), at(j, 1, t.h + 0.2), at(i, 1, t.h + 0.2), c); for (const e of [-1, 1]) s.quad(at(i, e, 0.1), at(j, e, 0.1), at(j, e, t.h + 0.2), at(i, e, t.h + 0.2), c); });
-      const z = order[order.length - 1]; s.quad(at(z, -1, 0), at(z, 1, 0), at(z, 1, t.h + 0.2), at(z, -1, t.h + 0.2), c);
+      order.slice(1).forEach((j, k) => { const i = order[k]; s.quad(at(i, -1, high), at(j, -1, high), at(j, 1, high), at(i, 1, high), c); for (const e of [-1, 1]) s.quad(at(i, e, 0.1), at(j, e, 0.1), at(j, e, high), at(i, e, high), c); });
+      const z = order[order.length - 1]; s.quad(at(z, -1, 0), at(z, 1, 0), at(z, 1, high), at(z, -1, high), c);
     }
     const mesh = new THREE.Mesh(s.build(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide })); mesh.castShadow = true; this.group.add(mesh);
   }
@@ -389,7 +398,7 @@ export class Tunnels {
 }
 
 /** Fair-faced concrete: clouds, runs of water, joints of the formwork. */
-function concrete(): THREE.Material {
+export function concrete(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { grainMap: { value: grain() } });
@@ -410,17 +419,17 @@ void main(){ vQ = at; vT = turn; vN = normal; vP = position; vPart = info.x; vI 
 /** The tube has its own light: lamps, daylight through the mouths, the sun as far as it reaches in, and the rider's lamp. No shadow map, no sky. */
 const FRAGMENT = /* glsl */`#include <common>
 varying vec3 vQ, vT, vN, vP, vI; flat varying float vPart;
-uniform sampler2D grainMap, asphaltMap; uniform vec3 wallSoft, wallSun, haze, lampColor, beamAt, beamDir; uniform float mist, power, beamPower, cycle, wide, main_;
+uniform sampler2D grainMap, asphaltMap; uniform vec3 wallSoft, wallSun, haze, lampColor, beamAt, beamDir; uniform float mist, power, beamPower, cycle, wide, main_, arch;
 uniform vec4 sunA, sunB, size, vault, lamps; uniform vec2 sizeB;
 /** Sun through a mouth, d metres inside. */
 float sunny(vec4 sun, float d, float left, float right){
-  if (sun.x < .02) return 0.; float k = d / sun.x, e = .03 + k * .006, v = vQ.y + sun.y * k, y = vQ.z + sun.z * k;
-  return smoothstep(-left - e, -left + e, v) * smoothstep(right + e, right - e, v) * smoothstep(size.y + e, size.y - e, y) * smoothstep(sun.w - .3, sun.w + .3, y); }
+  if (sun.x < .02) return 0.; float k = d / sun.x, e = .03 + k * .006, v = vQ.y + sun.y * k, y = vQ.z + sun.z * k, c = v - (right - left) * .5, top = size.y + sqrt(max(0., arch * arch - c * c)); // under a round arch or a flat ceiling
+  return smoothstep(-left - e, -left + e, v) * smoothstep(right + e, right - e, v) * smoothstep(top + e, top - e, y) * smoothstep(sun.w - .3, sun.w + .3, y); }
 float lampLight(vec3 q, vec3 n){
   float sum = 0., i0 = floor(q.x / lamps.z);
   for (float i = -2.; i <= 2.; i++) { float k = i0 + i, s = (k + .5) * lamps.z; if (s < 1. || s > size.x - 1. || (lamps.w > .5 && mod(k, 2.) > .5 && min(s, size.x - s) >= 40.)) continue;
     float h = s > vault.x && s < vault.y ? vault.w : vault.z;
-    for (int r = 0; r < 2; r++) { vec3 d = vec3(s, r == 0 ? lamps.x : lamps.y, h) - q; float l2 = dot(d, d) + .06, l = sqrt(l2); sum += max(0., dot(n, d) / l) * max(.05, d.z / l) / l2; } }
+    for (int r = 0; r < 2; r++) { vec3 d = vec3(s, r == 0 ? lamps.x : lamps.y, h) - q; float l2 = dot(d, d) + (arch > 0. ? 1.8 : .06), l = sqrt(l2); sum += max(0., dot(n, d) / l) * max(.05, d.z / l) / l2; } }
   return sum * power; }
 void main(){
   float d0 = max(0., vQ.x), d1 = max(0., size.x - vQ.x), deep = min(d0, d1), dist = length(vP - cameraPosition), rough = 0.; vec3 n = normalize(vT + vec3(1e-5, 0., 0.)), wn = normalize(vN + vec3(0., 1e-5, 0.)), col;
@@ -459,10 +468,11 @@ void main(){
       float up = vPart < 3.5 ? vQ.z : 99., ring = abs(fract(vQ.x / 10.) - .5) * 10., j = smoothstep(4.985 - px, 5., ring) * min(1., .03 / px);
       vec3 raw = vec3(.31, .3, .28) * (.78 + .36 * cloud) * (.92 + .16 * dots);
       // Painted light up to three metres, so that drivers see the wall; splashes from the road below.
-      float edge = 3. + .0 * soft, coat = smoothstep(edge + px + .01, edge - px - .01, up); vec3 paint = vec3(.6, .605, .57) * (.93 + .1 * cloud);
+      float edge = 3. + .0 * soft, coat = arch > 0. ? 0. : smoothstep(edge + px + .01, edge - px - .01, up); vec3 paint = vec3(.6, .605, .57) * (.93 + .1 * cloud);
       paint *= 1. - .5 * smoothstep(1.1, .0, up + (soft - .5) * .8) - .16 * smoothstep(.55, .8, texture2D(grainMap, vec2(vQ.x / 4.3, vQ.z / 37.)).b) * smoothstep(0., 2.5, up);
       if (vPart > 3.5) { float board = abs(fract(vQ.x / 2.5) - .5) * 2.5; raw *= .82 - .14 * smoothstep(1.24 - px, 1.25, board) * min(1., .02 / px); }
       col = mix(raw, paint, coat) * (1. - .55 * j);
+      if (arch > 0.) col = mix(raw * mix(.28, .5, smoothstep(.45, .75, soft)), vec3(.27, .265, .24) * (.8 + .4 * dots), smoothstep(.75, .7, deep)); // soot, and the stones of the arch
       col = mix(col, vec3(.13, .135, .14), smoothstep(edge + .1 + px, edge + .1 - px, up) * (1. - smoothstep(edge + px, edge - px, up)) * .0);
     }
     // Daylight fades within some twenty metres; what lies near the mouth also gets light that the street outside throws back.

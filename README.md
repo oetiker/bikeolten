@@ -39,7 +39,7 @@ OpenStreetMap. `build_world.py` puts the two together:
 
 Two tunnels can be ridden: Hausmatt (Gäustrasse, 419 m) and the Rötzmatt underpass below the railway (49 m).
 `tools/tunnels.py` cuts the portals and the walled street between them into the terrain, `src/tunnels.ts` draws them and holds floor, walls and darkness.
-Plan, widths and portals are surveyed. Guessed, as constants at the top of `tools/tunnels.py`: clear heights, vault, roof of the box at the river.
+Plan, widths and portals are surveyed. The east mouth of Hausmatt with the bridge (`src/portals.ts`) and the south-west mouth of Rötzmatt (`src/portals-west.ts`) are measured from photos. Guessed: the other two mouths, and as constants at the top of `tools/tunnels.py` clear height and vault of Hausmatt.
 Also invented: the floor between the portals, lamps, signs, colours, and a wall that closes a yard entrance at (-347,431).
 
 ## Real façades

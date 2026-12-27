@@ -3,6 +3,8 @@ import { device, once } from './device';
 import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
 import { coveredBridge } from './landmarks';
+import { HILLSIDE, hausmatt, isHausmatt, mastsIn } from './portals';
+import { concrete } from './tunnels';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
 import type { Bridge, Deck, Road, World } from './world';
@@ -111,7 +113,8 @@ export class Street implements Layer {
     this.marked = through(data.roads.filter(r => !r.t && ['primary', 'secondary', 'tertiary'].includes(r.k)), r => r.p, 16); // a tunnel has its own lines
     this.rails = through(data.rails, r => r.p, 4);
     for (const b of data.bridges) this.span(b.p.filter((_, i) => i % 3 !== 1), b.w / 2, { draw: s => this.bridge(b, s), material: this.solid, shadow: true });
-    for (const d of data.decks) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
+    for (const d of data.decks) if (isHausmatt(d)) this.span([...d.ring, ...HILLSIDE], 0, { *draw(s) { hausmatt(world, d, s); }, material: concrete(), shadow: true });
+    else this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
     this.pools = this.kinds();
   }
 
@@ -142,7 +145,7 @@ export class Street implements Layer {
     const marks = new Strips(tile.cx, tile.cz); yield* this.markings(tile, marks, pace); done(marks, this.paint); yield* pace.rest();
     yield* this.railway(tile, done, pace);
     for (const [kind, pools] of Object.entries(this.pools)) {
-      const places = tile.objects[kind] ?? [];
+      const places = kind === 'mast9' ? mastsIn(this.world, tile) : tile.objects[kind] ?? [];
       for (let i = 0; i < places.length; i += 200) for (const p of pools) { p.put(tile, places.slice(i, i + 200)); yield* pace.rest(); }
     }
     yield* this.lettering(tile, pace);
@@ -296,6 +299,8 @@ export class Street implements Layer {
     });
     return {
       lamp: [pool(model(piece(tube(0.05, 0.09, 6), 0x59605f, 0, 3), piece(box(0.12, 0.1, 0.9), 0x59605f, 0, 6, 0.35)), true), pool(new THREE.BoxGeometry(0.22, 0.08, 0.5).translate(0, 5.93, 0.6), false, this.lampGlow)],
+      // Slim masts on the Hausmattbrücke, 9 m high, one curved arm.
+      mast9: [pool(model(piece(tube(0.05, 0.09, 8.3, 6), 0x7d8486, 0, 4.15), piece(tube(0.04, 0.05, 0.6, 5), 0x7d8486, 0.1, 8.55, 0, 0, 0, -0.35), piece(tube(0.035, 0.04, 0.9, 5), 0x7d8486, 0.55, 8.93, 0, 0, 0, -1.25), piece(box(0.75, 0.09, 0.24), 0x565c5f, 1.3, 9.08, 0, 0, 0, 0.12)), true), pool(new THREE.BoxGeometry(0.52, 0.08, 0.21).translate(1.32, 8.99, 0), false, this.lampGlow)],
       bench: [pool(model(piece(box(1.7, 0.06, 0.45), 0x8b5a35, 0, 0.45), piece(box(1.7, 0.4, 0.05), 0x8b5a35, 0, 0.75, -0.24, -0.15),
         piece(box(0.06, 0.45, 0.4), 0x3c4042, -0.7, 0.22), piece(box(0.06, 0.45, 0.4), 0x3c4042, 0.7, 0.22)), true)],
       fountain: [pool(model(piece(tube(1.5, 1.4, 0.8, 8), 0xb9b2a2, 0, 0.4), piece(tube(1.3, 1.3, 0.05, 16), 0x3f6f74, 0, 0.8), piece(tube(0.18, 0.28, 2.4, 8), 0xb9b2a2, 0, 1.2),

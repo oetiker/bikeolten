@@ -5,6 +5,7 @@ import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
 import { Bores, type Tunnel } from './tunnels';
+import { portalWall } from './portals';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
   /** Width at every point of `p`; `w` is the usual one. */
@@ -253,7 +254,7 @@ export class World {
 
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
-    const wall = this.bores.wall(x, z, y); if (wall !== null) return wall;
+    const wall = portalWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
     const t = this.tile(x, z); if (!t) return true;
     const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
