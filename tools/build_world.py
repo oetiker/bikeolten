@@ -1257,7 +1257,7 @@ MODERN = [0xD5D2CA, 0xC4C2BC, 0xE6E3DB, 0xB9B4AA, 0xCFC4B2, 0xA9ABAA]
 GROUND = ["windows", "shop", "arches"]
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "facades.json")) as f:
     observed = json.load(f)
-# Colours of houses without an entry above, measured in aerial photos (dev/photo/colours.py): key -> [wall, roof], the real colours, null = not known.
+# Colours measured in aerial photos (dev/photo/colours.py): key -> [wall, roof], the real colours, null = not known. The roof also counts for houses described above without a "roof".
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "colours.json")) as f:
     measured = json.load(f)
 
@@ -1337,9 +1337,9 @@ for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
         roof_pos.append(roof.reshape(-1, 3))
         roof_ids.append(np.full(len(roof) * 3, bid))
     entry = [color, int(rc[0]) << 16 | int(rc[1]) << 8 | int(rc[2]), style, front]
-    if key in measured and key not in observed:  # after the draws, so that all other houses keep their colours
+    if key in measured:  # after the draws, so that all other houses keep their colours; a house described in facades.json takes only the roof from here
         paint, tiles_ = measured[key]
-        entry[:2] = [hexa(paint) if paint else entry[0], aerial(tiles_) if tiles_ else entry[1]]
+        entry[:2] = [hexa(paint) if paint and key not in observed else entry[0], aerial(tiles_) if tiles_ else entry[1]]
     real = observed.pop(key, None)
     if real and at >= n_core:
         log("WARNING facades.json: no fronts of their own outside the core:", key)

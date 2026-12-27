@@ -9,15 +9,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Paint, type Town, type V3, Frame, Mesher, Panes, Skin, flat, glassMaterial, solidMaterial } from './facade';
 import type { World } from './world';
 import { kantonsschule } from './kantonsschule';
+import { frohheim } from './frohheim';
 
-type P2 = [number, number];
+export type P2 = [number, number];
 /** Triangles of the model that a building takes over: corner, corner, corner in metres. */
-type Tri = [V3, V3, V3];
-interface Model { walls: Tri[]; roofs: Tri[] }
+export type Tri = [V3, V3, V3];
+export interface Model { walls: Tri[]; roofs: Tri[] }
 
 /** Triangles of the model that reach above this height give way to the buildings here; what stays lower (podium, sheds) the tiles go on drawing. */
 const HIDE: Record<string, number> = { stadthaus: 0, silo: 411, highrise: 0, stmartin: 0, chapel: 0, stadtkirche: 0 };
 HIDE.kantonsschule = 0; // src/kantonsschule.ts
+HIDE.frohheim = 0; // src/frohheim.ts
 /** Metres from the camera within which small parts are drawn; beyond it they would be thinner than a pixel and flicker. */
 const NEAR = 240;
 
@@ -29,7 +31,7 @@ export class TownBuildings {
     const models = read(town, world.data.base), solid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
     // One mesh for all walls and one for all glass: 16,000 triangles cost less than the draw calls that culling by building would save.
     const mesh = (g: THREE.BufferGeometry, shadow: boolean) => { const m = new THREE.Mesh(g, solidMaterial()); m.castShadow = shadow; m.receiveShadow = true; return m; };
-    for (const names of [['stadthaus', 'stadtkirche'], ['stmartin', 'chapel'], ['silo', 'highrise']]) {
+    for (const names of [['stadthaus', 'stadtkirche'], ['stmartin', 'chapel'], ['silo', 'highrise'], ['frohheim']]) {
       const b = new Builder(world); let any = false;
       for (const name of names) { const model = models.get(name); if (model) { BUILD[name](b, model); any = true; } }
       if (!any) continue;
@@ -69,23 +71,23 @@ function read(town: Town, base: number): Map<string, Model> {
 // --- tools --------------------------------------------------------------------------------
 
 const TURN = Math.PI / 2, DARK: Paint = { color: 0x1b1a1a, skin: Skin.Paint };
-const paint = (color: number, skin = Skin.Plaster, ao = 1): Paint => ({ color, skin, ao });
-const rect = (s0: number, s1: number, v0: number, v1: number): P2[] => [[s0, v0], [s1, v0], [s1, v1], [s0, v1]];
+export const paint = (color: number, skin = Skin.Plaster, ao = 1): Paint => ({ color, skin, ao });
+export const rect = (s0: number, s1: number, v0: number, v1: number): P2[] => [[s0, v0], [s1, v0], [s1, v1], [s0, v1]];
 /** Opening with a round head: middle, half width, sill, top. */
 const arch = (s: number, half: number, v0: number, v1: number, n = 8): P2[] =>
   [[s - half, v0], [s + half, v0], ...Array.from({ length: n + 1 }, (_, i): P2 => [s + half * Math.cos(i / n * Math.PI), v1 - half + half * Math.sin(i / n * Math.PI)])];
 const round = (s: number, v: number, r: number, n = 20): P2[] => Array.from({ length: n }, (_, i) => [s + r * Math.cos(i / n * 2 * Math.PI), v + r * Math.sin(i / n * 2 * Math.PI)]);
 /** The front from a to b, as seen from outside a is on the left; heights count from `y`. */
-function side(a: P2, b: P2, y: number): Frame {
+export function side(a: P2, b: P2, y: number): Frame {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]), rx = (b[0] - a[0]) / l, rz = (b[1] - a[1]) / l;
   return new Frame([a[0], y, a[1]], [rx, rz], [-rz, rx]);
 }
-const span = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const span = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 interface Glass { kind?: number; room?: [width: number, height: number, depth: number, sill: number]; bars?: number; rows?: number }
-interface Hole { at: P2[]; deep: number; glass?: Glass; back?: Paint; edge?: Paint; sill?: boolean }
+export interface Hole { at: P2[]; deep: number; glass?: Glass; back?: Paint; edge?: Paint; sill?: boolean }
 
-class Builder {
+export class Builder {
   readonly main = new Mesher(); readonly fine = new Mesher(); readonly panes = new Panes();
   private seed = 3;
   constructor(readonly world: World) {}
@@ -161,11 +163,11 @@ class Builder {
 }
 
 /** Whether a triangle of the model lies in one of these fronts, given by the ends of their lines on the map. */
-const within = (t: Tri, lines: [P2, P2][]) => lines.some(([a, b]) => {
+export const within = (t: Tri, lines: [P2, P2][]) => lines.some(([a, b]) => {
   const l = span(a, b), rx = (b[0] - a[0]) / l, rz = (b[1] - a[1]) / l;
   return t.every(q => { const x = q[0] - a[0], z = q[2] - a[1], s = x * rx + z * rz; return Math.abs(x * rz - z * rx) < 0.45 && s > -0.6 && s < l + 0.6; });
 });
-const top = (t: Tri) => Math.max(t[0][1], t[1][1], t[2][1]);
+export const top = (t: Tri) => Math.max(t[0][1], t[1][1], t[2][1]);
 
 // --- the buildings ------------------------------------------------------------------------
 
@@ -528,4 +530,4 @@ function highrise(b: Builder) {
   hole(t, 454.7, roof);
 }
 
-const BUILD: Record<string, (b: Builder, model: Model) => void> = { stadthaus, stmartin, chapel, stadtkirche, silo, highrise };
+const BUILD: Record<string, (b: Builder, model: Model) => void> = { stadthaus, stmartin, chapel, stadtkirche, silo, highrise, frohheim };

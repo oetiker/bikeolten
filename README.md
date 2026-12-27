@@ -67,8 +67,8 @@ The fronts of the old town towards the river are measured in one photo from the 
 (see `Detail` in `src/world.ts`; `open` gives windows to a wall that the build takes for a party wall). `src/riverside.ts` draws quay wall, stairs, plants and boulders at the bank: for the eye only.
 
 Buildings that the format cannot describe have a file of their own: `src/landmarks.ts` (Alte Brücke, Stadtturm), `src/town-buildings.ts` (Stadthaus,
-churches, silo), `src/castle.ts` (Säli-Schlössli), `src/kantonsschule.ts` with its rideable terrace in `src/school-terrace.ts`, `src/portals.ts` and `src/portals-west.ts` (tunnel mouths), `src/riverside.ts` (quay at the old
-town). `tools/colours.json` holds roof colours measured in aerial photos of the user; the photos themselves are not shipped.
+churches, silo), `src/castle.ts` (Säli-Schlössli), `src/frohheim.ts` (Frohheim school), `src/kantonsschule.ts` with its rideable terrace in `src/school-terrace.ts`, `src/portals.ts` and `src/portals-west.ts` (tunnel mouths), `src/riverside.ts` (quay at the old
+town). `tools/colours.json` holds roof colours measured in aerial photos of the user, also for houses that `tools/facades.json` describes without `roof`; the photos themselves are not shipped.
 
 ## Quality levels
 
