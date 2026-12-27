@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { light } from './glass';
 import { Strips, random, type Pace } from './kit';
-import type { Tile } from './tile';
+import { TILE, type Tile } from './tile';
 import type { Deck, World } from './world';
 
 type P = readonly [x: number, y: number, z: number];
@@ -170,6 +170,26 @@ export const OLD_TILES = 0x655248;
 /** Middle of the Stadtturm; its sides point nearly to the four winds. */
 const TOWER = { x: -49.25, z: 97.13, turn: -0.0177 };
 
+const BITS = TILE * 2;
+/** Café on the square: tubs with bushes, folded parasols. */
+const TUBS = [[-39.7, 88.9], [-37.9, 85.3]] as const, SHADES = [[-41.2, 90.4], [-38.8, 87.1]] as const;
+const flat = (p: P): [number, number] => [p[0], p[2]];
+/** Half circle, open below. */
+const arc2 = (a: number, y: number, r: number) => Array.from({ length: 9 }, (_, i) => [a + Math.cos(i / 8 * Math.PI) * r, y + Math.sin(i / 8 * Math.PI) * r]);
+
+/** Marks the whole plinth, the fountain and the café things as solid; the survey stops half a metre short of the edge. */
+export function guard(t: Tile) {
+  if (Math.abs(t.x0 + TILE / 2 - TOWER.x) > TILE / 2 + 20 || Math.abs(t.z0 + TILE / 2 - TOWER.z) > TILE / 2 + 20) return;
+  // The fountain of the town data stands where the trough of the tower is drawn.
+  if (t.objects.fountain) t.objects.fountain = t.objects.fountain.filter(([x, , z]) => Math.hypot(x - TOWER.x, z - TOWER.z) > 8);
+  const cos = Math.cos(TOWER.turn), sin = Math.sin(TOWER.turn), near = (x: number, z: number, list: readonly (readonly [number, number])[], r: number) => list.some(([a, b]) => Math.hypot(a - x, b - z) < r);
+  for (let r = 0; r < BITS; r++) for (let c = 0; c < BITS; c++) {
+    const x = t.x0 + (c + 0.5) / 2, z = t.z0 + (r + 0.5) / 2, dx = x - TOWER.x, dz = z - TOWER.z; if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue;
+    const u = dx * cos + dz * sin, v = dz * cos - dx * sin, within = (a: number, b: number, e: number, f: number) => u > a - 0.15 && u < b + 0.15 && v > e - 0.15 && v < f + 0.15;
+    if (within(-4.6, 4.6, -4.6, 4.6) || within(4.5, 5.45, -1.6, 1.4) || within(4.5, 5.3, -3.1, -2.4) || within(4.5, 5.3, 2.2, 2.9) || within(-4.95, -4.5, -1.05, 1.25) || near(x, z, TUBS, 0.45) || near(x, z, SHADES, 0.36)) t.solid[r * (BITS / 8) + (c >> 3)] |= 1 << (c & 7);
+  }
+}
+
 /** Numbers within `tile.buildings` of the houses that this file draws instead. */
 export function taken(tile: Tile): Set<number> {
   const out = new Set<number>(), look = (ids: Uint16Array, pos: Int16Array) => {
@@ -186,38 +206,103 @@ export function taken(tile: Tile): Set<number> {
 export class Landmarks {
   readonly group = new THREE.Group();
 
-  constructor(world: World) {
+  constructor(private world: World) {
     const s = new Strips(TOWER.x, TOWER.z), solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-    this.tower(s, world.terrain(TOWER.x + 6, TOWER.z + 6)); this.turret(s);
+    // Floodlight of the tower at night: cool white from below, strongest above the stone part, gone at the dome. Only a glow in the material, no lamp.
+    solid.onBeforeCompile = m => {
+      m.uniforms.night = light.night;
+      m.vertexShader = m.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFlood;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vFlood = step(length(position.xz), 7.) * smoothstep(400.6, 402., position.y) * mix(.3, 1., smoothstep(404., 412.5, position.y)) * mix(1., .42, smoothstep(414., 422., position.y)) * mix(1., .07, smoothstep(424., 429., position.y)) * (.7 + .3 * dot(normal, normalize(vec3(-1., 0., .35))));`);
+      m.fragmentShader = m.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFlood; uniform float night;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(.88, .96, 1.) * vFlood * night * night * .4;');
+    };
+    this.tower(s); this.turret(s);
     const mesh = new THREE.Mesh(s.build(), solid); mesh.position.set(TOWER.x, 0, TOWER.z); mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(mesh, ...this.clocks());
   }
 
-  private tower(s: Strips, ground: number) {
+  private tower(s: Strips) {
     const cos = Math.cos(TOWER.turn), sin = Math.sin(TOWER.turn), axis: P = [TOWER.x, 0, TOWER.z];
     const at = (x: number, y: number, z: number): P => [TOWER.x + x * cos - z * sin, y, TOWER.z + x * sin + z * cos];
-    const white = paint(0xece8df), stone = paint(0xb7b0a2), dark = paint(0x2b2d30), edge = paint(0x6e6a63), rnd = random(3);
-    /** Point on side `k`: metres to the right of its middle, height, distance from the axis. */
+    const white = paint(0xeeebe4), stone = paint(0xb7b0a2), frame = paint(0xc9c6bc), dark = paint(0x24262b), edge = paint(0x6e6a63), joint = paint(0x9a9588), rnd = random(3);
+    /** Point on side `k` (south, east, north, west): metres to the right of its middle, height, distance from the axis. */
     const on = (k: number, a: number, y: number, out: number): P => { const [x, z] = [[a, out], [out, -a], [-a, -out], [-out, a]][k]; return at(x, y, z); };
-    const sides = (r0: number, y0: number, r1: number, y1: number, c: THREE.Color) => { for (let k = 0; k < 4; k++) face(s, [axis[0], (y0 + y1) / 2 - (r0 - r1) * 9, axis[2]], on(k, -r0, y0, r0), on(k, r0, y0, r0), on(k, r1, y1, r1), on(k, -r1, y1, r1), c); };
-    const band = (y: number, r: number, h: number, c: THREE.Color) => { sides(r, y, r, y + h, c); for (const [q, f] of [[y, 1], [y + h, -1]]) for (let k = 0; k < 4; k++) face(s, [axis[0], y + h / 2, axis[2]], on(k, -r, q, r), on(k, r, q, r), on(k, 0, q + f * 0, 0), on(k, 0, q, 0), c); };
-    // The survey has a low block around the foot; no photo shows it, so it stays a plain plinth.
-    sides(4.55, ground - 3, 4.55, 401.3, stone); band(401.28, 4.63, 0.12, edge); sides(4.63, 401.4, 3.28, 401.48, stone);
-    sides(3.28, 401.3, 3.28, 416.7, white); band(416.68, 3.38, 0.16, stone); sides(3.2, 416.8, 3.2, 421.45, white);
-    band(421.42, 3.34, 0.12, stone); band(421.54, 3.46, 0.12, edge); sides(3.1, 421.6, 3.1, 426.35, white);
+    const axisAt = (y: number): P => [axis[0], y, axis[2]];
+    const panel = (k: number, pts: number[][], out: number, c: THREE.Color) => { for (let i = 1; i + 1 < pts.length; i += 2) { const e = pts[Math.min(i + 2, pts.length - 1)]; face(s, axisAt(pts[0][1]), on(k, pts[0][0], pts[0][1], out), on(k, pts[i][0], pts[i][1], out), on(k, pts[i + 1][0], pts[i + 1][1], out), on(k, e[0], e[1], out), c); } };
+    /** Flat strip along points on a side, for tracery and frames. */
+    const strip = (k: number, pts: number[][], w: number, out: number, c: THREE.Color) => { for (let i = 0; i + 1 < pts.length; i++) { const [p, q] = [pts[i], pts[i + 1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = (q[1] - p[1]) / l * w / 2, v = -(q[0] - p[0]) / l * w / 2; face(s, axisAt(p[1]), on(k, p[0] - u, p[1] - v, out), on(k, q[0] - u, q[1] - v, out), on(k, q[0] + u, q[1] + v, out), on(k, p[0] + u, p[1] + v, out), c); } };
+    const ledge = (k: number, y: number, r: number, h: number, back: number, c = edge) => {
+      face(s, axisAt(y), on(k, -r, y, r), on(k, r, y, r), on(k, r, y + h, r), on(k, -r, y + h, r), c);
+      face(s, axisAt(y - 9), on(k, -r, y + h, r), on(k, r, y + h, r), on(k, back, y + h + 0.05, back), on(k, -back, y + h + 0.05, back), c); face(s, axisAt(y + 99), on(k, -r, y, r), on(k, r, y, r), on(k, back, y, back), on(k, -back, y, back), c);
+      for (const e of [-1, 1]) face(s, on(k, 0, y, back), on(k, e * r, y, r), on(k, e * r, y + h, r), on(k, e * back, y + h, back), on(k, e * back, y, back), c);
+    };
+    /** An opening `w` wide between y0 and y1; with `spring` it ends in a pointed arch. */
+    interface Hole { a: number; w: number; y0: number; y1: number; spring?: number }
+    const half = (o: Hole, y: number, more = 0) => { const w = o.w / 2 + more; if (o.spring === undefined || y <= o.spring) return w; const q = (y - o.spring) / (o.y1 + more * 1.6 - o.spring) * w * Math.sqrt(3); return Math.max(0, Math.sqrt(Math.max(0, 4 * w * w - q * q)) - w); };
+    const levels = (o: Hole, more = 0) => [o.y0, ...(o.spring === undefined ? [o.y1] : [0, 0.3, 0.55, 0.78, 0.92, 1].map(t => o.spring! + (o.y1 + more * 1.6 - o.spring!) * t))];
+    const outline = (o: Hole, more = 0) => { const l = levels(o, more), r = l.map(y => [o.a + half(o, y, more), y]), q = l.map(y => [o.a - half(o, y, more), y]).reverse(); return o.spring === undefined ? [...r, ...q] : [...r, ...q.slice(1)]; };
+    /** A wall between two heights that leaves its openings free. */
+    const wall = (k: number, y0: number, y1: number, r: (y: number) => number, wide: (y: number) => number, holes: Hole[], c: THREE.Color) => {
+      const ys = [y0, y1, ...holes.flatMap(o => levels(o))].filter(y => y >= y0 && y <= y1).sort((p, q) => p - q);
+      for (let i = 0; i + 1 < ys.length; i++) {
+        const [p, q] = [ys[i], ys[i + 1]]; if (q - p < 0.005) continue;
+        const o = holes.find(h => h.y0 < (p + q) / 2 && h.y1 > (p + q) / 2), part = (a: number, b: number, d: number, e: number) => face(s, axisAt(p), on(k, a, p, r(p)), on(k, b, p, r(p)), on(k, d, q, r(q)), on(k, e, q, r(q)), c);
+        if (!o) part(-wide(p), wide(p), wide(q), -wide(q)); else { part(-wide(p), o.a - half(o, p), o.a - half(o, q), -wide(q)); part(o.a + half(o, p), wide(p), wide(q), o.a + half(o, q)); }
+      }
+    };
+    /** The sides of an opening from the wall at `r0` inwards to `r1`, where it may be narrower. */
+    const reveal = (k: number, o: Hole, i: Hole, r0: number | ((y: number) => number), r1: number, c: THREE.Color) => {
+      const p = outline(o), q = outline(i), y = (o.y0 + o.y1) / 2, front = typeof r0 === 'number' ? () => r0 : r0; for (let j = 0; j < p.length; j++) { const n = (j + 1) % p.length, m = [(p[j][0] + p[n][0]) / 2, (p[j][1] + p[n][1]) / 2]; face(s, on(k, m[0] * 3 - o.a * 2, m[1] * 3 - y * 2, r1 - 0.5), on(k, p[j][0], p[j][1], front(p[j][1])), on(k, p[n][0], p[n][1], front(p[n][1])), on(k, q[n][0], q[n][1], r1), on(k, q[j][0], q[j][1], r1), c); }
+    };
+    /** Blue and white waves in the colours of the town, behind an opening. */
+    const waves = (k: number, a0: number, a1: number, y0: number, y1: number, out: number, step = 0.46) => {
+      const blue = paint(0x2f5f92), pale = paint(0xe4e8ec), n = 4; panel(k, [[a0, y0], [a1, y0], [a1, y1], [a0, y1]], out, pale);
+      const w = a1 - a0, rise = (t: number) => t * step * 0.9 + Math.sin(t * Math.PI * 2) * step * 0.14, fit = (y: number) => Math.min(y1, Math.max(y0, y));
+      for (let y = y0 - step; y < y1; y += step) for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1) / n, b = step / 2; if (fit(y + rise(u) + b) - fit(y + rise(t)) > 0.01) face(s, axisAt(y), on(k, a0 + t * w, fit(y + rise(t)), out + 0.012), on(k, a0 + u * w, fit(y + rise(u)), out + 0.012), on(k, a0 + u * w, fit(y + rise(u) + b), out + 0.012), on(k, a0 + t * w, fit(y + rise(t) + b), out + 0.012), blue); }
+    };
+    // Heights and widths from both street photos, solved together with the surveyed ones: ledges at 407.3 and 412.0, sill 416.7, cornice 421.4.
+    const shaft = (y: number) => y > 407.36 ? 3.32 : y > 402.1 ? 3.38 + (407.36 - y) * 0.022 : 3.5 + (402.1 - y) * 0.2, foot = 401.35, top = 412;
+    const niche: Hole = { a: 0.05, w: 1.8, y0: 401.45, y1: 405.08, spring: 403.7 }, portal: Hole = { a: 0.1, w: 2.1, y0: foot, y1: 405.25, spring: 403.6 }, flag: Hole = { a: 0.05, w: 0.8, y0: 407, y1: 408.85 }, slit: Hole = { a: -0.15, w: 0.34, y0: 408.2, y1: 409.7 };
+    const low: Hole[][] = [[], [niche, flag], [slit], [portal]];
     for (let k = 0; k < 4; k++) {
-      const panel = (pts: number[][], out: number, c: THREE.Color) => { for (let i = 1; i + 1 < pts.length; i++) face(s, axisAt(pts[0][1]), on(k, pts[0][0], pts[0][1], out), on(k, pts[i][0], pts[i][1], out), on(k, pts[i + 1][0], pts[i + 1][1], out), on(k, pts[i + 1][0], pts[i + 1][1], out), c); };
-      const axisAt = (y: number): P => [axis[0], y, axis[2]];
-      const pointed = (w: number, y0: number, y1: number) => { const spring = y1 - w * 0.95, out = [[-w / 2, y0], [w / 2, y0]]; for (let i = 0; i <= 5; i++) { const a = i / 5 * Math.PI / 3; out.push([w * (Math.cos(a) - 0.5), spring + w * Math.sin(a) * 1.09]); } for (let i = 4; i >= 0; i--) { const a = i / 5 * Math.PI / 3; out.push([-w * (Math.cos(a) - 0.5), spring + w * Math.sin(a) * 1.09]); } return out; };
-      // Gothic window with lead glass, a slit further down.
-      panel(pointed(1.62, 417.2, 420.75), 3.225, stone); panel(pointed(1.14, 417.45, 420.42), 3.245, dark);
-      const lead = paint(0x5f7480); for (const x of [-0.28, 0.28]) panel([[x - 0.17, 417.6], [x + 0.17, 417.6], [x + 0.17, 419.2], [x, 419.55], [x - 0.17, 419.2]], 3.255, lead); panel([[0, 419.45], [0.17, 419.7], [0, 420], [-0.17, 419.7]], 3.255, lead);
-      panel([[-0.35, 409.9], [0.35, 409.9], [0.35, 411.5], [-0.35, 411.5]], 3.3, stone); panel([[-0.2, 410.05], [0.2, 410.05], [0.2, 411.35], [-0.2, 411.35]], 3.31, dark);
-      // Louvres of the bell chamber.
-      panel([[-0.78, 422.3], [0.78, 422.3], [0.78, 424.75], [-0.78, 424.75]], 3.125, stone); panel([[-0.55, 422.45], [0.55, 422.45], [0.55, 424.62], [-0.55, 424.62]], 3.14, dark);
-      for (let y = 422.6; y < 424.5; y += 0.27) { const c = paint(0x9a958a); face(s, axisAt(y - 1), on(k, -0.55, y, 3.22), on(k, 0.55, y, 3.22), on(k, 0.55, y + 0.13, 3.14), on(k, -0.55, y + 0.13, 3.14), c); }
+      // Blocks of light grey limestone: rows of even height, on the east side smaller and rougher. Behind them the mortar.
+      wall(k, foot, 402.1, shaft, shaft, low[k], joint); wall(k, 402.1, 407.36, shaft, shaft, low[k], joint); wall(k, 407.37, top, shaft, shaft, low[k], joint);
+      const rows: number[] = [foot, 401.72, 402.1]; for (let y = 402.1; y < top - 0.05;) { const goal = y < 407.3 ? 407.36 : top, n = Math.max(1, Math.round((goal - y) / (k === 1 ? 0.4 : 0.52))); y += (goal - y) / n * (n > 1 ? 0.86 + rnd() * 0.28 : 1); rows.push(y); }
+      for (let i = 0; i + 1 < rows.length; i++) {
+        const y0 = rows[i] + 0.018, y1 = rows[i + 1] - 0.018, mid = (y0 + y1) / 2, w = shaft(mid), o = low[k].find(h => h.y1 + (h.spring ? 0.3 : 0.05) > y0 && h.y0 < y1);
+        // The arches have a ring of their own, so the blocks may end a little beside the opening.
+        const gap = (y: number) => o ? Math.max(half(o, Math.min(y, o.y1 + 0.3), o.spring ? 0.2 : 0.02), 0) : 0;
+        for (let a = -w; a < w - 0.05;) {
+          let b = Math.min(w, a + (k === 1 ? 0.35 + rnd() * 0.6 : 0.6 + rnd() * 0.8)); if (w - b < 0.3) b = w;
+          const low_ = y0 < 403.4, wet = Math.max(0, 1 - Math.abs(mid - 404.6) / 1.8) * (k === 2 ? 0.55 : 0.25), tone = mix(mix(paint(0xdedace), paint(0xbab4a5), rnd()), paint(rnd() > 0.88 ? 0xc0a684 : 0x89857a), rnd() * 0.2 + wet * rnd(), low_ ? 0.96 : 1);
+          if (Math.abs(a) > w - 1.2 && low_) tone.lerp(paint(0xa9bfa8), 0.3);
+          const l = a === -w ? a : a + 0.016, r = b === w ? b : b - 0.016, put = (p: number, q: number, t: number, u: number) => { if (q - p > 0.03 || t - u > 0.03) face(s, axisAt(y0), on(k, p, y0, shaft(y0) + 0.02), on(k, Math.max(p, q), y0, shaft(y0) + 0.02), on(k, Math.max(u, t), y1, shaft(y1) + 0.02), on(k, u, y1, shaft(y1) + 0.02), tone); };
+          const lean = (x: number, y: number) => Math.abs(x) === w ? Math.sign(x) * (shaft(y) + 0.02) : x;
+          if (!o) put(lean(l, y0), lean(r, y0), lean(r, y1), lean(l, y1));
+          else { const g0 = gap(y0), g1 = gap(y1); if (l < o.a) put(lean(l, y0), Math.min(lean(r, y0), o.a - g0), Math.min(lean(r, y1), o.a - g1), lean(l, y1)); if (r > o.a) put(Math.max(lean(l, y0), o.a + g0), lean(r, y0), lean(r, y1), Math.max(lean(l, y1), o.a + g1)); }
+          a = b;
+        }
+      }
+      if (k !== 1) ledge(k, 407.24, 3.46, 0.11, 3.32); ledge(k, 411.93, 3.44, 0.12, 3.26);
+      // Rendered walls: the slit of the east side, the small window of the north side, a Gothic window on each.
+      const small: Hole[] = k === 1 ? [{ a: 0.05, w: 0.2, y0: 414.2, y1: 414.68 }] : k === 2 ? [{ a: -0.1, w: 0.52, y0: 412.75, y1: 414.45 }] : [], gothic: Hole = { a: 0, w: 1.76, y0: 417.05, y1: 420.5, spring: 419.15 }, light_: Hole = { a: 0, w: 1.2, y0: 417.25, y1: 420.05, spring: 419 };
+      wall(k, 412.05, 416.72, () => 3.26, () => 3.26, small, white); ledge(k, 416.7, 3.38, 0.13, 3.2); wall(k, 416.8, 421.45, () => 3.2, () => 3.2, [gothic], white);
+      for (const o of small) { const i = { ...o, w: o.w * 0.7 }; reveal(k, o, i, 3.26, 3.08, frame); panel(k, outline(i), 3.08, dark); strip(k, [...outline(o, 0.05), outline(o, 0.05)[0]], 0.1, 3.27, frame); }
+      reveal(k, gothic, light_, 3.2, 2.88, frame); panel(k, outline(light_), 2.8, dark); strip(k, outline(gothic, 0.05), 0.12, 3.212, frame);
+      if (k) for (const e of [-1, 1]) waves(k, e < 0 ? -0.56 : 0.07, e < 0 ? -0.07 : 0.56, 417.27, 418.95, 2.82);
+      const rib = paint(0xd6d3c9), arc = (a: number, y: number, r: number, from: number, to: number, n = 4) => Array.from({ length: n + 1 }, (_, i) => { const t = (from + (to - from) * i / n) * Math.PI; return [a + Math.cos(t) * r, y + Math.sin(t) * r]; });
+      strip(k, [[0, 417.25], [0, 419.35]], 0.11, 2.9, rib); for (const e of [-1, 1]) { strip(k, [[e * 0.57, 417.25], [e * 0.57, 419]], 0.08, 2.9, rib); strip(k, [[e * 0.57, 418.85], [e * 0.48, 419.12], [e * 0.3, 419.32], [e * 0.1, 419.1], [0, 418.85]], 0.09, 2.9, rib); strip(k, arc(e * 0.17, 419.48, 0.15, 0, 2, 6), 0.07, 2.9, rib); }
+      strip(k, arc(0, 419.76, 0.14, 0, 2, 6), 0.07, 2.9, rib);
+      // Cornice, and the bell chamber whose corners are cut off; corbels bring them back under the eaves.
+      ledge(k, 421.42, 3.34, 0.12, 3.1, stone); ledge(k, 421.54, 3.46, 0.12, 3, edge);
+      const cut = 2.2, bell: Hole = { a: 0, w: 1.14, y0: 422.4, y1: 424.6 }, back: Hole = { ...bell };
+      wall(k, 421.6, 425.3, () => 3.1, () => cut, [bell], white); wall(k, 425.3, 425.85, () => 3.1, y => cut + (y - 425.3) / 0.55 * 0.9, [], white); wall(k, 425.85, 426.35, () => 3.1, () => 3.1, [], white);
+      const next = (k + 1) % 4; face(s, axisAt(423), on(k, cut, 421.6, 3.1), on(next, -cut, 421.6, 3.1), on(next, -cut, 425.3, 3.1), on(k, cut, 425.3, 3.1), white); face(s, axisAt(428), on(k, cut, 425.3, 3.1), on(next, -cut, 425.3, 3.1), on(k, 3.1, 425.85, 3.1), on(k, 3.1, 425.85, 3.1), white);
+      // Dark blue louvres in a stone frame with an ear on each side.
+      reveal(k, bell, back, 3.1, 2.95, frame); panel(k, outline(back), 2.95, paint(0x10131f)); const slat = paint(0x27376b);
+      for (let y = 422.44; y < 424.45; y += 0.24) face(s, axisAt(y - 1), on(k, -0.57, y, 3.08), on(k, 0.57, y, 3.08), on(k, 0.57, y + 0.15, 2.97), on(k, -0.57, y + 0.15, 2.97), slat);
+      for (const e of [-1, 1]) { strip(k, [[e * 0.68, 422.2], [e * 0.68, 424.75]], 0.2, 3.115, frame); strip(k, arc(e * 0.78, 423.55, 0.34, e > 0 ? -0.5 : 0.5, e > 0 ? 0.5 : 1.5), 0.13, 3.115, frame); } strip(k, [[-0.9, 422.3], [0.9, 422.3]], 0.18, 3.12, frame);
       // Gable with the clock, its roof running back into the dome.
-      panel([[-3.1, 426.3], [3.1, 426.3], [0, 428.05]], 3.1, white);
+      panel(k, [[-3.1, 426.3], [3.1, 426.3], [0, 428.05]], 3.1, white);
       for (const e of [-1, 1]) {
         const c = paint(0x59665f), from = [e * 3.55, 426.12], to = [0, 428.2];
         face(s, axisAt(420), on(k, from[0], from[1], 3.42), on(k, to[0], to[1], 3.42), on(k, to[0], to[1], 0.4), on(k, from[0], from[1], 2.6), c);
@@ -227,7 +312,49 @@ export class Landmarks {
         const b = new THREE.IcosahedronGeometry(0.2, 1).getAttribute('position'), o = on(k, e * 3.15, 421.95, 3.15);
         if (e > 0) for (let i = 0; i < b.count; i += 3) { const v = [0, 1, 2].map(j => [o[0] + b.getX(i + j), o[1] + b.getY(i + j), o[2] + b.getZ(i + j)]); s.quad(v[0], v[1], v[2], v[2], stone); }
       }
+      // Upturned copper spout at the corner of the eaves.
+      const spout = paint(0x4f7a6c), lip = (d: number, a: number, y: number): P => { const [x, z] = [[1, 1], [1, -1], [-1, -1], [-1, 1]][k]; return at(x * d + z * a, y, z * d - x * a); };
+      face(s, axisAt(420), lip(2.95, 0.3, 426.12), lip(3.72, 0.13, 426.24), lip(3.72, -0.13, 426.24), lip(2.95, -0.3, 426.12), spout); face(s, axisAt(440), lip(2.95, 0.3, 425.95), lip(3.72, 0.13, 426.1), lip(3.72, -0.13, 426.1), lip(2.95, -0.3, 425.95), spout);
+      for (const e of [-1, 1]) face(s, lip(3, 0, 426), lip(2.95, e * 0.3, 425.95), lip(3.72, e * 0.13, 426.1), lip(3.72, e * 0.13, 426.24), lip(2.95, e * 0.3, 426.12), spout); face(s, axisAt(426), lip(3.72, 0.13, 426.1), lip(3.72, -0.13, 426.1), lip(3.72, -0.13, 426.24), lip(3.72, 0.13, 426.24), spout);
     }
+
+    // Openings of the stone part. East: niche with light render and a plate, window with the town colours. North: slit. West: portal.
+    const ring = (k: number, o: Hole, out: number, c: THREE.Color) => { const p = outline(o), q = outline(o, 0.24); for (let i = 0; i + 1 < p.length; i++) if (p[i][1] > o.y0 || p[i + 1][1] > o.y0) face(s, axisAt(p[i][1]), on(k, p[i][0], p[i][1], out + shaft(p[i][1])), on(k, p[i + 1][0], p[i + 1][1], out + shaft(p[i + 1][1])), on(k, q[i + 1][0], q[i + 1][1], out + shaft(q[i + 1][1])), on(k, q[i][0], q[i][1], out + shaft(q[i][1])), mix(c, joint, rnd() * 0.35)); };
+    const cream = paint(0xe9e3d6), jamb = paint(0xb4aea0); ring(1, niche, 0.035, jamb); reveal(1, niche, niche, shaft, 3.22, jamb); panel(1, outline(niche), 3.22, cream);
+    panel(1, [[-0.5, 402.02], [0.6, 402.02], [0.6, 402.78], [-0.5, 402.78]], 3.25, paint(0xc3ab94)); strip(1, [[-0.55, 402.82], [0.65, 402.82]], 0.07, 3.27, jamb);
+    reveal(1, flag, flag, shaft, 3.02, jamb); waves(1, -0.35, 0.45, 407, 408.85, 3.02, 0.62); reveal(2, slit, { ...slit, w: 0.16 }, shaft, 3.05, jamb); panel(2, outline({ ...slit, w: 0.16 }), 3.05, dark);
+    const inner: Hole = { ...portal, w: 1.74, y1: 405, spring: 403.6 }, door: Hole = { ...portal, w: 1.5, y1: 404.8, spring: 403.55 }, wood = paint(0x3f2f25);
+    ring(3, portal, 0.05, stone); reveal(3, portal, inner, shaft, 3.3, frame); reveal(3, inner, { ...inner, w: 1.72 }, 3.3, 3.12, joint); reveal(3, { ...inner, w: 1.72 }, door, 3.12, 3.02, frame); reveal(3, door, door, 3.02, 2.45, joint); panel(3, outline(door), 2.45, wood);
+    strip(3, [[-0.65, 403.5], [0.85, 403.5]], 0.12, 2.5, dark); strip(3, [[0.1, foot], [0.1, 403.5]], 0.05, 2.47, dark);
+
+    // Plinth: a low wall of blocks under a slope of greenish copper. On the west side steps lead through it to the portal.
+    const R = 4.55, rim = 401, gapw = 1.15, green = paint(0xa9bba6), base = 398;
+    for (let k = 0; k < 4; k++) {
+      const parts = k === 3 ? [[-R, portal.a - gapw], [portal.a + gapw, R]] : [[-R, R]];
+      for (const [a, b] of parts) {
+        face(s, axisAt(400), on(k, a, base, R - 0.02), on(k, b, base, R - 0.02), on(k, b, rim, R - 0.02), on(k, a, rim, R - 0.02), joint);
+        for (let i = 0, y = 398.9; y < rim - 0.05; i++, y += 0.525) for (let u = a; u < b - 0.05;) { let e = Math.min(b, u + 0.5 + rnd() * 0.9); if (b - e < 0.3) e = b; face(s, axisAt(400), on(k, u === a ? u : u + 0.015, y + 0.015, R), on(k, e === b ? e : e - 0.015, y + 0.015, R), on(k, e === b ? e : e - 0.015, y + 0.51, R), on(k, u === a ? u : u + 0.015, y + 0.51, R), mix(mix(paint(0xcfcabb), paint(0xa09b8a), rnd() * 0.8), green, 0.15 + rnd() * 0.2)); u = e; }
+        const n = Math.round((b - a) / 1.3), q = (u: number, r: number) => Math.abs(u) === R ? Math.sign(u) * r : u;
+        for (let i = 0; i < n; i++) { const u = a + (b - a) * i / n, v = i === n - 1 ? b : a + (b - a) * (i + 1) / n, c = mix(green, paint(0xc6c3b2), rnd() * 0.7, 0.92 + rnd() * 0.1); face(s, axisAt(380), on(k, q(u, 4.63), rim, 4.63), on(k, q(v, 4.63), rim, 4.63), on(k, q(v, 3.6), 401.42, 3.6), on(k, q(u, 3.6), 401.42, 3.6), c); face(s, axisAt(400), on(k, q(u, 4.63), rim - 0.1, 4.63), on(k, q(v, 4.63), rim - 0.1, 4.63), on(k, q(v, 4.63), rim, 4.63), on(k, q(u, 4.63), rim, 4.63), mix(c, edge, 0.35)); }
+        face(s, axisAt(420), on(k, q(a, 4.63), rim - 0.1, 4.63), on(k, q(b, 4.63), rim - 0.1, 4.63), on(k, q(b, R), rim - 0.1, R), on(k, q(a, R), rim - 0.1, R), edge);
+      }
+    }
+    for (const e of [-1, 1]) { const a = portal.a + e * gapw; face(s, on(3, a + e, 400, 4), on(3, a, base, R), on(3, a, rim, 4.63), on(3, a, 401.42, 3.6), on(3, a, base, 3.4), mix(stone, joint, 0.4)); }
+    for (let i = 0; i < 7; i++) { const y = 400.05 + i * 0.217, r = 4.95 - i * 0.24, w = r > 3.6 ? gapw : portal.w / 2, c = mix(stone, joint, 0.15 + rnd() * 0.25), p = portal.a; face(s, axisAt(y), on(3, p - w, i ? y - 0.22 : base, r), on(3, p + w, i ? y - 0.22 : base, r), on(3, p + w, y, r), on(3, p - w, y, r), c); face(s, axisAt(300), on(3, p - w, y, r), on(3, p + w, y, r), on(3, p + w, y, i === 6 ? 2.4 : r - 0.25), on(3, p - w, y, i === 6 ? 2.4 : r - 0.25), c); if (r > R) for (const e of [-1, 1]) face(s, on(3, p, y, r), on(3, p + e * w, base, r), on(3, p + e * w, y, r), on(3, p + e * w, y, R - 0.1), on(3, p + e * w, base, R - 0.1), c); }
+
+    // Fountain on the east side: a round-headed stone with a spout over a long trough, flowers on both sides.
+    const F = 0.1, grey = paint(0xb3ada0), box = (a: number, w: number, y0: number, y1: number, r0: number, r1: number, c: THREE.Color) => { const m = on(1, a, (y0 + y1) / 2, (r0 + r1) / 2), p = (e: number, y: number, r: number) => on(1, a + e * w / 2, y, r); face(s, m, p(-1, y0, r1), p(1, y0, r1), p(1, y1, r1), p(-1, y1, r1), c); face(s, m, p(-1, y1, r0), p(1, y1, r0), p(1, y1, r1), p(-1, y1, r1), c); for (const e of [-1, 1]) face(s, m, p(e, y0, r0), p(e, y0, r1), p(e, y1, r1), p(e, y1, r0), c); };
+    box(F, 0.86, 398.8, 400.5, R, 4.85, grey); const head = arc2(F, 400.5, 0.43); panel(1, head, 4.85, grey); for (let i = 0; i + 1 < head.length; i++) face(s, on(1, F, 400.4, 4.7), on(1, head[i][0], head[i][1], R), on(1, head[i + 1][0], head[i + 1][1], R), on(1, head[i + 1][0], head[i + 1][1], 4.85), on(1, head[i][0], head[i][1], 4.85), grey);
+    panel(1, arc2(F, 400.5, 0.26), 4.86, joint); box(F, 0.07, 400.38, 400.45, 4.85, 5.08, dark);
+    { const t = [[-1.5, 4.6], [1.5, 4.6], [1.5, 5.5], [-1.5, 5.5]], d = [[-1.2, 4.7], [1.2, 4.7], [1.2, 5.3], [-1.2, 5.3]], w = [[-1.38, 4.7], [1.38, 4.7], [1.38, 5.38], [-1.38, 5.38]], mid = on(1, F, 399.4, 5.05), q = (p: number[], y: number) => on(1, F + p[0], y, p[1]), basin = mix(grey, green, 0.2);
+      for (let i = 0; i < 4; i++) { const n = (i + 1) % 4; face(s, mid, q(d[i], 398.7), q(d[n], 398.7), q(t[n], 399.88), q(t[i], 399.88), basin); face(s, on(1, F, 390, 5), q(t[i], 399.88), q(t[n], 399.88), q(w[n], 399.88), q(w[i], 399.88), grey); face(s, on(1, F + (w[i][0] + w[n][0]), 399.8, (w[i][1] + w[n][1]) - 5.04), q(w[i], 399.88), q(w[n], 399.88), q(w[n], 399.74), q(w[i], 399.74), joint); }
+      face(s, on(1, F, 390, 5), q(w[0], 399.74), q(w[1], 399.74), q(w[2], 399.74), q(w[3], 399.74), paint(0x3d4c4c)); }
+    const bush = (p: P, w: number, h: number, colors: number[]) => { const b = new THREE.IcosahedronGeometry(1, 2).getAttribute('position'), bump = (x: number, y: number, z: number) => 0.88 + 0.2 * Math.sin(x * 11 + p[0]) * Math.cos(y * 13 + z * 9); for (let i = 0; i < b.count; i += 3) { const v = [0, 1, 2].map(j => { const [x, y, z] = [b.getX(i + j), b.getY(i + j), b.getZ(i + j)], k = bump(x, y, z); return [p[0] + x * w * k, p[1] + (y + 1) * h / 2 * k, p[2] + z * w * k]; }); s.quad(v[0], v[1], v[2], v[2], mix(paint(colors[Math.floor(rnd() * colors.length)]), dark, rnd() * 0.25)); } };
+    const pot = (p: P, r: number, h: number, c: THREE.Color) => { for (let i = 0; i < 6; i++) { const q = (j: number, f: number, y: number): P => [p[0] + Math.sin(j * Math.PI / 3) * r * f, p[1] + y, p[2] + Math.cos(j * Math.PI / 3) * r * f]; face(s, p, q(i, 0.75, -0.3), q(i + 1, 0.75, -0.3), q(i + 1, 1, h), q(i, 1, h), c); face(s, [p[0], p[1] - 9, p[2]], q(i, 1, h), q(i + 1, 1, h), [p[0], p[1] + h, p[2]], [p[0], p[1] + h, p[2]], dark); } };
+    for (const a of [-2.55, 2.75]) { const p = on(1, a, this.world.terrain(...flat(on(1, a, 0, 4.95))), 4.95); pot(p, 0.36, 0.35, grey); bush([p[0], p[1] + 0.25, p[2]], 0.42, 1.05, [0x4d7a35, 0x5f8f3f, 0x3f6a30, 0x5f8f3f, 0x56843a, 0xc9437e, 0xc25a78, 0xb8463f]); }
+    // Two tubs and two folded parasols of the café on the square.
+    for (const [x, z] of TUBS) { const y = this.world.terrain(x, z); pot([x, y, z], 0.36, 0.5, dark); bush([x, y + 0.42, z], 0.5, 1.15, [0x2f4f2a, 0x3a5c30, 0x44683a]); }
+    for (const [x, z] of SHADES) { const y = this.world.terrain(x, z), cloth = paint(0xe2dccd); pot([x, y, z], 0.3, 0.08, dark); beam(s, [x, y, z], [x, y + 2.75, z], [1, 0], 0.05, 0.05, dark); for (let i = 0; i < 8; i++) { const q = (j: number, r: number, h: number): P => [x + Math.sin(j * Math.PI / 4) * r * (j % 2 ? 0.72 : 1), y + h, z + Math.cos(j * Math.PI / 4) * r * (j % 2 ? 0.72 : 1)], c = mix(cloth, dark, i % 2 ? 0.12 : 0); face(s, [x, y + 1.5, z], q(i, 0.24, 1), q(i + 1, 0.24, 1), q(i + 1, 0.13, 2), q(i, 0.13, 2), c); face(s, [x, y + 1.5, z], q(i, 0.13, 2), q(i + 1, 0.13, 2), q(i + 1, 0.03, 2.8), q(i, 0.03, 2.8), c); } }
     const turn = (profile: [r: number, y: number][], n: number, color: (i: number, j: number) => THREE.Color) => {
       for (let j = 0; j + 1 < profile.length; j++) for (let i = 0; i < n; i++) {
         const [r, y] = profile[j], [q, z] = profile[j + 1], a = (i + 0.5) / n * Math.PI * 2, b = (i + 1.5) / n * Math.PI * 2;
@@ -264,11 +391,11 @@ export class Landmarks {
   /** Dials: black with golden numerals, lit at night. */
   private clocks(): THREE.Mesh[] {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!, disc = (r: number, f: string) => { g.fillStyle = f; g.beginPath(); g.arc(128, 128, r, 0, 7); g.fill(); };
-    disc(127, '#b9933f'); disc(121, '#1b1d20'); disc(72, '#b9933f'); disc(69, '#8f8a7c'); g.translate(128, 128); g.fillStyle = '#2b2d30'; for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, -42, 11, 21, 0, 0, 7); g.fill(); } g.fillStyle = '#d8b45a'; g.font = '600 38px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    disc(127, '#b9933f'); disc(121, '#262b33'); disc(72, '#b9933f'); disc(69, '#d3d6d8'); g.translate(128, 128); g.fillStyle = '#7f8da3'; for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, -42, 11, 21, 0, 0, 7); g.fill(); } g.fillStyle = '#d8b45a'; g.font = '600 38px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((t, i) => { g.save(); g.rotate(i * Math.PI / 6); g.scale(0.72, 1); g.fillText(t, 0, -95); g.restore(); });
     for (const [a, l, w] of [[10.15 / 12, 66, 13], [9 / 60, 104, 9]]) { g.save(); g.rotate(a * Math.PI * 2); g.fillStyle = '#1b1d20'; g.fillRect(-w / 2 - 2, -l - 2, w + 4, l + 16); g.fillStyle = '#d8b45a'; g.fillRect(-w / 2, -l, w, l + 12); g.restore(); }
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     const m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffe2a8, emissiveIntensity: 0, roughness: 0.6 }), disk = new THREE.CircleGeometry(1.38, 32);
-    return [0, 1, 2, 3].map(k => { const a = k * Math.PI / 2 - TOWER.turn, mesh = new THREE.Mesh(disk, m); mesh.position.set(TOWER.x + Math.sin(a) * 3.16, 426.15, TOWER.z + Math.cos(a) * 3.16); mesh.rotation.y = a; mesh.onBeforeRender = () => { m.emissiveIntensity = light.night.value * 0.9; }; return mesh; });
+    return [0, 1, 2, 3].map(k => { const a = k * Math.PI / 2 - TOWER.turn, mesh = new THREE.Mesh(disk, m); mesh.position.set(TOWER.x + Math.sin(a) * 3.16, 426.15, TOWER.z + Math.cos(a) * 3.16); mesh.rotation.y = a; mesh.onBeforeRender = () => { m.emissiveIntensity = light.night.value * 0.55; }; return mesh; });
   }
 }

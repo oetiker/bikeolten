@@ -370,7 +370,7 @@ export class People {
     let gaze = sin(w.mood) * (w.home && !talk ? 0.7 : 0.28), nod = -0.04 + 0.05 * cos(w.mood * 3), T = this.clock + w.phase;
     if (w.look > 0 || w.wave > 0) { w.lookAt = atan2(rider.x - w.x, rider.z - w.z); gaze = clamp(wrap(w.lookAt - w.h), -1.35, 1.35); nod = 0; }
     else if (near < 7 && cos(w.mood) > -0.2) { const g = wrap(atan2(rider.x - w.x, rider.z - w.z) - w.h); if (Math.abs(g) < 1.7) gaze = clamp(g, -1.2, 1.2); }
-    else if (speaker) { const to = speaks ? group!.all[(group!.speaker + 1 + Math.floor(T / 2.3) % (group!.all.length - 1)) % group!.all.length] : speaker; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.7, -0.45, 0.45) + (speaks ? 0.04 * sin(T * 5) : 0.07 * max(0, sin(T * 1.1 + w.mood)) * sin(T * 6)); }
+    else if (speaker) { const to = speaks ? group!.all[(group!.speaker + 1 + Math.floor(T / 2.3) % (group!.all.length - 1)) % group!.all.length] ?? speaker : speaker; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.7, -0.45, 0.45) + (speaks ? 0.04 * sin(T * 5) : 0.07 * max(0, sin(T * 1.1 + w.mood)) * sin(T * 6)); }
 
     else if ((w.mate || w.lead) && cos(w.mood * 2) > 0) { const to = (w.mate ?? w.lead)!; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.5, -0.35, 0.35); }
 
