@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device } from './device';
 
 const VERTEX = 'varying vec2 uv_; void main(){ uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
 
@@ -15,6 +16,8 @@ vec3 at(vec2 p){ vec2 s = vec2(textureSize(depth, 0)); p = (floor(p * s) + .5) /
  */
 export class Post {
   level = 2;
+  /** Phones: the scene goes straight to the screen, and the targets below never get any memory. */
+  private direct = device.direct;
   private scene_: THREE.WebGLRenderTarget; private half: THREE.WebGLRenderTarget; private soft: THREE.WebGLRenderTarget;
   private quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)));
   private camera = new THREE.Camera();
@@ -82,9 +85,10 @@ export class Post {
   }
 
   /** Target for shader compilation; its programs differ from those for other textures. */
-  get target() { return this.scene_; }
+  get target() { return this.direct ? null : this.scene_; }
 
   resize() {
+    if (this.direct) return;
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.scene_.setSize(s.x, s.y);
     const w = Math.ceil(s.x / 2), h = Math.ceil(s.y / 2);
@@ -94,6 +98,7 @@ export class Post {
 
   /** Prepares the passes beside each other and without holding up the page, or the first picture would have to wait for them. */
   compile() {
+    if (this.direct) return Promise.resolve([]);
     const { renderer, quad } = this, before = renderer.getRenderTarget();
     const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return renderer.compileAsync(quad, this.camera); });
     renderer.setRenderTarget(before);
@@ -106,6 +111,7 @@ export class Post {
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const { renderer } = this;
+    if (this.direct) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
     renderer.setRenderTarget(this.scene_); renderer.render(scene, camera);
     const { calls, triangles } = renderer.info.render, e = camera.projectionMatrix.elements;
     // Depth back to distance: ndc = -e10 + e14 / distance.

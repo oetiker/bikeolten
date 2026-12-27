@@ -4,9 +4,10 @@
  * all measures come from the wall faces of the generated city and from the entry's `Look`.
  */
 import * as THREE from 'three';
+import { device, once } from './device';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLASS, SKY, light } from './glass';
-import { occlude } from './kit';
+import { four, halves, occlude } from './kit';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
 import type { House } from './tile';
@@ -141,10 +142,10 @@ class Mesher {
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry(), { n } = this;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, n * 3), 3, true));
+    g.setAttribute('normal', new THREE.BufferAttribute(four(this.nor.subarray(0, n * 3)), 4, true));
     g.setAttribute('tint', new THREE.BufferAttribute(this.tint.slice(0, n * 4), 4, true));
-    g.setAttribute('skin', new THREE.BufferAttribute(this.skin.slice(0, n * 3), 3));
-    g.setAttribute('cell', new THREE.BufferAttribute(this.cell.slice(0, n * 4), 4));
+    g.setAttribute('skin', halves(this.skin.subarray(0, n * 3), 3));
+    g.setAttribute('cell', halves(this.cell.subarray(0, n * 4), 4));
     const index = this.index.subarray(0, this.used);
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? index.slice() : new Uint16Array(index), 1));
     this.n = this.used = 0;
@@ -750,9 +751,9 @@ export class Facades {
       return !this.onDetail(x, z, a);
     });
     if (!taken.length) return;
-    const row = 128, wide = 1024, c = document.createElement('canvas'); c.width = wide; c.height = THREE.MathUtils.ceilPowerOfTwo(row * taken.length);
+    const row = 128, wide = 1024, tall = THREE.MathUtils.ceilPowerOfTwo(row * taken.length), c = document.createElement('canvas'); c.width = wide * device.paint; c.height = tall * device.paint;
     const g = c.getContext('2d')!, pos: number[] = [], nor: number[] = [], uv: number[] = [], index: number[] = [];
-    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.scale(device.paint, device.paint); g.textAlign = 'center'; g.textBaseline = 'middle';
     const { m } = this, iron = { color: IRON, skin: Skin.Metal };
     taken.forEach((q, i) => {
       g.font = q.bracket ? '600 84px Georgia, serif' : '500 88px "Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -761,7 +762,7 @@ export class Facades {
       const h = q.bracket ? 0.2 : Math.min(0.3, (q.wide - 0.15) * row / Math.min(wide - 40, g.measureText(q.trade.toUpperCase().split('').join('\u200a')).width)), half = h * wide / row / 2;
       const put = (f: Frame, s: number, v: number, d: number) => {
         const first = pos.length / 3;
-        for (const [x, y] of [[-half, -h / 2], [half, -h / 2], [half, h / 2], [-half, h / 2]]) { pos.push(...f.at(s + x, v + y, d)); nor.push(f.n[0], 0, f.n[1]); uv.push(0.5 + x / half / 2, 1 - (i + 0.5 - y / h) * row / c.height); }
+        for (const [x, y] of [[-half, -h / 2], [half, -h / 2], [half, h / 2], [-half, h / 2]]) { pos.push(...f.at(s + x, v + y, d)); nor.push(f.n[0], 0, f.n[1]); uv.push(0.5 + x / half / 2, 1 - (i + 0.5 - y / h) * row / tall); }
         index.push(first, first + 1, first + 2, first, first + 2, first + 3);
       };
       if (!q.bracket) { put(q.f, q.s, q.v, q.d + 0.004); return; }
@@ -775,7 +776,7 @@ export class Facades {
       m.quad(other, [-size - 0.2, 0, 0.018], [-0.12, 0, 0.018], [-0.12, 0.36, 0.018], [-size - 0.2, 0.36, 0.018], board);
       put(arm, size / 2 + 0.16, 0.18, 0.022); put(other, -size / 2 - 0.16, 0.18, 0.022);
     });
-    const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
+    const texture = once(new THREE.CanvasTexture(c)); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(index);
     const letters = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map: texture, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));

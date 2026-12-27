@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Facades, type Town } from './facade';
 import { GLASS, SKY, light } from './glass';
-import { Pace, occlude } from './kit';
+import { Pace, four, occlude } from './kit';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
 import type { Layer, Tile } from './tile';
@@ -75,7 +75,7 @@ export class Buildings implements Layer {
       }
       yield* pace.rest();
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('face', new THREE.BufferAttribute(face, 4)); g.setAttribute('side', new THREE.BufferAttribute(side, 2, true));
+      g.setAttribute('position', new THREE.BufferAttribute(four(at), 4)); g.setAttribute('face', new THREE.BufferAttribute(face, 4)); g.setAttribute('side', new THREE.BufferAttribute(side, 2, true));
       g.setAttribute('paint', new THREE.BufferAttribute(color, 4)); g.setAttribute('trim', new THREE.BufferAttribute(extra, 4)); g.setAttribute('look', new THREE.BufferAttribute(looks, 4));
       this.add(tile, g, this.walls, base);
       yield;
@@ -97,8 +97,8 @@ export class Buildings implements Layer {
     const planes = yield* roofPlanes(tile.roofPos, roofId, late);
     yield* late.rest();
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(tile.roofPos, 3)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
-    g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(planes.plane, 3, true));
+    g.setAttribute('position', new THREE.BufferAttribute(four(tile.roofPos), 4)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
+    g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(four(planes.plane), 4, true));
     this.add(tile, g, this.roofs, base);
   }
 
@@ -119,7 +119,7 @@ export class Buildings implements Layer {
 
   private add(tile: Tile, g: THREE.BufferGeometry, material: THREE.Material, base: number) {
     const mesh = new THREE.Mesh(g, material), p = g.getAttribute('position').array, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { const v = p[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    for (let i = 0; i < p.length; i += 4) for (let k = 0; k < 3; k++) { const v = p[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
     g.boundingSphere = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi)).getBoundingSphere(new THREE.Sphere());
     mesh.scale.setScalar(0.05); mesh.position.set(tile.cx, base, tile.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
     mesh.castShadow = mesh.receiveShadow = true;

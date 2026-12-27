@@ -4,6 +4,7 @@
  * lays onto the shell. Behind the panes the shader follows the view ray to seats and driver, as the house windows do.
  */
 import * as THREE from 'three';
+import { device, once } from './device';
 import { CAVE } from './tunnels';
 import { SKY, light } from './glass';
 import { random } from './kit';
@@ -282,7 +283,7 @@ function geometry(shape: Shape, detail: number): THREE.BufferGeometry {
 // ------------------------------------------------------------------------------------------------------------ picture
 
 /** Pictures smaller on phones: they have little memory and small screens. */
-const FINE = matchMedia('(pointer: coarse)').matches ? 0.5 : 1;
+const FINE = device.kind === 'full' ? 1 : 0.5;
 const WIDE = 2048, BAND = 604, TILE = 640;
 
 class Picture {
@@ -339,7 +340,7 @@ class Picture {
   }
   textures(): THREE.Texture[] {
     return [this.a, this.b].map((g, i) => {
-      const t = new THREE.CanvasTexture(g.canvas); t.flipY = false; t.anisotropy = 8; t.premultiplyAlpha = i === 0; t.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace; return t;
+      const t = once(new THREE.CanvasTexture(g.canvas)); t.flipY = false; t.anisotropy = 8; t.premultiplyAlpha = i === 0; t.colorSpace = i ? THREE.NoColorSpace : THREE.SRGBColorSpace; return t;
     });
   }
 }

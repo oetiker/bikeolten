@@ -23,6 +23,8 @@ export interface Tile {
   /** 528 x 528 RGBA each: road, paved, green, - and ballast, sett, water, -. Freed after the upload. */
   maskA: Uint8Array<ArrayBuffer> | null; maskB: Uint8Array<ArrayBuffer> | null;
   aerial: ImageBitmap | null;
+  /** Phones: the file as it came, from which the pictures of the ground are unpacked anew every time the tile is drawn. */
+  file: ArrayBuffer | null;
   houseId: Uint16Array<ArrayBuffer>;
   wallPos: Int16Array<ArrayBuffer>; wallInfo: Uint16Array<ArrayBuffer>; wallId: Uint16Array<ArrayBuffer>;
   roofPos: Int16Array<ArrayBuffer>; roofId: Uint16Array<ArrayBuffer>;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { once } from './device';
 import { random } from './kit';
 
 /** Layers of the plant texture. Cards with leaves come first, then the closed surfaces. */
@@ -131,7 +132,7 @@ export function plantTexture(): THREE.DataArrayTexture {
   draw(NEEDLES, 'hsl(100 20% 11%)', () => { const r = random(6); for (let i = 0; i < 5200; i++) { const x = r() * N, y = r() * N, a = r() * 6.3; c.strokeStyle = css([92 + r() * 26, 21, 10 + 17 * r() * (0.5 + i / 10400)]); c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 13); c.stroke(); } });
   bark(data.subarray(BARK * N * N * 4, (BARK + 1) * N * N * 4), false);
   bark(data.subarray(FLAKY * N * N * 4, (FLAKY + 1) * N * N * 4), true);
-  made = new THREE.DataArrayTexture(data, N, N, LAYERS);
+  made = once(new THREE.DataArrayTexture(data, N, N, LAYERS));
   made.colorSpace = THREE.SRGBColorSpace; made.wrapS = made.wrapT = THREE.RepeatWrapping;
   made.minFilter = THREE.LinearMipmapLinearFilter; made.magFilter = THREE.LinearFilter;
   made.generateMipmaps = true; made.anisotropy = 4; made.needsUpdate = true;

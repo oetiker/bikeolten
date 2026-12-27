@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { Sound } from './audio';
 import { Bike } from './bike';
 import { Contact } from './contact';
+import { device, fault, finish, mark, restart, showInfo, step } from './device';
 import { Eyes } from './eyes';
 import { Buildings } from './buildings';
 import { Ground } from './ground';
+import { estimate, lost, panel, told, type Groups } from './info';
 import { Input } from './input';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
@@ -31,13 +33,17 @@ async function main() {
   // Development: another world, for example ?world=dev/whole/world.
   const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
   // The graphics card wakes up while the files are on their way.
-  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 80 + '%'; }), loadTextures()]);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  told(); step('files');
+  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * (device.near ? 50 : 80) + '%'; }), loadTextures()]);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
+  let memory: Groups = [], dead = false;
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: bike.position.x, z: bike.position.z, h: bike.heading } : undefined)); });
+  renderer.debug.onShaderError = (gl, program, v, f) => fault('shader ' + (gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program) || '').slice(0, 300));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const [{ world, fetcher }] = await loading;
+  const [{ world, fetcher }] = await loading; step('layers');
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
-  let ratio = Math.min(devicePixelRatio, 2);
+  let ratio = Math.min(devicePixelRatio, device.ratio);
   const post = new Post(renderer);
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
@@ -47,7 +53,10 @@ async function main() {
   const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, life.layer, ground.far]);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
 
-  buildings.facades([...world.loaded]); tiles.finish();
+  if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); }
+  // Phones draw only what is near, but the world knows all streets at once.
+  if (device.near) for (const t of world.loaded) for (const _ of life.layer.attach(t));
+  else { step('tiles'); tiles.finish(); }
   // The town beyond the tiles; without it the game goes on with bare hills.
   fetcher.far().then(f => ground.far.fill(f), (e: unknown) => console.warn('far.bin', e));
 
@@ -77,10 +86,9 @@ async function main() {
   // Quality: 2 everything, 1 without ambient occlusion and with coarser shadows, 0 also without rooms behind the windows.
   const quality = (level: number) => {
     post.level = level; light.rich.value = level ? 1 : 0; plants.thrift.value = [1.9, 1.4, 1][level];
-    const s = sky.sun.shadow, size = level === 2 ? 2048 : 1024;
-    if (s.mapSize.x !== size) { s.mapSize.set(size, size); s.map?.dispose(); s.map = null; }
+    sky.shadows(Math.min(device.shadow, level === 2 ? 2048 : 1024));
   };
-  quality(params.has('q') ? THREE.MathUtils.clamp(Number(params.get('q')), 0, 2) : 2);
+  quality(device.level);
 
   let snap = true, away = false;
   const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
@@ -92,6 +100,7 @@ async function main() {
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
   const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
+  if (device.near) { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
   place(first.x, first.z);
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
@@ -117,7 +126,7 @@ async function main() {
   };
   const begin = () => {
     if (playing) return;
-    playing = true; document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
+    playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
     ui.toast('Gute Fahrt!', matchMedia('(pointer: coarse)').matches ? 'Mit dem Kreis links treten und lenken.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
@@ -197,20 +206,28 @@ async function main() {
     post.render(scene, camera);
   };
 
-  bar.style.width = '90%';
+  bar.style.width = '90%'; step('shaders');
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
-  frame(0); // uploads geometry and textures while the start button still waits
+  step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
+  // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
+  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
+  const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
+  let since = 0, frames = 0, pace = 0, ridden = 0, turns = 0;
+  const line = () => `${Math.round(memory.reduce((n, m) => n + m[1], 0))} MB, ${pace} Bilder/s, Punkte x${ratio.toFixed(2)}, q${post.level}, ${tiles.count} Kacheln`;
+  count(); if (showInfo) panel(() => `${line()}\n${memory.map(([n, m]) => `${n} ${m.toFixed(0)}`).join(', ')}`);
   let last = performance.now(), slow = 0;
   renderer.setAnimationLoop(now => {
     const real = (now - last) / 1000; last = now;
-    frame(Math.min(0.05, real));
+    frame(Math.min(0.05, real)); if (dead) return;
+    frames++; since += real; if (playing) ridden += Math.min(1, real);
+    if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${bike.position.x.toFixed(0)},${bike.position.z.toFixed(0)}`, line()); }
     // Drop the expensive passes, then the resolution, when the graphics card cannot keep up.
     slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
-  document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren';
+  document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
   if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async () => (await import('./robot')).robot(world), leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h]); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[]) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to)] : null; },
@@ -218,7 +235,7 @@ async function main() {
 }
 
 main().catch((e: unknown) => {
-  console.error(e);
+  console.error(e); fault(String(e)); finish('closed'); if (showInfo) panel(() => '');
   const go = $<HTMLButtonElement>('go'); go.disabled = true;
   go.textContent = 'Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).';
 });

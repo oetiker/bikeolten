@@ -50,3 +50,7 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 10
 @media (pointer: coarse) and (max-width: 380px) { #meter { left: calc(50% + 18px); } #meter b { font-size: 32px; } #meter small { display: block; margin: 0; font-size: 13px; text-align: center; } }
 @media (pointer: coarse) and (max-height: 610px) { #buttons { top: 180px; gap: 4px; } #buttons button { width: 38px; height: 38px; } }
 @media (pointer: coarse) and (max-height: 540px) and (min-width: 480px) { #buttons { flex-direction: row; top: 70px; right: 128px; } #hint { max-width: calc(100% - 370px); } #toast { bottom: 130px; } }
+
+#info { position: fixed; z-index: 9; left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); max-width: min(300px, 78vw); max-height: 60vh; overflow: auto; padding: 8px 10px; border-radius: 8px; background: #0b171cd9; color: #fff; font-size: 11px; touch-action: pan-y; }
+#info pre { margin: 0; font: 11px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; } #info p { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; } #info button { font-size: 12px; background: #fff3; }
+#info.small { max-height: 74px; } #told { font-size: 15px !important; } #told button { padding: .2em .7em; background: #fff3; }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device, once } from './device';
 import { Pace, Strips, box, model, piece, tube } from './kit';
 import { away } from './ground';
 import { TILE, type Layer, type Tile } from './tile';
@@ -347,13 +348,13 @@ export class Street implements Layer {
     for (const [trade, places] of by) {
       let pool = this.signs.get(trade);
       if (!pool) {
-        const c = document.createElement('canvas'), k = TRADES.indexOf(trade); c.width = 512; c.height = 112;
-        const g = c.getContext('2d')!;
+        const c = document.createElement('canvas'), k = TRADES.indexOf(trade); c.width = 512 * device.paint; c.height = 112 * device.paint;
+        const g = c.getContext('2d')!; g.scale(device.paint, device.paint);
         g.fillStyle = COLORS[(k < 0 ? trade.length : k) % COLORS.length]; g.fillRect(0, 0, 512, 112);
         g.strokeStyle = '#ffffff55'; g.lineWidth = 4; g.strokeRect(8, 8, 496, 96);
         g.fillStyle = '#f6ecd6'; g.font = '600 58px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
         g.fillText(trade, 256, 60, 470);
-        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+        const t = once(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
         this.signs.set(trade, pool = new Pool(this.group, new THREE.BoxGeometry(2.7, 0.59, 0.1), false, new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 })));
       }
       pool.put(tile, places); yield* pace.rest();

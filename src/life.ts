@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device } from './device';
 import { Traffic } from './cars';
 import { Cyclists } from './cyclists';
 import { GiveWay } from './giveway';
@@ -32,7 +33,7 @@ interface Car { on: boolean; f: Scout; lane: Lane; level: [front: number, rear: 
 /** `side` is a share of the width of the way, -0.5 to 0.5. */
 interface Walker { on: boolean; f: Follower; pace: number; side: number }
 
-const CARS = 70, BUSES = 4, WALKERS = 260, SWANS = 26;
+const CARS = Math.round(70 * device.crowd), BUSES = 4, WALKERS = Math.round(260 * device.crowd), SWANS = 26;
 /** Metres from the rider: nobody appears or disappears nearer than HIDE, nor nearer than SIGHT where one is looking; how far cars, walkers and swans are kept, and where new ones begin. */
 const HIDE = 256, SIGHT = 380, CAR = { away: 560, ring: 500 }, WALK = { away: 340, ring: 312 }, SWIM = { away: 420, ring: 390 };
 /** Cars to a metre of street in the town, outside it less than half. At crossings they choose in the same proportion, so that it stays like this. */

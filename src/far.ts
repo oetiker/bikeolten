@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device, once } from './device';
 import { farHouses, type FarHead } from './far-houses';
 import { LEAVES, farTrees, reach } from './far-trees';
 import { TILE, type Layer, type Tile } from './tile';
@@ -67,8 +68,8 @@ export class Far implements Layer {
       const n = Math.min(BLOCK, cols - 1 - i0), k = Math.min(BLOCK, rows - 1 - j0), index: number[] = [], cx = x0 + (i0 + n / 2) * step, cz = z0 + (j0 + k / 2) * step;
       for (let j = 0; j < k; j++) for (let i = 0; i < n; i++) {
         const x = x0 + (i0 + i + 0.5) * step, z = z0 + (j0 + j + 0.5) * step, p = j * (n + 1) + i, q = p + n + 1;
-        // Nothing below the tiles of the core, which never go, and nothing beyond the border.
-        if ((x >= a && x + step <= c && z >= b && z + step <= d) || x < world.minX - step || z < world.minZ - step || x > world.maxX || z > world.maxZ) continue;
+        // Nothing below the tiles of the core, which never go (on phones they do), and nothing beyond the border.
+        if ((!device.near && x >= a && x + step <= c && z >= b && z + step <= d) || x < world.minX - step || z < world.minZ - step || x > world.maxX || z > world.maxZ) continue;
         index.push(p, q, p + 1, p + 1, q, q + 1);
       }
       if (!index.length) continue;
@@ -114,7 +115,7 @@ export class Far implements Layer {
   fill(file: TownFile) {
     const { width, height } = file.head as FarHead, bits = file.arrays.water, wide = Math.ceil(width / 8), wet = new Uint8Array(width * height);
     for (let r = 0, k = 0; r < height; r++) for (let c = 0; c < width; c++) wet[k++] = (bits[r * wide + (c >> 3)] >> (c & 7) & 1) * 255;
-    const shine = new THREE.DataTexture(wet, width, height, THREE.RedFormat), photo = new THREE.Texture(file.aerial);
+    const shine = once(new THREE.DataTexture(wet, width, height, THREE.RedFormat)), photo = once(new THREE.Texture(file.aerial));
     for (const t of [shine, photo]) { t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; }
     photo.colorSpace = THREE.SRGBColorSpace; this.shine.value = shine; this.photo.value = photo;
     const { world, covered } = this, add = (mesh: THREE.Mesh, reach: number, stays: boolean) => { mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.renderOrder = 1; this.group.add(mesh); this.parts.push({ mesh, reach, stays }); this.changed = true; };
@@ -123,7 +124,7 @@ export class Far implements Layer {
 
   update(camera: THREE.Vector3, dt: number) {
     this.covered.full.value = reach(camera.y - this.world.coarse(camera.x, camera.z));
-    if (this.photo.value.image) this.there.value = Math.min(1, this.there.value + dt * 2);
+    if (this.photo.value.version) this.there.value = Math.min(1, this.there.value + dt * 2);
     if (this.work) { const start = performance.now(); while (performance.now() - start < PIECE) if (this.work.next().done) { this.work = null; break; } }
     if (this.changed) { this.changed = false; for (const p of this.parts) p.mesh.visible = p.stays || !this.hidden(p.mesh.position, p.reach); }
     const data = this.taken.image.data as Uint8Array; if (!this.fading.size) return;

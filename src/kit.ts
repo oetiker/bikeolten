@@ -16,6 +16,20 @@ export function model(...parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
+/** Corners of three small numbers with a fourth: graphics chips want every corner to start at a multiple of 4 bytes, Metal otherwise makes a second copy of the buffer. */
+export function four<T extends Int8Array | Int16Array>(a: T): T {
+  const n = a.length / 3, out = new (a.constructor as new (n: number) => T)(n * 4);
+  for (let i = 0; i < n; i++) { out[i * 4] = a[i * 3]; out[i * 4 + 1] = a[i * 3 + 1]; out[i * 4 + 2] = a[i * 3 + 2]; }
+  return out;
+}
+
+/** The same numbers in half the size, exact to a thousandth; three to a corner get a fourth. */
+export function halves(a: Float32Array, size: 3 | 4): THREE.Float16BufferAttribute {
+  const n = a.length / size, out = new Uint16Array(n * 4);
+  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * 4 + k] = THREE.DataUtils.toHalfFloat(a[i * size + k]);
+  return new THREE.Float16BufferAttribute(out, 4);
+}
+
 export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 export const tube = (r0: number, r1: number, h: number, n = 8) => new THREE.CylinderGeometry(r0, r1, h, n);
 

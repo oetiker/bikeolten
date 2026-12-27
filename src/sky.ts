@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { device } from './device';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SKY, light } from './glass';
 
@@ -45,10 +46,18 @@ export class Sky {
     this.dome.frustumCulled = false;
     this.sun.castShadow = true;
     // Two shadow maps: a fine one near the camera, so that sills and shutters cast shadows, and a coarse one behind it.
-    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0002; this.sun.shadow.normalBias = 0.03;
+    this.shadows(device.shadow);
     scene.add(this.dome, this.sun, this.hemi);
     scene.fog = this.fog;
+  }
+
+  /** Side of one shadow map. Made here and not by three.js, which would add four bytes a pixel of colour that nobody looks at. */
+  shadows(side: number) {
+    const s = this.sun.shadow; if (s.map && s.mapSize.x === side) return;
+    s.mapSize.set(side, side); s.map?.depthTexture?.dispose(); s.map?.dispose();
+    const { x, y } = s.getFrameExtents(), wide = side * x, high = side * y, map = new THREE.WebGLRenderTarget(wide, high, { format: THREE.RedFormat }), depth = new THREE.DepthTexture(wide, high, THREE.UnsignedIntType);
+    depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter; map.depthTexture = depth; s.map = map; s.camera.updateProjectionMatrix();
   }
 
   set(hour: Hour, mist: boolean) {
