@@ -751,6 +751,9 @@ export class Traffic {
   /** How much longer than an ordinary car a vehicle is, at each end. */
   extra(i: number) { return Math.max(0, SPECS[this.all[i].type].L / 2 - 2.36); }
 
+  /** Half the width, and where the axles are, before and behind the middle. */
+  size(i: number) { return SPECS[this.all[i].type]; }
+
   set(i: number, x: number, y: number, z: number, heading: number, pitch: number, speed: number, dt: number) {
     const c = this.all[i], s = SPECS[c.type];
     let turn = heading - c.heading; turn = Math.atan2(Math.sin(turn), Math.cos(turn));

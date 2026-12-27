@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { Traffic } from './cars';
 import { Cyclists } from './cyclists';
 import { box, model, piece, random, tube } from './kit';
+import { Asphalt, Lane, cut, footing } from './lane';
 import { People } from './people';
 import type { Road, World } from './world';
 
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+const front = { x: 0, y: 0, z: 0 }, rear = { x: 0, y: 0, z: 0 };
 
 /** Lets something follow road polylines and pick a new road at every end. */
 class Follower {
@@ -31,24 +33,32 @@ class Follower {
 
 class Net {
   private bins = new Map<string, [Road, number][]>();
-  constructor(readonly roads: Road[], private rnd: () => number) {
+  /** `wheels`: for cars, which do not take sharp corners if there is another way. */
+  constructor(readonly roads: Road[], private rnd: () => number, private wheels = false) {
     for (const r of roads) for (let i = 0; i < r.p.length / 3; i++) {
       const key = this.key(r.p[i * 3], r.p[i * 3 + 2]);
       (this.bins.get(key) ?? this.bins.set(key, []).get(key)!).push([r, i]);
     }
   }
   private key(x: number, z: number) { return Math.floor(x / 5) + ',' + Math.floor(z / 5); }
-  next(f: Follower) {
+  /** Direction of a road at a point, over a few metres. */
+  private toward(p: number[], i: number, dir: number) { let j = i; do j += dir; while (p[(j + dir) * 3] !== undefined && Math.hypot(p[j * 3] - p[i * 3], p[j * 3 + 2] - p[i * 3 + 2]) < 4); return Math.atan2(p[j * 3] - p[i * 3], p[j * 3 + 2] - p[i * 3 + 2]); }
+  next(f: { road: Road; i: number; dir: number }) {
     const old = f.road, i = Math.min(old.p.length / 3 - 1, Math.max(0, f.i)), x = old.p[i * 3], y = old.p[i * 3 + 1], z = old.p[i * 3 + 2];
-    const options: [Road, number, number][] = [];
+    let options: [Road, number, number][] = [];
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [r, j] of this.bins.get(this.key(x + a * 5, z + b * 5)) ?? []) {
       if (r === old || Math.hypot(r.p[j * 3] - x, r.p[j * 3 + 2] - z) > 3 || Math.abs(r.p[j * 3 + 1] - y) > 1.5) continue;
       if (j < r.p.length / 3 - 1) options.push([r, j, 1]);
       if (j > 0 && !r.o) options.push([r, j, -1]);
     }
+    if (this.wheels) {
+      options = options.filter(([r, j, d]) => !cut(r.p, j, j + d));
+      const back = this.toward(old.p, i, -f.dir), easy = options.filter(([r, j, d]) => Math.cos(this.toward(r.p, j, d) - back) < 0.4);
+      if (easy.length) options = easy;
+    }
     const pick = options[Math.floor(this.rnd() * options.length)];
     if (pick) [f.road, f.i, f.dir] = pick; else { f.i = i; f.dir = -f.dir; }
-    f.t = 0;
+    if (f instanceof Follower) f.t = 0;
   }
 }
 
@@ -66,10 +76,13 @@ class Fleet {
   done() { this.mesh.instanceMatrix.needsUpdate = true; }
 }
 
-interface Car { f: Follower; speed: number; x: number; z: number; dx: number; dz: number }
+/** `held`: 1 for a car that waits for a bike, one more for each car behind it, 0 for the others; `waits`: how long it has stood without such a reason. */
+interface Car { f: { road: Road; i: number; dir: number }; lane: Lane; level: [front: number, rear: number]; held: number; waits: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
 /** `side` is a share of the width of the way, -0.5 to 0.5. */
 interface Walker { f: Follower; pace: number; side: number }
 
+/** Seconds. */
+const PATIENCE = 6;
 const GREETINGS = ['Grüezi!', 'Hoi!', 'Schöns Velo!', 'Uff d Siite!', 'Salü!', 'Gueti Fahrt!', 'Achtung, Velo!', 'Hesch Liecht?', 'Sali zäme!'];
 
 export class Life {
@@ -87,17 +100,19 @@ export class Life {
 
   constructor(private world: World) {
     const rnd = this.rnd, roads = world.data.roads;
-    const drive = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary', 'unclassified', 'residential'].includes(r.k)), rnd);
+    const drive = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary', 'unclassified', 'residential'].includes(r.k)), rnd, true);
     const main = drive.roads.filter(r => r.p.length > 18);
-    for (let i = 0; i < 70; i++) {
-      const road = main[Math.floor(rnd() * main.length)], f = new Follower(road, drive);
-      f.i = Math.floor(rnd() * (road.p.length / 3 - 1));
-      this.cars.push({ f, speed: 6, x: 1e4, z: 1e4, dx: 0, dz: 1 });
-    }
+    const starts: [Road, number, Net][] = [];
+    for (let i = 0; i < 70; i++) { const road = main[Math.floor(rnd() * main.length)]; starts.push([road, Math.floor(rnd() * (road.p.length / 3 - 1)), drive]); }
     // Buses keep to the through roads; they have their own dice, so that everybody else stays where they were.
-    const dice = random(7), through = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary'].includes(r.k)), dice), long = through.roads.filter(r => r.p.length > 12);
-    for (let i = 0; i < 4 && long.length; i++) { const road = long[Math.floor(dice() * long.length)]; this.cars[i].f = new Follower(road, through); this.cars[i].f.i = Math.floor(dice() * (road.p.length / 3 - 1)); }
-    this.traffic = new Traffic(this.cars.length, 4, (x, z) => world.blocked(x, z)); this.group.add(this.traffic.group);
+    const dice = random(7), through = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary'].includes(r.k)), dice, true), long = through.roads.filter(r => r.p.length > 12);
+    for (let i = 0; i < 4 && long.length; i++) { const road = long[Math.floor(dice() * long.length)]; starts[i] = [road, Math.floor(dice() * (road.p.length / 3 - 1)), through]; }
+    this.traffic = new Traffic(starts.length, 4, (x, z) => world.blocked(x, z)); this.group.add(this.traffic.group);
+    const asphalt = new Asphalt(world);
+    starts.forEach(([road, i, net], n) => {
+      const f = { road, i, dir: 1 }, { W, axles } = this.traffic.size(n);
+      this.cars.push({ f, lane: new Lane(asphalt, f, s => net.next(s), W, -axles[1]), level: [NaN, NaN], held: 0, waits: 0, speed: 6, x: 1e4, y: NaN, z: 1e4, dx: 0, dz: 1 });
+    });
 
     const foot = new Net(roads.filter(r => ['pedestrian', 'footway', 'living_street'].includes(r.k)), rnd);
     const lively = foot.roads.filter(r => r.k === 'pedestrian' || (r.k === 'living_street' && r.p.length > 12) || (r.k === 'footway' && r.p.length > 30));
@@ -184,35 +199,43 @@ export class Life {
     let hit = false;
     this.cars.forEach((c, i) => {
       const long = this.traffic.extra(i); // buses and vans reach further than a car
-      let target = c.f.road.k === 'primary' ? 11.5 : c.f.road.k === 'residential' ? 7 : 9.5;
+      const { k } = c.lane.road, [fore, aft] = this.traffic.size(i).axles;
+      let target = Math.min(c.lane.limit(), k === 'primary' ? 11.5 : k === 'residential' ? 7 : 9.5);
       const ahead = (x: number, z: number, reach: number) => { const rx = x - c.x, rz = z - c.z, f = rx * c.dx + rz * c.dz; return f > 0 && f < reach && Math.abs(rx * c.dz - rz * c.dx) < 1.7; };
-      if (ahead(rider.x, rider.z, 11 + long)) target = 0;
-      this.cars.forEach((o, j) => { if (o !== c && o.dx * c.dx + o.dz * c.dz > 0.2 && ahead(o.x, o.z, 9 + long + this.traffic.extra(j))) target = Math.min(target, o.speed * 0.6); });
-      target = Math.min(target, this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long));
+      const near = (y: number) => !(Math.abs(y - c.y) > 2.5); // not what is on or below a bridge
+      let held = 0; if (near(rider.y) && ahead(rider.x, rider.z, 11 + long)) { target = 0; held = 1; }
+      // Where two ways meet, each of two cars may see the other before it, and both would wait forever: one of them goes on.
+      const mutual = (o: Car) => (c.x - o.x) * o.dx + (c.z - o.z) * o.dz > 0;
+      if (c.waits < PATIENCE) this.cars.forEach((o, j) => {
+        if (o === c || !near(o.y) || o.dx * c.dx + o.dz * c.dz < 0.2 || !ahead(o.x, o.z, 9 + long + this.traffic.extra(j)) || (i < j && mutual(o))) return;
+        target = Math.min(target, o.speed * 0.6); if (o.held && o.held < 40) held ||= o.held + 1;
+      });
+      const slow = this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long); if (slow < target) { target = slow; held = 1; }
+      // Cars that stand without a bike as the reason have got entangled: after a while one looks past the others for a few metres.
+      c.held = held; c.waits = c.waits >= PATIENCE ? (c.waits + dt) % (PATIENCE + 3) : c.speed < 0.3 && !held ? c.waits + dt : 0;
       c.speed += THREE.MathUtils.clamp(target - c.speed, -12 * dt, 3 * dt);
-      const p = c.f.step(c.speed * dt), lane = c.f.road.o ? 0 : Math.min(2.6, p.w / 4 + 0.1), k = Math.min(1, dt * 5);
-      // Turn by the angle: blending the direction itself shrinks it to nothing in a U-turn, and the tests below,
-      // which measure along it, would then hit riders anywhere in town.
-      const h = Math.atan2(c.dx, c.dz); let turn = Math.atan2(p.dx, p.dz) - h; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      c.dx = Math.sin(h + turn * k); c.dz = Math.cos(h + turn * k);
-      const tx = p.x - p.dz * lane, tz = p.z + p.dx * lane;
-      if (Math.hypot(tx - c.x, tz - c.z) > 12) { c.x = tx; c.z = tz; } else { c.x += (tx - c.x) * k; c.z += (tz - c.z) * k; }
-      this.traffic.set(i, c.x, this.world.surface(c.x, c.z, p.y + 0.5) + 0.02, c.z, Math.atan2(c.dx, c.dz), -Math.atan((this.world.surface(c.x + c.dx * 1.5, c.z + c.dz * 1.5, p.y) - this.world.surface(c.x - c.dx * 1.5, c.z - c.dz * 1.5, p.y)) / 3), c.speed, dt);
+      // Both axles stand on the planned way, so a long bus keeps off the islands with all its wheels.
+      c.lane.move(c.speed * dt); c.lane.point(fore, front); c.lane.point(aft, rear);
+      // Only a clear direction counts: the tests below measure along it, and would hit riders anywhere in town if it shrank to nothing.
+      const gap = Math.hypot(front.x - rear.x, front.z - rear.z); if (gap > 0.5) { c.dx = (front.x - rear.x) / gap; c.dz = (front.z - rear.z) / gap; }
+      const share = -aft / (fore - aft); c.x = rear.x + (front.x - rear.x) * share; c.z = rear.z + (front.z - rear.z) * share;
+      const [a, b] = c.level = [footing(this.world, front.x, front.z, c.level[0], front.y), footing(this.world, rear.x, rear.z, c.level[1], rear.y)], y = c.y = b + (a - b) * share;
+      this.traffic.set(i, c.x, y + 0.02, c.z, Math.atan2(c.dx, c.dz), -Math.atan((a - b) / (fore - aft)), c.speed, dt);
       const rx = rider.x - c.x, rz = rider.z - c.z;
-      if (Math.abs(rx * c.dx + rz * c.dz) < 2.6 + long && Math.abs(rx * c.dz - rz * c.dx) < 1.15 + long * 0.13 && Math.abs(rider.y - p.y) < 1.4) hit = true;
+      if (Math.abs(rx * c.dx + rz * c.dz) < 2.6 + long && Math.abs(rx * c.dz - rz * c.dx) < 1.15 + long * 0.13 && Math.abs(rider.y - y) < 1.4) hit = true;
     });
     this.traffic.done();
 
     this.walkers.forEach((walker, i) => {
       const w = this.people.all[i], near = Math.hypot(w.x - rider.x, w.z - rider.z);
       const p = walker.f.step(walker.pace * dt), k = Math.min(1, dt * 3);
-      let side = walker.side * Math.max(0.6, p.w - 2);
-      if (near < 3.2) side += Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9;
-      const tx = p.x - p.dz * side, tz = p.z + p.dx * side, free = !this.world.blocked(tx, tz);
-      const gx = free ? tx : p.x, gz = free ? tz : p.z;
-      if (Math.hypot(gx - w.x, gz - w.z) > 8) { w.x = gx; w.z = gz; w.fresh = true; } else { w.x += (gx - w.x) * k * 2; w.z += (gz - w.z) * k * 2; }
+      const own = walker.side * Math.max(0.6, p.w - 2), tries = [own, own * 0.75, own * 0.5, own * 0.25];
+      if (near < 3.2) tries.unshift(own + Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9);
+      // Out of the way of the bike, but not into a wall or up a bank.
+      const side = tries.find(s => !this.world.blocked(p.x - p.dz * s, p.z + p.dx * s) && this.people.level(p.x - p.dz * s, p.z + p.dx * s, p.y)) ?? 0, gx = p.x - p.dz * side, gz = p.z + p.dx * side;
+      if (Math.hypot(gx - w.x, gz - w.z) > 8) { w.x = gx; w.z = gz; w.fresh = true; w.level = NaN; } else { w.x += (gx - w.x) * k * 2; w.z += (gz - w.z) * k * 2; }
       w.face = Math.atan2(p.dx, p.dz); w.jump = Math.max(0, w.jump - dt);
-      w.y = this.world.surface(w.x, w.z, p.y + 0.5) + this.people.hop(w);
+      w.y = (w.level = footing(this.world, w.x, w.z, w.level, p.y)) + this.people.hop(w);
     });
     this.people.update(dt, rider);
     if (this.cyclists.update(dt, rider, this.cars, this.people.all)) hit = true;

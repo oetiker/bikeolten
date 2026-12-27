@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { J, PART, ROW, materials, nobody, shapes } from './body';
 import { LEG_X, REST, SHOULDER_X } from './figure';
 import { random } from './kit';
+import { footing } from './lane';
 import type { Road, World } from './world';
 
 const { PI, sin, cos, hypot, atan2, max, min } = Math;
@@ -71,6 +72,8 @@ function dress(r: Rnd, kind: 'any' | 'child' | 'old' | 'parent'): Look {
 
 interface Person extends Look {
   x: number; y: number; z: number; h: number; tall: number; jump: number; greeted: number;
+  /** Height of the ground below the feet. */
+  level: number;
   /** Where the body stood in the last frame, for the true speed over ground. */
   lx: number; lz: number; v: number; fresh: boolean; phase: number;
   /** Direction to face when not moving. */
@@ -194,7 +197,7 @@ export class People {
 
   private person(kind: Parameters<typeof dress>[1]): Person {
     const r = this.rnd, look = dress(r, kind);
-    return { ...look, x: 0, y: 0, z: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
+    return { ...look, x: 0, y: 0, z: 0, level: NaN, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
   }
 
   /** Small groups that stand and talk at the edge of the pedestrian streets. */
@@ -243,7 +246,7 @@ export class People {
     const dx = rider.x - this.eye.x, dz = rider.z - this.eye.z, l = hypot(dx, dz); if (l > 9) return;
     const fx = l > 0.5 ? dx / l : this.ahead.x, fz = l > 0.5 ? dz / l : this.ahead.z, x = w.x - this.eye.x, z = w.z - this.eye.z, along = x * fx + z * fz, side = x * fz - z * fx, keep = w.child ? 1.9 : 1.15;
     if (along < -0.5 || along > l + 1.5 || Math.abs(side) >= keep) return;
-    const k = (keep - Math.abs(side)) * (side < 0 ? -1 : 1) * (1 - Math.exp(-dt * 14)), nx = w.x + fz * k, nz = w.z - fx * k; if (!this.world.blocked(nx, nz)) { w.x = nx; w.z = nz; }
+    const k = (keep - Math.abs(side)) * (side < 0 ? -1 : 1) * (1 - Math.exp(-dt * 14)), nx = w.x + fz * k, nz = w.z - fx * k; if (!this.world.blocked(nx, nz) && this.level(nx, nz, w.level)) { w.x = nx; w.z = nz; }
   }
 
   /** People in a group make room for the bike and come back afterwards. */
@@ -251,13 +254,13 @@ export class People {
     const { home } = w; if (!home) return;
     let tx = home.x, tz = home.z;
     const d = hypot(home.x - rider.x, home.z - rider.z);
-    if (d < 2.4) { const k = (2.4 - d) / (d || 1); tx += (home.x - rider.x) * k; tz += (home.z - rider.z) * k; if (this.world.blocked(tx, tz)) { tx = home.x; tz = home.z; } }
+    if (d < 2.4) { const k = (2.4 - d) / (d || 1); tx += (home.x - rider.x) * k; tz += (home.z - rider.z) * k; if (this.world.blocked(tx, tz) || !this.level(tx, tz, home.y)) { tx = home.x; tz = home.z; } }
     const gap = hypot(tx - w.x, tz - w.z), go = gap < 0.02 ? 0 : min(gap, dt * (near < 3 ? 2.4 : 0.9)); if (go) { w.x += (tx - w.x) / gap * go; w.z += (tz - w.z) / gap * go; }
     for (const o of home.group.all) { // nobody walks through the others
       const sx = w.x - o.x, sz = w.z - o.z, s = hypot(sx, sz), room = 0.5 * (w.size + o.size); if (o === w || s >= room) continue;
       const k = min(room - s, dt * 1.5) / (s || 1); w.x += (sx || 0.01) * k; w.z += sz * k;
     }
-    w.jump = max(0, w.jump - dt); w.y = this.world.surface(w.x, w.z, home.y + 0.5) + this.hop(w);
+    w.jump = max(0, w.jump - dt); w.y = (w.level = footing(this.world, w.x, w.z, w.level, home.y)) + this.hop(w);
   }
 
   /** Keeps the second of two people who walk together beside the first. */
@@ -265,15 +268,18 @@ export class People {
     let gap = max(0.95, 0.52 * (lead.size + w.size)) * w.beside, tx = 0, tz = 0;
     for (let i = 0; i < 3; i++) { // on the other side, or behind, where a wall is in the way
       tx = lead.x + cos(lead.h) * gap - (i > 1 ? sin(lead.h) * 0.8 : 0); tz = lead.z - sin(lead.h) * gap - (i > 1 ? cos(lead.h) * 0.8 : 0);
-      if (!this.world.blocked(tx, tz)) break; gap = i ? 0 : -gap;
+      if (!this.world.blocked(tx, tz) && this.level(tx, tz, lead.level)) break; gap = i ? 0 : -gap;
     }
-    const d = hypot(tx - rider.x, tz - rider.z); if (d < 1.8) { const k = (1.8 - d) / (d || 1); tx += (tx - rider.x) * k; tz += (tz - rider.z) * k; }
+    const d = hypot(tx - rider.x, tz - rider.z); if (d < 1.8) { const k = (1.8 - d) / (d || 1), nx = tx + (tx - rider.x) * k, nz = tz + (tz - rider.z) * k; if (this.level(nx, nz, lead.level)) { tx = nx; tz = nz; } }
     if (lead.fresh || hypot(tx - w.x, tz - w.z) > 6) { w.x = tx; w.z = tz; w.h = lead.h; w.fresh = true; }
     else { const k = 1 - Math.exp(-dt * 3.5); w.x += lead.x - lead.lx; w.z += lead.z - lead.lz; w.x += (tx - w.x) * k; w.z += (tz - w.z) * k; }
-    w.face = lead.face; w.jump = max(0, w.jump - dt); w.y = this.world.surface(w.x, w.z, lead.y + 0.5) + this.hop(w);
+    w.face = lead.face; w.jump = max(0, w.jump - dt); w.y = (w.level = footing(this.world, w.x, w.z, w.level, lead.level)) + this.hop(w);
   }
 
   /** The start when the bell rings; the old do it more gently. */
+  /** Whether the ground at a point is about as high as `y`, so that somebody can step aside to there. */
+  level(x: number, z: number, y: number) { return Math.abs(this.world.terrain(x, z) - y) < 0.3 || Math.abs(footing(this.world, x, z, y, y) - y) < 0.6; }
+
   hop(w: Person) { return sin(w.jump / 0.5 * PI) * (w.old ? 0.05 : 0.22); }
 
   private move(w: Person, dt: number, rider: THREE.Vector3, near: number) {

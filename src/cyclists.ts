@@ -265,6 +265,8 @@ export class Cyclists {
 
     // Waiting: a foot goes down; after a long time without way they turn round, out of sight they start elsewhere.
     c.wait = c.v < 0.15 ? c.wait + dt : 0; const down = c.wait > 0.45 ? 1 : 0; c.foot += clamp(down - c.foot, -dt * 3.2, dt * 2.6);
+    // A child that was cut off by a car would wait for it forever, and the car for the child: it goes on beside its parent, or tries again in sight.
+    if (c.wait > 9 && c.lead) { const l = c.lead, m = route[l.i]; c.wait = 0; c.limit = 99; c.v = 0.5; if (m && hypot(c.x - this.me.x, c.z - this.me.z) > 60 && hypot(l.x - this.me.x, l.z - this.me.z) > 60) { c.i = l.i; c.x = l.x - sin(l.h) * 2.2; c.z = l.z - cos(l.h) * 2.2; c.h = l.h; c.shift = l.shift; } }
     if (c.wait > 9 && !c.lead) { if (hypot(c.x - this.me.x, c.z - this.me.z) > 60) this.enter(c, 150, 280); else { c.limit = 99; c.wait = 0; c.v = 0.5; } }
 
     const w = this.world, s = sin(c.h), n = cos(c.h), [zr, zf] = WHEELS[c.type].map(v => v * c.size), hint = a.y + (b.y - a.y) * clamp(t / len, 0, 1) + 0.5;
