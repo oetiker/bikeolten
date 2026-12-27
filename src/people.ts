@@ -70,10 +70,14 @@ function dress(r: Rnd, kind: 'any' | 'child' | 'old' | 'parent'): Look {
   };
 }
 
+/** A point of a line with its direction. */
+interface Way { x: number; y: number; z: number; dx: number; dz: number }
 interface Person extends Look {
   x: number; y: number; z: number; h: number; tall: number; jump: number; greeted: number;
-  /** Height of the ground below the feet. */
-  level: number;
+  /** Height of the ground below the feet, and how much of the last small step is still to be made. */
+  level: number; lag: number;
+  /** For those who follow a line: how far beside it they walk, metres until that is looked at again, and how far they are behind their place. Companions: 1 beside, 0 behind the other, and seconds. */
+  off: number; check: number; behind: number;
   /** Where the body stood in the last frame, for the true speed over ground. */
   lx: number; lz: number; v: number; fresh: boolean; phase: number;
   /** Direction to face when not moving. */
@@ -197,7 +201,7 @@ export class People {
 
   private person(kind: Parameters<typeof dress>[1]): Person {
     const r = this.rnd, look = dress(r, kind);
-    return { ...look, x: 0, y: 0, z: 0, level: NaN, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
+    return { ...look, x: 0, y: 0, z: 0, level: NaN, lag: 0, off: 0, check: 0, behind: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
   }
 
   /** Small groups that stand and talk at the edge of the pedestrian streets. */
@@ -260,25 +264,68 @@ export class People {
       const sx = w.x - o.x, sz = w.z - o.z, s = hypot(sx, sz), room = 0.5 * (w.size + o.size); if (o === w || s >= room) continue;
       const k = min(room - s, dt * 1.5) / (s || 1); w.x += (sx || 0.01) * k; w.z += sz * k;
     }
-    w.jump = max(0, w.jump - dt); w.y = (w.level = footing(this.world, w.x, w.z, w.level, home.y)) + this.hop(w);
+    w.jump = max(0, w.jump - dt); this.settle(w, dt, home.y);
   }
 
   /** Keeps the second of two people who walk together beside the first. */
   private accompany(lead: Person, w: Person, dt: number, rider: THREE.Vector3) {
-    let gap = max(0.95, 0.52 * (lead.size + w.size)) * w.beside, tx = 0, tz = 0;
-    for (let i = 0; i < 3; i++) { // on the other side, or behind, where a wall is in the way
-      tx = lead.x + cos(lead.h) * gap - (i > 1 ? sin(lead.h) * 0.8 : 0); tz = lead.z - sin(lead.h) * gap - (i > 1 ? cos(lead.h) * 0.8 : 0);
-      if (!this.world.blocked(tx, tz) && this.level(tx, tz, lead.level)) break; gap = i ? 0 : -gap;
+    const fx = sin(lead.h), fz = cos(lead.h), wide = max(0.95, 0.52 * (lead.size + w.size)) * w.beside;
+    if ((w.check -= dt) <= 0) { // on the other side, or behind, where a wall is in the way; and they stay on that side
+      const free = (gap: number) => [0, 0.8, 1.7].every(f => { const x = lead.x + fz * gap + fx * f, z = lead.z - fx * gap + fz * f; return !this.world.blocked(x, z) && this.level(x, z, lead.level); });
+      w.check = 0.25; w.off = 1; if (!free(wide)) { if (free(-wide)) w.beside = -w.beside; else { w.off = 0; w.check = 2; } }
     }
+    const gap = Math.abs(wide) * w.beside; let tx = lead.x + fz * gap, tz = lead.z - fx * gap;
+    if (!w.off) { const x = w.x - lead.x, z = w.z - lead.z, l = hypot(x, z), b = l > 0.8 ? 0.8 / l : 1; tx = lead.x + x * b; tz = lead.z + z * b; } // in the track of the other, also round a corner
     const d = hypot(tx - rider.x, tz - rider.z); if (d < 1.8) { const k = (1.8 - d) / (d || 1), nx = tx + (tx - rider.x) * k, nz = tz + (tz - rider.z) * k; if (this.level(nx, nz, lead.level)) { tx = nx; tz = nz; } }
     if (lead.fresh || hypot(tx - w.x, tz - w.z) > 6) { w.x = tx; w.z = tz; w.h = lead.h; w.fresh = true; }
-    else { const k = 1 - Math.exp(-dt * 3.5); w.x += lead.x - lead.lx; w.z += lead.z - lead.lz; w.x += (tx - w.x) * k; w.z += (tz - w.z) * k; }
-    w.face = lead.face; w.jump = max(0, w.jump - dt); w.y = (w.level = footing(this.world, w.x, w.z, w.level, lead.level)) + this.hop(w);
+    else { const k = 1 - Math.exp(-dt * 3.5); if (w.off) { w.x += lead.x - lead.lx; w.z += lead.z - lead.lz; } const e = hypot(tx - w.x, tz - w.z), go = min(k, d < 4 || this.world.blocked(w.x, w.z) ? 1 : 1.6 * dt / (e || 1)); w.x += (tx - w.x) * go; w.z += (tz - w.z) * go; }
+    // Whatever happened: nobody in a wall or beside a bridge, there is always room where the other one walks.
+    for (let i = 0; i < 6 && (this.world.blocked(w.x, w.z) || Math.abs(this.foot(w.x, w.z, lead.level, lead.level) - lead.level) > 0.4); i++) { const f = i < 5 ? 0.7 : 0; w.x = lead.x + (w.x - lead.x) * f; w.z = lead.z + (w.z - lead.z) * f; }
+    w.face = lead.face; w.jump = max(0, w.jump - dt); this.settle(w, dt, lead.level);
   }
 
   /** The start when the bell rings; the old do it more gently. */
   /** Whether the ground at a point is about as high as `y`, so that somebody can step aside to there. */
-  level(x: number, z: number, y: number) { return Math.abs(this.world.terrain(x, z) - y) < 0.3 || Math.abs(footing(this.world, x, z, y, y) - y) < 0.6; }
+  level(x: number, z: number, y: number) { return Math.abs(this.foot(x, z, y, y) - y) < 0.3; }
+
+  /** Like `footing`, but where a deck begins a small step above the land one stands on it at once: it is drawn above the land and would hide the feet. */
+  private foot(x: number, z: number, was: number, guide: number) {
+    const { world } = this; if (world.bores.floor(x, z, guide + 0.5) !== null) return footing(world, x, z, was, guide);
+    const t = world.terrain(x, z), d = world.deck(x, z, guide + 1.7); if (d === null || d <= t) return t;
+    return d - t < 0.35 && Math.abs(d - guide) < 0.35 ? d : footing(world, x, z, was, guide);
+  }
+
+  /** Height of the ground at a point of a line. */
+  ground(p: Way) { return this.foot(p.x, p.z, NaN, p.y); }
+
+  /** Puts the feet on the ground; a small step is made in a few frames, never more than a hand's breadth beside the ground. */
+  settle(w: Person, dt: number, guide: number) {
+    const y = this.foot(w.x, w.z, w.level, guide), lag = w.lag + w.level - y;
+    w.lag = lag === lag ? max(-0.08, min(0.08, lag)) * Math.exp(-dt * 10) : 0; w.level = y; w.y = y + w.lag + this.hop(w);
+  }
+
+  /**
+   * How far beside a line one can walk, at most `want` metres to the right, at the points `p` and `q` of it, where the ground is at `h` and `k`. The terrain is a coarse grid:
+   * beside a wall it is a ramp, so the ground is followed from the line outwards, and where it begins to fall or rise is the end.
+   */
+  room(p: Way, q: Way, h: number, k: number, want: number) {
+    const n = Math.ceil(Math.abs(want) / 0.5); let best = 0, here = 0, a = h, b = k;
+    for (let i = 1; i <= n; i++) {
+      const s = want * i / n, px = p.x - p.dz * s, pz = p.z + p.dx * s, qx = q.x - q.dz * s, qz = q.z + q.dx * s, c = this.foot(px, pz, a, p.y), d = this.foot(qx, qz, b, q.y);
+      if (Math.abs(c - a) > 0.14 || Math.abs(d - b) > 0.14 || Math.abs(c - h) > 0.3 || Math.abs(d - k) > 0.3) break;
+      a = c; b = d; if (!this.world.blocked(px, pz)) { here = s; if (!this.world.blocked(qx, qz)) best = s; }
+    }
+    return best || (here && this.world.blocked(p.x, p.z) ? here : 0); // some lines run through the corner of a house
+  }
+
+  /** Whether one can walk straight from the end of a line to the next one: some lie three metres apart with a wall or a house between them. */
+  passage(x: number, y: number, z: number, tx: number, ty: number, tz: number) {
+    const n = Math.ceil(hypot(tx - x, tz - z) / 0.4); let h = this.foot(x, z, NaN, y);
+    for (let i = 1; i <= n; i++) {
+      const k = i / n, px = x + (tx - x) * k, pz = z + (tz - z) * k, g = this.foot(px, pz, h, y + (ty - y) * k); if (Math.abs(g - h) > 0.25 || (i < n && this.world.blocked(px, pz))) return false; h = g;
+    }
+    return true;
+  }
 
   hop(w: Person) { return sin(w.jump / 0.5 * PI) * (w.old ? 0.05 : 0.22); }
 

@@ -1,7 +1,7 @@
 """Kerbs: the surveyed borders between carriageway and pavement or traffic island, lowered where somebody drives or walks across."""
 import numpy as np
 import shapely
-from shapely.geometry import LineString, MultiLineString
+from shapely.geometry import LineString, MultiLineString, Point
 from shapely.ops import linemerge
 
 HIGH, LOW = 0.06, 0.012  # above the ground, and where it is lowered
@@ -46,6 +46,21 @@ def thin(q, limit):
             keep[a + 1 + i] = True
             stack += [(a, a + 1 + i), (a + 1 + i, b)]
     return q[keep]
+
+
+def lowered(edges, streets, stripes, foot, islands):
+    """Crossings for kerbs(): the ends of the zebras (middle, half length, direction) and every street line that runs over a kerb.
+    The line of a two-way street runs through the middle of its islands, but the cars pass beside them: only ways on `foot` cross those."""
+    low = [(Point(m + n * s * half), 2.1) for m, half, n in stripes for s in (-1, 1)]
+    tree = shapely.STRtree([LineString(c) for c in edges])
+    shapely.prepare(rim := islands.buffer(0.1))
+    for r in streets:
+        line, kind = LineString(r["p"]), r["t"]["highway"]
+        reach = 1.2 if kind in foot else min(r["w"].min() if kind == "service" else float(np.median(r["w"])), 7) / 2 + 0.6
+        for i in tree.query(line, predicate="intersects"):
+            q = shapely.get_coordinates(line.intersection(tree.geometries[i]))
+            low += [(Point(p), reach) for p in (q if kind in foot else q[~shapely.contains_xy(rim, q)])]
+    return low
 
 
 def kerbs(lines, crossings, height):

@@ -22,7 +22,7 @@ from shapely.ops import linemerge, polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from centre import centre, nearest, normals, points, section, spans  # noqa: E402
-from kerbs import borders, kerbs  # noqa: E402
+from kerbs import borders, kerbs, lowered  # noqa: E402
 from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, strips  # noqa: E402
 from swissbuildings import RAW, read_layer  # noqa: E402
 import tunnels  # noqa: E402
@@ -635,7 +635,7 @@ for r in streets:
     t, on_bridge = r["t"], r["t"].get("bridge") not in (None, "no")
     h = lift(r["p"], "road", LineString(r["c"]), on_bridge, t["highway"] in CARS)
     gaps = [[int(a), int(b)] for a, b in np.flatnonzero(np.diff(np.r_[0, r["island"], 0])).reshape(-1, 2)]
-    roads.append(dict(k=t["highway"], n=t.get("name", ""), w=round(float(np.percentile(r["w"], 35)), 1), o=1 if t.get("oneway") == "yes" else 0,
+    roads.append(dict(k=t["highway"], n=t.get("name", ""), w=round(float(np.percentile(r["w"], 35)), 1), o=int(r["oneway"]),
                       b=int(on_bridge), l=int(t["lanes"]) if t.get("lanes", "").isdigit() else 0,
                       c=int("lane" in (t.get("cycleway"), t.get("cycleway:both"), t.get("cycleway:right"))),
                       p=local(r["p"], h).ravel().tolist(), wide=[round(float(w), 1) for w in r["w"]], **(dict(gaps=gaps) if gaps else {})))
@@ -1201,13 +1201,7 @@ rims = unary_union([g for d in decks for g in d.open]).buffer(0.3)  # the edge o
 rims = rims.union(tunnels.unflip(portals))  # nor is a wall at a tunnel
 edges = borders(shapely.clip_by_rect(drives, E0 + 4, N0 + 4, E1 - 4, N1 - 4), raised)
 edges = [np.array(g.coords) for c in edges for q in [LineString(c).difference(rims)] for g in getattr(q, "geoms", [q]) if g.length > 0.8]
-low = [(Point(m + n * s * half), 2.1) for m, half, n in stripes for s in (-1, 1)]
-edge_tree = shapely.STRtree([LineString(c) for c in edges])
-for r in streets:
-    line, kind = LineString(r["p"]), r["t"]["highway"]
-    reach = 1.2 if kind in FOOT else min(r["w"].min() if kind == "service" else float(np.median(r["w"])), 7) / 2 + 0.6
-    for i in edge_tree.query(line, predicate="intersects"):
-        low += [(Point(q), reach) for q in shapely.get_coordinates(line.intersection(edge_tree.geometries[i]))]
+low = lowered(edges, streets, stripes, FOOT, unary_union([survey.all["island"], *beds]))
 kerb = [k for k in kerbs(edges, low, drawn) if k[:, 3].max() > 0.02]
 steep = [np.abs(np.diff(k[:, 2])) > 0.25 + 0.5 * np.hypot(*np.diff(k[:, :2], axis=0).T) for k in kerb]  # up a wall: there is none
 kerb = [q for k, s in zip(kerb, steep) for q in np.split(k, np.flatnonzero(s) + 1) if len(q) > 1]

@@ -1,7 +1,9 @@
 import type { World } from './world';
 
 /** A point of a route: where to ride, how fast at most, how far along, and what comes there. */
-export interface Mark { x: number; y: number; z: number; s: number; top: number; max: number; room: number; kind: number; turn: number; dx: number; dz: number }
+export interface Mark { x: number; y: number; z: number; s: number; top: number; max: number; room: number; kind: number; turn: number; dx: number; dz: number;
+  /** Metres to the right of the middle of the street. */
+  out: number }
 export interface Edge { to: number; kind: number; w: number; len: number; dx: number; dz: number }
 
 /** Where people cycle, how fast (m/s), how much they like it, how far right of the middle. */
@@ -75,19 +77,34 @@ export class Ways {
     const slope = (b.y - a.y) / Math.max(1, e.len);
     if (last && junction) { const cross = last.dx * e.dz - last.dz * e.dx, along = last.dx * e.dx + last.dz * e.dz; if (Math.abs(cross) > 0.6 || along < -0.3) last.turn = cross > 0 ? 1 : -1; }
     for (let i = last ? 1 : 0; i <= n; i++) {
-      const k = i / n, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = a.y + (b.y - a.y) * k; let shift = right(e.w) + habit * 0.25;
-      const clear = (s: number) => [s - 0.4, s, s + 0.55].every(q => !world.blocked(x - e.dz * q, z + e.dx * q)) && Math.abs(world.surface(x - e.dz * s, z + e.dx * s, y + 0.5) - world.surface(x - e.dz * (s + 0.4), z + e.dx * (s + 0.4), y + 0.5)) < 0.25;
+      const k = i / n, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k, y = a.y + (b.y - a.y) * k; let shift = right(e.w) + habit * 0.25, far = 0;
+      // Only as far as the ground goes on from the middle of the street: beyond the edge of a bridge the bank below may be just as flat.
+      const floor = (q: number) => world.surface(x - e.dz * q, z + e.dx * q, y + 0.5), first = floor(0);
+      for (let q = 0.4, h = first; q < shift + 0.8; q += 0.4) { const g = floor(q); if (Math.abs(g - h) > 0.2 || Math.abs(g - first) > 0.3 + 0.06 * q) { shift = Math.min(shift, far - 1.1); break; } h = g; far = q; } // riders cut the curves a little
+      const clear = (s: number) => [s - 0.4, s, s + 0.55].every(q => !world.blocked(x - e.dz * q, z + e.dx * q));
       while (shift > 0 && !clear(shift)) shift -= 0.3;
-      shift = Math.max(0, shift); const px = x - e.dz * shift, pz = z + e.dx * shift, before = route[route.length - 1];
+      shift = Math.max(0, shift); const before = route[route.length - 1]; if (before && before.dx * e.dx + before.dz * e.dz > 0.8) shift = this.taper(route, x, z, shift);
+      const px = x - e.dz * shift, pz = z + e.dx * shift;
       if (before) { const d = Math.hypot(px - before.x, pz - before.z); if (d < 0.5 || (px - before.x) * e.dx + (pz - before.z) * e.dz < 0.2) { before.dx = e.dx; before.dz = e.dz; continue; } }
-      route.push({ x: px, y, z: pz, s: before ? before.s + Math.hypot(px - before.x, pz - before.z) : 0, top: speed * Math.min(1.25, Math.max(0.5, 1 - slope * 5.5)), max: 99, room: right(e.w), kind: e.kind, turn: 0, dx: e.dx, dz: e.dz });
+      route.push({ x: px, y, z: pz, s: before ? before.s + Math.hypot(px - before.x, pz - before.z) : 0, top: speed * Math.min(1.25, Math.max(0.5, 1 - slope * 5.5)), max: 99, room: right(e.w), kind: e.kind, turn: 0, dx: e.dx, dz: e.dz, out: shift });
     }
+  }
+
+  /** Where a street gets narrower the marks before it move over in time, at half a metre per metre; where it gets wider the shift grows as slowly. */
+  private taper(route: Mark[], x: number, z: number, shift: number) {
+    const { world } = this, last = route[route.length - 1]; shift = Math.min(shift, last.out + 0.3 + 0.5 * Math.hypot(x - last.dz * last.out - last.x, z + last.dx * last.out - last.z));
+    for (let i = route.length - 1; i >= 0; i--) {
+      const m = route[i], most = shift + 0.3 + 0.5 * Math.hypot(x - m.dz * m.out - m.x, z + m.dx * m.out - m.z), d = m.out - most; if (d <= 0) break;
+      const mx = m.x + m.dz * d, mz = m.z - m.dx * d; if (world.blocked(mx, mz) || Math.abs(world.surface(mx, mz, m.y + 0.5) - world.surface(m.x, m.z, m.y + 0.5)) > 0.4) break;
+      m.x = mx; m.z = mz; m.out = most;
+    }
+    return shift;
   }
 
   /** Rounds the corners from mark `from` on and says how fast they can be ridden. */
   smooth(route: Mark[], from: number) {
     for (let round = 0; round < 3; round++) for (let i = Math.max(1, from); i < route.length - 1; i++) {
-      const p = route[i], a = route[i - 1], b = route[i + 1], x = p.x * 0.5 + (a.x + b.x) * 0.25, z = p.z * 0.5 + (a.z + b.z) * 0.25; if (!this.world.blocked(x, z)) { p.x = x; p.z = z; }
+      const p = route[i], a = route[i - 1], b = route[i + 1], x = p.x * 0.5 + (a.x + b.x) * 0.25, z = p.z * 0.5 + (a.z + b.z) * 0.25; if (!this.world.blocked(x, z) && Math.abs(this.world.surface(x, z, p.y + 0.5) - this.world.surface(p.x, p.z, p.y + 0.5)) < 0.2) { p.x = x; p.z = z; }
     }
     for (let i = Math.max(1, from); i < route.length; i++) { const p = route[i], a = route[i - 1]; p.s = a.s + Math.hypot(p.x - a.x, p.z - a.z); }
     for (let i = Math.max(2, from); i < route.length - 2; i++) {

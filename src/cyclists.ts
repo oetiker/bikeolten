@@ -226,7 +226,7 @@ export class Cyclists {
       }
       if (cost > best) continue;
       const m = c.route[min(c.route.length - 1, c.i + 2)], n = c.route[min(c.route.length - 1, c.i + 1)], sx = -n.dz * k, sz = n.dx * k;
-      if (k && [m, n].some(p => this.world.blocked(p.x + sx * 1.15, p.z + sz * 1.15) || this.world.blocked(p.x + sx, p.z + sz))) continue;
+      if (k && [m, n].some(p => this.world.blocked(p.x + sx * 1.15, p.z + sz * 1.15) || this.world.blocked(p.x + sx, p.z + sz) || abs(this.world.surface(p.x + sx, p.z + sz, p.y + 0.5) - this.world.surface(p.x, p.z, p.y + 0.5)) > 0.3)) continue; // nor over the edge of a bridge
       best = cost; aim = k;
     }
     c.aim = aim; c.limit = limit;

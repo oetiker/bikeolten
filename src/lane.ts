@@ -65,6 +65,8 @@ export class Lane {
   }
 
   get road() { return this.marks[this.find(this.s)].road; }
+  /** How far the way is planned. */
+  get end() { return this.marks[this.marks.length - 1].s; }
 
   move(d: number) {
     this.s += d; if (this.marks[this.marks.length - 1].s - this.s < AHEAD) this.plan();

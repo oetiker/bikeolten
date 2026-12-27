@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Traffic } from './cars';
 import { Cyclists } from './cyclists';
+import { GiveWay } from './giveway';
 import { box, model, piece, random, tube } from './kit';
 import { Asphalt, Lane, cut, footing } from './lane';
 import { People } from './people';
@@ -76,13 +77,11 @@ class Fleet {
   done() { this.mesh.instanceMatrix.needsUpdate = true; }
 }
 
-/** `held`: 1 for a car that waits for a bike, one more for each car behind it, 0 for the others; `waits`: how long it has stood without such a reason. */
-interface Car { f: { road: Road; i: number; dir: number }; lane: Lane; level: [front: number, rear: number]; held: number; waits: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
+/** `held`: 1 for a car that waits for a bike, 0 for the others. */
+interface Car { f: { road: Road; i: number; dir: number }; lane: Lane; level: [front: number, rear: number]; held: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
 /** `side` is a share of the width of the way, -0.5 to 0.5. */
 interface Walker { f: Follower; pace: number; side: number }
 
-/** Seconds. */
-const PATIENCE = 6;
 const GREETINGS = ['Grüezi!', 'Hoi!', 'Schöns Velo!', 'Uff d Siite!', 'Salü!', 'Gueti Fahrt!', 'Achtung, Velo!', 'Hesch Liecht?', 'Sali zäme!'];
 
 export class Life {
@@ -90,7 +89,7 @@ export class Life {
   onGreet: (text: string, at: THREE.Vector3) => void = () => {};
   /** Distance from the listener to the nearest moving train. */
   trainDistance = Infinity;
-  private cars: Car[] = []; private walkers: Walker[] = [];
+  private cars: Car[] = []; private giveway: GiveWay; private walkers: Walker[] = [];
   private traffic: Traffic; private people: People; private swans: Fleet; readonly cyclists: Cyclists;
   private trains: { path: Float32Array; length: number; s: number; speed: number; wait: number; dir: number; cars: THREE.Mesh[] }[] = [];
   private swim: { x: number; z: number; a: number }[] = [];
@@ -111,8 +110,9 @@ export class Life {
     const asphalt = new Asphalt(world);
     starts.forEach(([road, i, net], n) => {
       const f = { road, i, dir: 1 }, { W, axles } = this.traffic.size(n);
-      this.cars.push({ f, lane: new Lane(asphalt, f, s => net.next(s), W, -axles[1]), level: [NaN, NaN], held: 0, waits: 0, speed: 6, x: 1e4, y: NaN, z: 1e4, dx: 0, dz: 1 });
+      this.cars.push({ f, lane: new Lane(asphalt, f, s => net.next(s), W, -axles[1]), level: [NaN, NaN], held: 0, speed: 6, x: 1e4, y: NaN, z: 1e4, dx: 0, dz: 1 });
     });
+    this.giveway = new GiveWay(this.cars, starts.map((_, n) => this.traffic.size(n)));
 
     const foot = new Net(roads.filter(r => ['pedestrian', 'footway', 'living_street'].includes(r.k)), rnd);
     const lively = foot.roads.filter(r => r.k === 'pedestrian' || (r.k === 'living_street' && r.p.length > 12) || (r.k === 'footway' && r.p.length > 30));
@@ -196,23 +196,16 @@ export class Life {
   /** Returns the car the rider runs into, if any. */
   update(dt: number, rider: THREE.Vector3): boolean {
     this.clock += dt;
-    let hit = false;
+    let hit = false; this.giveway.update(dt);
     this.cars.forEach((c, i) => {
       const long = this.traffic.extra(i); // buses and vans reach further than a car
       const { k } = c.lane.road, [fore, aft] = this.traffic.size(i).axles;
-      let target = Math.min(c.lane.limit(), k === 'primary' ? 11.5 : k === 'residential' ? 7 : 9.5);
+      let target = Math.min(c.lane.limit(), k === 'primary' ? 11.5 : k === 'residential' ? 7 : 9.5, this.giveway.cap[i]);
       const ahead = (x: number, z: number, reach: number) => { const rx = x - c.x, rz = z - c.z, f = rx * c.dx + rz * c.dz; return f > 0 && f < reach && Math.abs(rx * c.dz - rz * c.dx) < 1.7; };
       const near = (y: number) => !(Math.abs(y - c.y) > 2.5); // not what is on or below a bridge
-      let held = 0; if (near(rider.y) && ahead(rider.x, rider.z, 11 + long)) { target = 0; held = 1; }
-      // Where two ways meet, each of two cars may see the other before it, and both would wait forever: one of them goes on.
-      const mutual = (o: Car) => (c.x - o.x) * o.dx + (c.z - o.z) * o.dz > 0;
-      if (c.waits < PATIENCE) this.cars.forEach((o, j) => {
-        if (o === c || !near(o.y) || o.dx * c.dx + o.dz * c.dz < 0.2 || !ahead(o.x, o.z, 7 + c.speed * c.speed / 24 + long + this.traffic.extra(j)) || (i < j && mutual(o))) return;
-        target = Math.min(target, o.speed * 0.6); if (o.held && o.held < 40) held ||= o.held + 1;
-      });
+      let held = 0; if (near(rider.y) && (ahead(rider.x, rider.z, 11 + long) || this.giveway.meets(i, rider.x, rider.z, 9.5 + long))) { target = 0; held = 1; }
       const slow = this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long, c.y); if (slow < target) { target = slow; held = 1; }
-      // Cars that stand without a bike as the reason have got entangled: after a while one looks past the others for a few metres.
-      c.held = held; c.waits = c.waits >= PATIENCE ? (c.waits + dt) % (PATIENCE + 3) : c.speed < 0.3 && !held ? c.waits + dt : 0;
+      c.held = held;
       c.speed += THREE.MathUtils.clamp(target - c.speed, -12 * dt, 3 * dt);
       // Both axles stand on the planned way, so a long bus keeps off the islands with all its wheels.
       c.lane.move(c.speed * dt); c.lane.point(fore, front); c.lane.point(aft, rear);
@@ -228,14 +221,39 @@ export class Life {
 
     this.walkers.forEach((walker, i) => {
       const w = this.people.all[i], near = Math.hypot(w.x - rider.x, w.z - rider.z);
-      const p = walker.f.step(walker.pace * dt), k = Math.min(1, dt * 3);
-      const own = walker.side * Math.max(0.6, p.w - 2), tries = [own, own * 0.75, own * 0.5, own * 0.25];
-      if (near < 3.2) tries.unshift(own + Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9);
-      // Out of the way of the bike, but not into a wall or up a bank.
-      const side = tries.find(s => !this.world.blocked(p.x - p.dz * s, p.z + p.dx * s) && this.people.level(p.x - p.dz * s, p.z + p.dx * s, p.y)) ?? 0, gx = p.x - p.dz * side, gz = p.z + p.dx * side;
-      if (Math.hypot(gx - w.x, gz - w.z) > 8) { w.x = gx; w.z = gz; w.fresh = true; w.level = NaN; } else { w.x += (gx - w.x) * k * 2; w.z += (gz - w.z) * k * 2; }
-      w.face = Math.atan2(p.dx, p.dz); w.jump = Math.max(0, w.jump - dt);
-      w.y = (w.level = footing(this.world, w.x, w.z, w.level, p.y)) + this.people.hop(w);
+      const { f } = walker, { road, dir } = f, go = walker.pace * dt * (w.behind > 0.3 ? 0.5 : 1); let p = f.step(go); // whoever is behind is waited for
+      if (f.road !== road) { // over to the next line, or back where a wall is in between
+        const e = dir > 0 ? road.p.length - 3 : 0;
+        if (!this.people.passage(road.p[e], road.p[e + 1], road.p[e + 2], p.x, p.y, p.z)) { f.road = road; f.i = e / 3; f.dir = -dir; f.t = 0; p = f.step(go); }
+        w.check = 0;
+      }
+      const own = walker.side * Math.max(0.6, p.w - 2), rx = w.x - p.x, rz = w.z - p.z, lost = rx * rx + rz * rz > 64; if (lost) w.check = 0;
+      if (near < 3.2 || (w.check -= go) <= 0) {
+        // The place a little further on counts as well, so that they turn aside before a wall begins.
+        const q = f.road.p, a = { ...p }; let left = 1.2; for (let j = f.i + f.dir; left > 0 && q[j * 3] !== undefined; j += f.dir) {
+          const x = q[j * 3] - a.x, y = q[j * 3 + 1] - a.y, z = q[j * 3 + 2] - a.z, l = Math.hypot(x, z); if (l < 1e-3) continue;
+          const r = Math.min(1, left / l); a.x += x * r; a.y += y * r; a.z += z * r; a.dx = x / l; a.dz = z / l; left -= l;
+        }
+        const h = this.people.ground(p); let k = this.people.ground(a);
+        if (Math.abs(k - h) > 0.9 && near > 4) { // some lines run straight up a wall: turn round there, and get away from it first
+          f.i += f.dir; f.dir = -f.dir; f.t = Math.hypot(q[f.i * 3] - p.x, q[f.i * 3 + 2] - p.z); w.off = 0; w.check = 3;
+        } else {
+          if (left > 0) { a.x += a.dx * left; a.z += a.dz * left; k = this.people.ground(a); } // beyond the end of a wide bridge the next path may be narrow
+          // Out of the way of the bike, but not into a wall or up a bank.
+          w.off = (near < 3.2 && this.people.room(p, a, h, k, own + Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9)) || this.people.room(p, a, h, k, own); w.check = 0.6;
+        }
+      }
+      // Along the line they keep up with it, across it nobody moves faster than people walk (back to it in good time before a wall), unless a bike comes.
+      let along = rx * p.dx + rz * p.dz, side = rz * p.dx - rx * p.dz;
+      if (lost) { along = 0; side = w.off; w.fresh = true; w.level = NaN; }
+      else {
+        const miss = w.off - side, walk = miss * side < 0 ? 1.8 : 0.9, pace = (near < 4 ? Math.max(walk, 6 * Math.abs(miss)) : walk) * dt;
+        side += Math.max(-pace, Math.min(pace, miss));
+        along = along < 0 ? Math.min(0, along + go + 0.7 * dt) : along + 0.4 * Math.min(go, along); // on the inside of a corner they are ahead and slow down
+      }
+      if (this.world.blocked(p.x + p.dx * along - p.dz * side, p.z + p.dz * along + p.dx * side)) { const k = Math.max(0, 1 - dt * 6); along *= k; side *= k; }
+      w.behind = -along; w.x = p.x + p.dx * along - p.dz * side; w.z = p.z + p.dz * along + p.dx * side;
+      w.face = Math.atan2(p.dx, p.dz); w.jump = Math.max(0, w.jump - dt); this.people.settle(w, dt, p.y);
     });
     this.people.update(dt, rider);
     if (this.cyclists.update(dt, rider, this.cars, this.people.all)) hit = true;

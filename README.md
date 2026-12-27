@@ -25,7 +25,7 @@ OpenStreetMap. `build_world.py` puts the two together:
 
 - `tools/survey.py` loads the survey and makes a deck of every bridge: outline, height profile, edges that end on land or in the air.
 - `tools/centre.py` moves every OpenStreetMap line to the middle of the surveyed street, at most 4 m, and measures the width at each point.
-- `tools/kerbs.py` finds the kerbs, lowered where a zebra or a line crosses. They are for the eye only, the bike rolls over them.
+- `tools/kerbs.py` finds the kerbs, lowered where a zebra or a line crosses, on traffic islands only for zebras and footways. They are for the eye only, the bike rolls over them.
 - The houses keep the ground they were built on (`house_ground()`), so that streets can move without moving a front.
 - `RAMPS` in `build_world.py` lists bridges whose end the terrain model blurs, with the height read by hand.
 

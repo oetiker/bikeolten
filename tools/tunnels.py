@@ -592,6 +592,9 @@ def add(survey, dem, natural, x0, z0, step, roads, rails, decks, solid, mask, tr
     inner = np.array([[44.99, 536.06], [47.08, 549.09], [77.4, 544.19], [75.31, 531.17]])  # open towards the plateau
     stone.append(box.difference(Polygon(inner)))
     stone.append(box.intersection(shapely.box(61, 500, 63, 560)))
+    # The narrow house between the end of w4 and the next one is an "open building" in the data, which one can walk through. It is drawn with
+    # walls down to the ground and has no opening; through it one fell into the cutting.
+    stone.append(shape([flip(s) for s in survey.cover["house"]], -357.25, 320.17))
     transform = from_origin(x0, -z0, mask, mask)
     solid |= rasterize([shapely.transform(s, lambda c: c * [1, -1]) for s in stone if not s.is_empty], out_shape=solid.shape, transform=transform, default_value=1, dtype="uint8")
 
