@@ -58,6 +58,11 @@ To look at more streets (needs a Mapillary token in `.env`):
     .venv/bin/python tools/fetch_mapillary.py
     .venv/bin/python tools/facade_views.py plan     # also: fetch, sheets
 
+## Landmarks
+
+`src/landmarks.ts` draws the Alte Brücke (all but its roof) and the Stadtturm piece by piece. Outline, deck, piers and roof of the bridge and the main heights of the tower are
+surveyed, the rest is read from photos. The river view everybody knows: `velo.look([80.2, 159.7, 1.6], [-5.3, 107.8, -2.1], 53)`.
+
 ## Quality levels
 
 2 draws everything, 1 leaves out the soft shading in corners and has coarser shadows, 0 also the rooms behind the windows.

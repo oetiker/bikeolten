@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Facades, type Town } from './facade';
 import { GLASS, SKY, light } from './glass';
 import { Pace, four, occlude } from './kit';
+import { OLD_TILES, taken } from './landmarks';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
 import type { Layer, Tile } from './tile';
@@ -45,8 +46,8 @@ export class Buildings implements Layer {
   }
 
   *attach(tile: Tile): Generator<void> {
-    const { buildings: list, houseId, wallId: all, roofId } = tile, pace = new Pace(), { base } = this.world.data; this.meshes.set(tile, []);
-    const plain = Uint8Array.from(houseId, id => this.detailed.has(id) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
+    const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = taken(tile); this.meshes.set(tile, []);
+    const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
     for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff]) keep[n++] = i;
     if (n) {
       const at = new Int16Array(n * 3), face = new Uint16Array(n * 4), side = new Int16Array(n * 2), color = new Uint8Array(n * 4), extra = new Uint8Array(n * 4), looks = new Uint16Array(n * 4);
@@ -81,6 +82,8 @@ export class Buildings implements Layer {
       yield;
     }
 
+    // Without the roofs of what src/landmarks.ts draws.
+    const left = (_: number, i: number) => !gone.has(tile.roofId[i]), roofId = gone.size ? tile.roofId.filter(left) : tile.roofId, roofPos = gone.size ? tile.roofPos.filter((_, i) => left(0, i / 3 | 0)) : tile.roofPos;
     const m = roofId.length; if (!m) return;
     const tint = new Uint8Array(m * 4), under = new Uint8Array(m * 4), hsl = { h: 0, s: 0, l: 0 }, c = new THREE.Color(), late = new Pace();
     for (let i = 0; i < m; i++) {
@@ -88,16 +91,16 @@ export class Buildings implements Layer {
       if (i && roofId[i] === roofId[i - 1]) { for (let k = i * 4; k < i * 4 + 4; k++) { tint[k] = tint[k - 4]; under[k] = under[k - 4]; } continue; }
       const [, roof, style, , look] = list[roofId[i]], soffit = look?.[7]?.soffit ?? [0xb9ab92, 0x8b7256, 0xcfc8b8, 0x9a8468][houseId[roofId[i]] * 7 % 4];
       under.set([soffit >> 16, soffit >> 8 & 255, soffit & 255, 0], i * 4);
-      c.setHex(roof).getHSL(hsl, THREE.SRGBColorSpace);
+      c.setHex(style === 8 ? OLD_TILES : roof).getHSL(hsl, THREE.SRGBColorSpace);
       // Aerial colours are washed out by haze; bring the tiles back.
       c.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(0.62, Math.max(0.2, hsl.l * 0.85)), THREE.SRGBColorSpace);
       const hex = c.getHex(THREE.SRGBColorSpace);
       tint.set([hex >> 16, hex >> 8 & 255, hex & 255, style], i * 4);
     }
-    const planes = yield* roofPlanes(tile.roofPos, roofId, late);
+    const planes = yield* roofPlanes(roofPos, roofId, late);
     yield* late.rest();
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(four(tile.roofPos), 4)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
+    g.setAttribute('position', new THREE.BufferAttribute(four(roofPos), 4)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
     g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(four(planes.plane), 4, true));
     this.add(tile, g, this.roofs, base);
   }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { device, once } from './device';
-import { Pace, Strips, box, model, piece, tube } from './kit';
+import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
+import { coveredBridge } from './landmarks';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
 import type { Bridge, Deck, Road, World } from './world';
@@ -93,7 +94,7 @@ class Pool {
  * Something that lies in several tiles: a bridge, or a zebra across a border. The first `attach` that finds all of them loaded builds it in one
  * piece, and it stays while one of them is there.
  */
-interface Span { at: number[]; x: number; z: number; draw: (s: Strips, pace: Pace) => Generator<void>; material: THREE.Material; shadow: boolean; on: Set<Tile>; work?: Generator<void>; mesh?: THREE.Mesh; /** Tile whose list it comes from; without one it is known for good. */ from?: Tile }
+interface Span { at: number[]; x: number; z: number; draw: (s: Strips, pace: Pace) => Generator<void>; material: THREE.Material; shadow: boolean; /** Many beams behind each other: their depth is drawn first. */ dense?: boolean; on: Set<Tile>; work?: Generator<void>; mesh?: THREE.Mesh; /** Tile whose list it comes from; without one it is known for good. */ from?: Tile }
 
 export class Street implements Layer {
   readonly group = new THREE.Group();
@@ -110,14 +111,14 @@ export class Street implements Layer {
     this.marked = through(data.roads.filter(r => !r.t && ['primary', 'secondary', 'tertiary'].includes(r.k)), r => r.p, 16); // a tunnel has its own lines
     this.rails = through(data.rails, r => r.p, 4);
     for (const b of data.bridges) this.span(b.p.filter((_, i) => i % 3 !== 1), b.w / 2, { draw: s => this.bridge(b, s), material: this.solid, shadow: true });
-    for (const d of data.decks) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true });
+    for (const d of data.decks) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
     this.pools = this.kinds();
   }
 
   private matte(options: THREE.MeshStandardMaterialParameters) { return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...options }); }
 
   /** `line`: [x, z, ...] through everything that asks for the height of the ground, or as far from it as `wide`. */
-  private span(line: number[], wide: number, what: Pick<Span, 'draw' | 'material' | 'shadow' | 'from'>) {
+  private span(line: number[], wide: number, what: Pick<Span, 'draw' | 'material' | 'shadow' | 'dense' | 'from'>) {
     const at = new Set<number>(); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let i = 0; i < line.length; i += 2) {
       const [x, z] = [line[i], line[i + 1]], [u, v] = i + 3 < line.length ? [line[i + 2], line[i + 3]] : [x, z], n = Math.max(1, Math.ceil(Math.hypot(u - x, v - z) / 8));
@@ -155,7 +156,7 @@ export class Street implements Layer {
 
   private *build(s: Span, pace: Pace): Generator<void> {
     const strips = new Strips(s.x, s.z); yield* s.draw(strips, pace); yield* pace.rest(0.5);
-    s.mesh = this.add(strips.build(), s.material, s.shadow, s.x, s.z);
+    s.mesh = this.add(strips.build(), s.material, s.shadow, s.x, s.z); if (s.dense) occlude(s.mesh);
   }
 
   detach(tile: Tile) {
@@ -246,7 +247,8 @@ export class Street implements Layer {
 
   /** Everything of a surveyed bridge except its street, which src/ground.ts draws. */
   private *body(world: World, d: Deck, s: Strips, pace: Pace): Generator<void> {
-    const concrete = paint(0x9a9790), shade = paint(0x827f79), stone = paint(0x9c978c), timber = paint(0x6b4a2f);
+    if (d.roof) { yield* coveredBridge(world, d, s, pace); return; }
+    const concrete = paint(0x9a9790), shade = paint(0x827f79), stone = paint(0x9c978c);
     const top = (x: number, z: number, y = 0) => [x, world.level(d, x, z) + y, z];
     // Edges in steps of at most 2 m, because the deck is curved.
     const line = (p: number[]) => {
@@ -257,8 +259,6 @@ export class Street implements Layer {
       }
       return out;
     };
-    const along = (x: number, z: number) => (x - d.o[0]) * d.o[2] + (z - d.o[1]) * d.o[3];
-    const inside = (x: number, z: number) => d.roof !== null && along(x, z) > d.roof[0] && along(x, z) < d.roof[1];
     for (const [, t] of d.top) for (let i = 0; i < t.length; i += 6) {
       const [a, b, c] = [0, 2, 4].map(k => top(t[i + k], t[i + k + 1], -d.thick));
       s.quad(a, c, b, b, shade); yield* pace.rest();
@@ -271,41 +271,9 @@ export class Street implements Layer {
       const y = (x: number, z: number) => world.terrain(x, z) > world.level(d, x, z) - 0.15 ? -0.2 : -0.02;
       s.quad(top(ax, az, y(ax, az)), top(bx, bz, y(bx, bz)), top(bx, bz, -d.thick), top(ax, az, -d.thick), concrete); yield* pace.rest();
     }
-    // The planks of the Alte Brücke lie 2.6 m over the bank, and the boarding goes with them.
-    const longer = (l: number[]) => [0, l.length - 2].flatMap((i, k) => { const u = along(l[i], l[i + 1]), way = Math.sign(u) * 2.4, more = [l[i] + d.o[2] * way, l[i + 1] + d.o[3] * way]; return inside(l[i], l[i + 1]) ? k ? [...l, ...more] : [...more] : k ? l : []; });
     for (const l of d.open.flatMap(l => world.bores.beside(l))) {
-      const p = line(d.roof ? longer(l) : l), old = (i: number) => inside(p[i], p[i + 2]);
-      for (let i = 0, j; i + 3 < p.length; i = j) { // runs with and without the old timber
-        for (j = i + 3; j + 3 < p.length && old(j) === old(i); j += 3);
-        const q = p.slice(i, j + 3); yield* pace.rest();
-        if (!old(i)) { s.ribbon(q, d.rim / 2, -d.rim / 2, 0.12, concrete, d.thick + 0.12); this.railing(s, q, -d.rim / 2, 0.12); continue; }
-        s.ribbon(q, 0.1, -0.1, 0, timber, d.thick);
-        for (const [x, y, z, dx, dz] of walk(q, 0.42)) s.box(x + dz * 0.15, y, y + 1.12, z - dx * 0.15, dx, dz, 0.18, 0.03, timber);
-        for (const [x, y, z, dx, dz] of walk(q, 3.6, 2)) s.box(x + dz * 0.3, y, y + 3.1, z - dx * 0.3, dx, dz, 0.13, 0.13, timber);
-      }
-    }
-    if (d.roof) {
-      // The planks of the Alte Brücke, from edge to edge.
-      const across = (u: number) => {
-        let lo = Infinity, hi = -Infinity;
-        for (let i = 0; i + 3 < ring.length; i += 2) {
-          const a = along(ring[i], ring[i + 1]) - u, b = along(ring[i + 2], ring[i + 3]) - u;
-          if (a > 0 === b > 0) continue;
-          const k = a / (a - b), v = (ring[i + 1] + (ring[i + 3] - ring[i + 1]) * k - d.o[1]) * d.o[2] - (ring[i] + (ring[i + 2] - ring[i]) * k - d.o[0]) * d.o[3];
-          lo = Math.min(lo, v); hi = Math.max(hi, v);
-        }
-        return [lo, hi].map(v => [d.o[0] + d.o[2] * u - d.o[3] * v, d.o[1] + d.o[3] * u + d.o[2] * v]);
-      };
-      const wood = paint(0x8a6a48), gap = paint(0x5b4029), n = Math.round((d.roof[1] - d.roof[0]) / 0.5), step = (d.roof[1] - d.roof[0]) / n;
-      for (let i = 0; i < n; i++) {
-        const u = d.roof[0] + i * step;
-        if (![u + 0.001, u + step].every(q => isFinite(across(q)[0][0]))) continue; // the roof reaches further than the deck
-        const cut = ([a, b]: number[][], y: number) => [top(a[0], a[1], y), top(b[0], b[1], y)];
-        const [a, b] = cut(across(u + 0.001), 0), [p, q] = cut(across(u + 0.04), 0), [e, f] = cut(across(u + step), 0);
-        s.quad(a, b, q, p, gap); s.quad(p, q, f, e, wood);
-        const low = ([x, y, z]: number[]) => [x, y - d.thick, z];
-        s.quad(low(a), low(e), low(f), low(b), timber); yield* pace.rest();
-      }
+      const p = line(l); yield* pace.rest();
+      s.ribbon(p, d.rim / 2, -d.rim / 2, 0.12, concrete, d.thick + 0.12); this.railing(s, p, -d.rim / 2, 0.12);
     }
     for (const p of d.piers) {
       yield* pace.rest();

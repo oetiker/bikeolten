@@ -10,6 +10,7 @@ import { estimate, lost, panel, told, type Groups } from './info';
 import { Input } from './input';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
+import { Landmarks } from './landmarks';
 import { Life } from './life';
 import { light } from './glass';
 import { Nature } from './nature';
@@ -51,7 +52,7 @@ async function main() {
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, life.layer, ground.far]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group, new Landmarks(world).group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); }
   // Phones draw only what is near, but the world knows all streets at once.
@@ -142,7 +143,7 @@ async function main() {
   life.cyclists.onBell = distance => sound.answer(distance);
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), from = new THREE.Vector3();
-  let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3] | null = null;
+  let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3, number] | null = null;
   const follow = (dt: number) => {
     const p = bike.position, back = input.held('KeyQ') ? Math.PI : 0;
     let d = bike.heading - camHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -185,7 +186,7 @@ async function main() {
       camera.lookAt(want.lerpVectors(look, aim.set(-60, 398, 70), k));
     } else { camera.position.copy(eye); camera.lookAt(look); if (firstPerson) camera.rotateZ(eyes.roll); }
     if (tripod) { camera.position.copy(tripod[0]); camera.lookAt(tripod[1]); }
-    const own = firstPerson && !tripod && !flight, fov = own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);
+    const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
     // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
@@ -229,8 +230,8 @@ async function main() {
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
   if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async () => (await import('./robot')).robot(world), leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
-    /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h]); velo.look() goes back to the bike. */
-    look: (from?: number[], to?: number[]) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to)] : null; },
+    /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
+    look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });
 }
 
