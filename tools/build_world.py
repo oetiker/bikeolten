@@ -28,8 +28,8 @@ from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Pol
 from shapely.ops import linemerge, polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from centre import centre, nearest, normals, points, section, spans  # noqa: E402
-from kerbs import borders, kerbs, lowered  # noqa: E402
+from centre import centre, nearest, normals, off_walls, points, section, spans  # noqa: E402
+from kerbs import borders, kerbs, lowered, until  # noqa: E402
 from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, border, strips  # noqa: E402
 from swissbuildings import RAW, read_layer  # noqa: E402
 import tiles  # noqa: E402
@@ -505,6 +505,19 @@ for t, c, _ in ways:
                     log("open below a bridge:", t["highway"], t.get("name", ""), round(line.length), "m")
 
 
+# Short road tunnels outside the core that are nothing but a street below the tracks: open, with the ground dug out under the decks.
+cuttings = []
+for t, c, _ in ways:
+    if t.get("highway") in CARS and under(t) and not core_box.contains(LineString(c)):
+        line = LineString(c)
+        above = [d for d in decks_at(line, 20) if d.kind == "rail" and d.shape.distance(line) < 20]
+        if line.intersection(unary_union([d.shape for d in above])).length > 0.4 * line.length:
+            opened.add(id(t))
+            opened.update(id(q) for q, k, _ in ways if q.get("railway") == "rail" and under(q) and line.buffer(8).contains(LineString(k)))
+            cuttings.append((t.get("name"), line, [d.shape for d in above]))
+            log("tunnel as a street below decks:", t.get("name", ""), round(line.length), "m,", len(above), "decks")
+
+
 def settle(dem):
     """Bring the terrain to the level of a deck all along its ends, and keep it below the deck elsewhere."""
     dem = dem.copy()
@@ -601,6 +614,32 @@ def at_houses(dem):
     out = dem.copy()
     out[i, j] += (house_dem[i, j] - dem[i, j]) * w
     return out
+
+
+def dug(dem):
+    """The ground of the cuttings: straight from the street before to the street behind, as wide as the span between its walls."""
+    dem = dem.copy()
+    for name, line, above in cuttings:
+        near = [r for r in streets_at(line, 25) if r["t"].get("name") == name and r["t"]["highway"] in CARS]
+        i, j, e, n = cells(line.buffer(45).bounds)
+        dem[i, j] = np.minimum(dem[i, j], tunnels.cutting(line, near, above, lambda x, y: ground(x, y, natural), e, n))
+    return dem
+
+
+# Stairs that the coarse terrain blurs into the wall beside them: OSM way, heights of the ground at its first and last point.
+LEVELS = {56994412: (393.4, 399.8), 438057703: (393.4, 393.4)}
+
+
+def stairs(dem):
+    dem = dem.copy()
+    for r in streets:
+        if (key := ways[r["k"]][2]) in LEVELS:
+            line = LineString(r["p"])
+            i, j, e, n = cells(line.buffer(3).bounds)
+            pts = shapely.points(e, n)
+            on = shapely.distance(line, pts) < 1.5
+            dem[i[on], j[on]] = np.interp(shapely.line_locate_point(line, pts[on], normalized=True), [0, 1], LEVELS[key])
+    return dem
 
 
 def flooded(d):
@@ -726,6 +765,17 @@ if passages:
     solid[rasterize(passages, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = 0
 
 
+def low_walls(wall, ground):
+    """Where wall triangles stand on the ground: the lines in which they cut the level 1 m above it, n x 2 x 2."""
+    z = wall[..., 2] - ground(wall[..., 0], wall[..., 1]) - 1
+    out = []
+    for q, h in zip(wall[..., :2], z):
+        ends = [q[a] + (q[b] - q[a]) * h[a] / (h[a] - h[b]) for a, b in ((0, 1), (1, 2), (2, 0)) if (h[a] > 0) != (h[b] > 0)]
+        if ends and np.hypot(*(ends[1] - ends[0])) > 0.02:
+            out.append(ends)
+    return np.array(out).reshape(-1, 2, 2)
+
+
 def blocked(e, n, grid):
     i = np.clip(((N1 - np.asarray(n)) / MASK).astype(int), 0, grid.shape[0] - 1)
     j = np.clip(((np.asarray(e) - E0) / MASK).astype(int), 0, grid.shape[1] - 1)
@@ -805,6 +855,8 @@ for r in streets:  # sharp corners of footways right at a wall: nobody walks int
                 p[k] += 0.25 * ((p[k - 1] + p[k + 1]) / 2 - p[k])
 
 
+if WHOLE:
+    log("points of paths moved away from walls", off_walls([r for r in streets if r["outer"] and r["foot"]], [r for r in streets if not (r["outer"] and r["foot"])], lambda e, n: blocked(e, n, solid)))
 way_tree = shapely.STRtree([LineString(r["p"]) for r in streets])
 
 
@@ -822,16 +874,23 @@ def finer(r):
 
 water = unary_union([survey.all["water"], ponds.difference(survey.all["house"])] + [flooded(d) for d in decks]).intersection(area)
 def on_ground(r):
-    """A street without the points on a rail deck: the ground there belongs to the street below."""
+    """A street without the points on a rail deck, in pieces (tags, points, widths): the ground there belongs to the street below."""
     p, w = finer(r)
     over = [d.shape for d in decks_at(LineString(r["p"])) if d.kind == "rail" and LineString(r["p"]).intersects(d.shape) and above_street(d, r)]
     off = ~shapely.contains_xy(unary_union(over), *p.T) if over else np.ones(len(p), bool)
-    return p[off], w[off]
+    t = r["t"]
+    if r["outer"] and t.get("bridge") not in (None, "no") and (on := [d.full for d in decks_at(LineString(r["p"])) if d.full.intersects(LineString(r["p"]))]):
+        # A line tagged as a bridge often begins before the deck.
+        off &= ~shapely.contains_xy(unary_union(on), *p.T)
+        cuts = np.flatnonzero(np.diff(off)) + 1
+        return [({**t, "bridge": "no"}, a, b) for a, b, c in zip(np.split(p, cuts), np.split(w, cuts), np.split(off, cuts)) if c[0]]
+    return [(t, p[off], w[off])]
 
 
-dem = clear_below(at_houses(ramped(settle(level_streets(natural, water, [(r["t"], *on_ground(r), LineString(r["p"]).is_ring) for r in streets], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))
+dem = stairs(clear_below(at_houses(ramped(settle(level_streets(natural, water, [(*q, LineString(r["p"]).is_ring) for r in streets for q in on_ground(r)], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets]))))))
 levelled = dem.copy() if not WHOLE else None
 dem = with_core(dem, before["dem"], unary_union([d.shape for d in decks if not d.in_core])) if WHOLE else dem
+dem = dug(dem)
 log("streets levelled")
 bridges = []
 for kind, line, w, name in old_bridges():
@@ -884,6 +943,22 @@ for _, t, c, _, outer in both_sides():
             pts = densify(line, 6)
             rails.append(dict(m=int(t.get("service") is None), p=local(pts, lift(pts, "rail", LineString(c))).ravel().tolist()))
 log("roads", len(roads), "rails", len(rails))
+
+
+# --- walls of open buildings ---
+# A roof on posts stays open. But where walls of such a building, or a wall on its own, stand on the ground, nobody rides through them;
+# what they enclose is solid too. After the streets, which stay where they are, and with a way through for every street.
+shut = []
+for key, wall, _, foot, style, _ in prepared:
+    free_wall = walls[key][0]["OBJEKTART"] == "Mauer gross"
+    if (style == 9 or free_wall) and len(cut := low_walls(wall, lambda e, n: ground(e, n, house_dem))):
+        strip = shapely.union_all(shapely.linestrings(cut)).buffer(0.36)
+        shut.append(strip if free_wall else unary_union([Polygon(g.exterior) for g in getattr(strip, "geoms", [strip])]))
+if shut:
+    log("walls of open buildings", len(shut))
+    way_through = [LineString(q).buffer(1.0) for r in streets for q in (r["c"], r["p"])]
+    solid[(rasterize(shut, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0)
+          & (rasterize(passages + way_through, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") == 0)] = 1
 
 
 # --- ground masks ----------------------------------------------------------------
@@ -1290,13 +1365,36 @@ def other_trees(old):
     return np.vstack(out)
 
 
+def off_the_ways(tr):
+    """No tree stands where somebody rides or walks: mapped ones step aside by up to 4 m, the others go."""
+    strips = []
+    for r in streets:
+        kind, wide = r["t"]["highway"], float(np.median(r["w"]))
+        half = 1.5 if kind == "pedestrian" else r["usual"] / 2 + 0.3 if r["foot"] else min(wide, r["usual"] * 1.2) / 2 + 0.2
+        strips.append(LineString(r["p"]).buffer(half))
+    tree, pts, keep, moved = shapely.STRtree(strips), shapely.points(tr[:, 0], tr[:, 1]), np.ones(len(tr), bool), 0
+    inside = np.unique(tree.query(pts, predicate="within")[0])
+    tr = tr.copy()
+    for k in inside:
+        keep[k] = False
+        if tr[k, 4] > 0:
+            p = pts[k]
+            here = unary_union([strips[i] for i in tree.query(p.buffer(6))]).buffer(0.1)
+            q = shapely.ops.nearest_points(here.boundary, p)[0]
+            if q.distance(p) < 4 and not blocked(q.x, q.y, tight_bed):
+                tr[k, :2], keep[k], moved = (q.x, q.y), True, moved + 1
+    log("trees on streets and paths:", moved, "moved,", int((~keep).sum()), "left out")
+    return tr[keep]
+
+
+tight_bed = (np.maximum.reduce([m_road, m_ballast, m_water]) > 90) | (solid > 0)
 if WHOLE:
     tr = before["trees"]
     stays = ~np.where(tr[:, 4] > 0, blocked(tr[:, 0], tr[:, 1], solid), blocked(tr[:, 0], tr[:, 1], taken))
     log("trees of the core that new things take away:", int((~stays).sum()))
-    tr = np.vstack([tr[stays], other_trees(tr)])
+    tr = off_the_ways(np.vstack([tr[stays], other_trees(tr)]))
 else:
-    tr = core_trees()
+    tr = off_the_ways(core_trees())
 tree_out = np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
                             tr[:, 3] * 100 * np.where(tr[:, 2] > 0, -1, 1), tr[:, 4]]).round().astype(int)
 
@@ -1521,11 +1619,12 @@ raised = unary_union([survey.all["pavement"], survey.all["island"], *beds]).diff
 rims = unary_union([g for d in decks for g in d.open]).buffer(0.3)  # the edge of a deck is no kerb
 rims = rims.union(tunnels.unflip(portals))  # nor is a wall at a tunnel
 if WHOLE:
-    rims = rims.union(core_box.buffer(-4, join_style="mitre"))  # those of the core are ready
+    seam = core_box.buffer(-6, join_style="mitre")  # those of the core are ready; its own end 2 m further out
+    rims = rims.union(seam)
 edges = borders(shapely.clip_by_rect(drives, E0 + 4, N0 + 4, E1 - 4, N1 - 4), raised)
 edges = [np.array(g.coords) for c in edges for q in [LineString(c).difference(rims)] for g in getattr(q, "geoms", [q]) if g.length > 0.8]
 low = lowered(edges, streets, stripes, FOOT, unary_union([survey.all["island"], *beds]))
-kerb = [k for k in kerbs(edges, low, drawn) if k[:, 3].max() > 0.02]
+kerb = [k for k in kerbs(edges, low, drawn, seam.boundary if WHOLE else None) if k[:, 3].max() > 0.02]
 steep = [np.abs(np.diff(k[:, 2])) > 0.25 + 0.5 * np.hypot(*np.diff(k[:, :2], axis=0).T) for k in kerb]  # up a wall: there is none
 kerb = [q for k, s in zip(kerb, steep) for q in np.split(k, np.flatnonzero(s) + 1) if len(q) > 1]
 if options.state:
@@ -1534,10 +1633,7 @@ if options.state:
                          streets=[{k: r[k] for k in ("k", "p", "w", "island")} for r in streets]), f)
     sys.exit()
 if WHOLE:
-    kerb = before["kerb"] + kerb
-    high = [k[:, 2].max() - BASE > 327 for k in kerb]  # the files hold 327 m at most
-    log("kerbs left out because they lie too high:", sum(high))
-    kerb = [k for k, up in zip(kerb, high) if not up]
+    kerb = until(before["kerb"], seam, drawn, 24) + kerb
 kerb_out = np.concatenate([np.column_stack([(k[:, 0] - OE) * 32, (ON - k[:, 1]) * 32, (k[:, 2] - BASE) * 100, k[:, 3] * 1000 + 1000 * (np.arange(len(k)) == 0)]) for k in kerb])
 log("kerbs", len(kerb), "lines", round(sum(np.hypot(*np.diff(k[:, :2], axis=0).T).sum() for k in kerb) / 1000, 1), "km", len(kerb_out), "points", len(stripes), "zebras")
 

@@ -25,7 +25,7 @@ export class Kerbs implements Layer {
   *attach(tile: Tile): Generator<void> {
     const { world } = this, { kerb: k, cx, cz } = tile, { base } = world.data, pace = new Pace(), made: Cell[] = []; this.cells.set(tile, made);
     const cells = new Map<number, { pos: number[]; nor: number[]; col: number[]; index: number[] }>(), inCell = (v: number) => Math.max(0, Math.min(SIDE - 1, Math.floor((v + TILE / 2) / CELL)));
-    const at = (i: number) => [k[i * 4] / 32, base + k[i * 4 + 2] / 100, k[i * 4 + 1] / 32, k[i * 4 + 3] % 1000 / 1000];
+    const at = (i: number) => [k[i * 4] / 32, base + (k[i * 4 + 2] & 0xffff) / 100, k[i * 4 + 1] / 32, k[i * 4 + 3] % 1000 / 1000];
     const starts = (i: number) => i * 4 >= k.length || (k[i * 4 + 3] / 1000 & 1) === 1;
     const only = (i: number) => k[i * 4 + 3] >= 2000; // a point next door, for the angle
     const side = (i: number, j: number) => { const a = at(i), b = at(j), dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1; return [dz / l, -dx / l]; }; // the raised side is on the left

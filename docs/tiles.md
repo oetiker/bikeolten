@@ -48,7 +48,7 @@ of `far`), `width`, `height` (picture of 4 m), `ox`, `oz`, `squares`, `houses`. 
 | `roofPos`, `roofId` | i2, u2 | likewise |
 | `trees` | i2 | x, y, z in 0.05 m from C / base, height in cm (without the sign) |
 | `treeKind` | u1 | kind as in src/plants.ts, decided by the rules that were in src/nature.ts `kind()` |
-| `kerb` | i2 | x, z in 1/32 m from C, height in cm above base, lift in mm; + 1000 starts a line, + 2000 is a point of a neighbour tile that is needed for the angle only: no kerb from or to it. Lines are split at the tile border |
+| `kerb` | i2 | x, z in 1/32 m from C, height in cm above base (this one read without a sign: up to 655 m), lift in mm; + 1000 starts a line, + 2000 is a point of a neighbour tile that is needed for the angle only: no kerb from or to it. Lines are split at the tile border |
 
 A house belongs to the tile of the middle of its corners' bounding box, a tree, lamp or sign to the tile of its point. Order inside a tile is the order of the whole town.
 

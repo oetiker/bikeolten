@@ -185,7 +185,7 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
         local[members] = np.arange(len(members))
         w, f, g = corners(wall_order, wall_from, members), corners(roof_order, roof_from, members), tree_at.get(key, [])
         ker = np.array(kerb_at.get(key, []), int).reshape(-1, 4) - [32 * int(TILE * (i + 0.5)), 32 * int(TILE * (j + 0.5)), 0, 0]
-        for name, a in (("houses", walls[w] - mid), ("roofs", roofs[f] - mid), ("trees", trees[g][:, :3] - mid), ("kerbs", ker)):
+        for name, a in (("houses", walls[w] - mid), ("roofs", roofs[f] - mid), ("trees", trees[g][:, :3] - mid), ("kerbs", ker - [0, 0, 32768, 0])):
             if len(a) and np.abs(a).max() > 32767:
                 raise ValueError(f"tile {i} {j}: {name} reach too far")
         things = dict(thing_at.get(key, {}))
@@ -195,7 +195,7 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
             solid=np.packbits(window(solid, r, c, k, k, 1), axis=1, bitorder="little"), aerial=jpeg(air),
             houseId=np.array(members, np.uint16), wallPos=(walls[w] - mid).astype(np.int16), wallInfo=wall_info[w],
             wallId=local[wall_id[w]] | (wall_party[w].astype(np.uint16) << 15), roofPos=(roofs[f] - mid).astype(np.int16), roofId=local[roof_id[f]],
-            trees=np.column_stack([trees[g][:, :3] - mid, np.abs(trees[g][:, 3])]).astype(np.int16), treeKind=kind[g], kerb=ker.astype(np.int16)))
+            trees=np.column_stack([trees[g][:, :3] - mid, np.abs(trees[g][:, 3])]).astype(np.int16), treeKind=kind[g], kerb=ker.astype(np.uint16).view(np.int16)))  # heights go up to 655 m, read without a sign
         put(os.path.join(out, "t", f"{i}_{j}.bin"), data)
         return len(data)
 

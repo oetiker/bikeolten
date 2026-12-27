@@ -165,3 +165,28 @@ def centre(lines, kinds, codes, pinned, blocked, known=None):
     left = np.abs(np.concatenate(left))
     return dict(points=n, held=int(held.sum()), measured=len(left), before=np.percentile(left[:, 0], [50, 90, 99]).round(2).tolist(),
                 after=np.percentile(left[:, 1], [50, 90, 99]).round(2).tolist(), moved=np.percentile(np.hypot(*x.T), [50, 90, 100]).round(2).tolist())
+
+
+def off_walls(paths, others, blocked, clear=0.95, far=0.8):
+    """Moves points of paths that run along a wall away from it (in place) until `clear` metres are free, at most `far`. Points that others
+    share stay. Returns how many moved."""
+    fixed = {tuple(q) for r in others for q in r["p"].round(1).tolist()}
+    p = np.unique(np.concatenate([r["p"].round(1) for r in paths]), axis=0)
+    turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    around, new = np.column_stack([np.cos(turn), np.sin(turn)]), {}
+    ring = np.concatenate([around * k * clear for k in (0.4, 0.7, 1)])
+    near = blocked(p[:, :1] + ring[:, 0], p[:, 1:] + ring[:, 1])
+    for q, walls in zip(p[near.any(1)], near[near.any(1)]):
+        if tuple(q.tolist()) in fixed or blocked(*q):
+            continue
+        shift = [(walls.sum(), 0, q)]
+        for k in (0.2, 0.4, 0.6, far):
+            for d in around:
+                x = q + d * k
+                shift.append((blocked(x[0] + ring[:, 0], x[1] + ring[:, 1]).sum(), k, x))
+        best = min(shift, key=lambda s: (s[0], s[1]))
+        if best[1]:
+            new[tuple(q.tolist())] = best[2] - q
+    for r in paths:
+        r["p"] = r["p"] + [new.get(tuple(q), (0, 0)) for q in r["p"].round(1).tolist()]
+    return len(new)

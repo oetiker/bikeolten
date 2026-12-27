@@ -28,6 +28,27 @@ CREST = 0.12                   # top of the retaining walls above the ground beh
 SLAB = 1.4                     # floor of the box, as thick as the bridge deck
 
 
+def cutting(tunnel, streets, above, natural, e, n):
+    """Ground (at the points e, n; infinite elsewhere) of a short tunnel that is a street below decks: straight between the places 15 m before and
+    behind it, where the terrain model sees the street. Below a deck hardly wider than the street it reaches from wall to wall."""
+    a, b = np.array(tunnel.coords[0]), np.array(tunnel.coords[-1])
+    ends, wide = [], 6.0
+    for q in (a, b):
+        p, w = min(((p, w) for r in streets for k in (0, -1) for p, w in [(r["p"][::1 if k == 0 else -1], r["w"])] if not tunnel.buffer(1).contains(LineString(p))),
+                   key=lambda s: np.hypot(*(s[0][0] - q)))
+        wide = max(wide, float(np.median(w)))
+        line = LineString(p)
+        ends.append(np.array([line.interpolate(k).coords[0] for k in (15, 0)]))
+    line = LineString(np.vstack([ends[0], np.array(tunnel.coords)[1:-1], ends[1][::-1]]))
+    h = [float(np.min(natural(*(q[0] + np.array([[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]])).T))) for q in ends]
+    open_ = line.buffer(wide / 2 + 0.8, cap_style="flat")
+    narrow = [d for d in above if d.intersection(line).length > 0 and d.area / d.intersection(line).length < 2.2 * wide]
+    open_ = unary_union([open_, unary_union(narrow).convex_hull.intersection(line.buffer(1.1 * wide))] if narrow else [open_])
+    pts = shapely.points(e, n)
+    level = np.interp(shapely.line_locate_point(line, pts), [0, line.length], h)
+    return np.where(shapely.contains(open_, pts), level, np.inf)
+
+
 def flip(shape):
     """LV95 to local axes."""
     return shapely.transform(shape, lambda c: np.column_stack([c[:, 0] - OE, ON - c[:, 1]]))

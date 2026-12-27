@@ -80,7 +80,7 @@ def old_world(folder):
         w.add_house(n, entry, walls[k], info[k], ids[k] >> 15, roofs[rid == n])
     t = a["trees"].reshape(-1, 4).astype(int)
     w.trees = [(x, y + round(20 * w.base), z, abs(h), h < 0) for x, y, z, h in t.tolist()]
-    kerb = a["kerb"].reshape(-1, 4).astype(int)
+    kerb = a["kerb"].reshape(-1, 4).astype(int) & [-1, -1, 0xffff, -1]
     for line in np.split(kerb, np.flatnonzero(kerb[:, 3] >= 1000)[1:]):
         w.kerbs.append([(x, z, y + round(100 * w.base), v % 1000) for x, z, y, v in line.tolist()])
     w.things = defaultdict(list, {**c["objects"], "signs": c["signs"]})
@@ -142,7 +142,7 @@ def tiled_world(folder, loud=False):
         for (x, y, z, h_), k in zip(t.tolist(), a["treeKind"].tolist()):
             stray += not (abs(x) <= SIZE // 2 and abs(z) <= SIZE // 2)
             w.trees.append((x + int(mid[0]), y + mark, z + int(mid[2]), h_, k))
-        for x, z, y, v in a["kerb"].reshape(-1, 4).tolist():
+        for x, z, y, v in (a["kerb"].reshape(-1, 4).astype(int) & [-1, -1, 0xffff, -1]).tolist():
             p = (x + 32 * (256 * i + 128), z + 32 * (256 * j + 128), y + up, v % 1000, v >= 2000)
             if v // 1000 % 2:
                 w.kerbs.append([])

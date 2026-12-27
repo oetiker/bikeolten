@@ -63,8 +63,29 @@ def lowered(edges, streets, stripes, foot, islands):
     return low
 
 
-def kerbs(lines, crossings, height):
-    """Points (e, n, height of the ground, lift) of every kerb. Crossings are (point, radius) where it is lowered."""
+def until(lines, area, height, band):
+    """Finished kerbs cut at the edge of a box, where others go on; within `band` metres of it they get their height anew."""
+    out, edge = [], area.exterior
+    for k in lines:
+        if edge.distance(LineString(k[:, :2])) >= band:
+            if area.contains(Point(k[0, :2])):
+                out.append(k)
+            continue
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(k[:, :2], axis=0).T))]
+        cut = shapely.intersection(LineString(k[:, :2]), edge)
+        at = np.unique(np.r_[s, np.linspace(0, s[-1], int(np.ceil(s[-1])) + 1), [LineString(k[:, :2]).project(Point(q)) for q in shapely.get_coordinates(cut)]])
+        at = at[np.r_[True, np.diff(at) > 1e-3]]
+        q = np.column_stack([np.interp(at, s, k[:, i]) for i in range(4)])
+        near = shapely.distance(edge, shapely.points(q[:, :2])) < band
+        q[near, 2] = height(q[near, 0], q[near, 1])
+        inside = shapely.contains_xy(area.buffer(0.01, join_style="mitre"), q[:, 0], q[:, 1])
+        out += [thin(part, 0.012) for part in np.split(q, np.flatnonzero(np.diff(inside)) + 1) if len(part) > 1 and shapely.contains_xy(area, *part[:2, :2].mean(0))]
+    return out
+
+
+def kerbs(lines, crossings, height, seam=None):
+    """Points (e, n, height of the ground, lift) of every kerb. Crossings are (point, radius) where it is lowered.
+    Where a line ends on the `seam`, finished kerbs go on."""
     tree = shapely.STRtree([p.buffer(r + SOFT) for p, r in crossings])
     out = []
     for c in lines:
@@ -74,7 +95,8 @@ def kerbs(lines, crossings, height):
         p = shapely.get_coordinates(at)
         up = np.full(len(p), HIGH)
         if not np.allclose(c[0], c[-1], rtol=0, atol=0.05):  # an end runs out flat
-            up = np.minimum(up, HIGH * np.minimum(s, g.length - s) / SOFT)
+            goes_on = [seam is not None and seam.distance(at[i]) < 0.05 for i in (0, -1)]
+            up = np.minimum(up, HIGH * np.minimum(np.inf if goes_on[0] else s, np.inf if goes_on[1] else g.length - s) / SOFT)
         for i in tree.query(g):
             q, r = crossings[i]
             up = np.minimum(up, LOW + (HIGH - LOW) * np.clip((shapely.distance(at, q) - r) / SOFT, 0, 1))
