@@ -66,6 +66,10 @@ surveyed, the rest is read from photos. The river view everybody knows: `velo.lo
 The fronts of the old town towards the river are measured in one photo from the right bank: `windows` in `tools/facades.json` lists them one by one, `balconies`, `roof` and `open` belong to them
 (see `Detail` in `src/world.ts`; `open` gives windows to a wall that the build takes for a party wall). `src/riverside.ts` draws quay wall, stairs, plants and boulders at the bank: for the eye only.
 
+Buildings that the format cannot describe have a file of their own: `src/landmarks.ts` (Alte Brücke, Stadtturm), `src/town-buildings.ts` (Stadthaus,
+churches, silo), `src/castle.ts` (Säli-Schlössli), `src/portals.ts` and `src/portals-west.ts` (tunnel mouths), `src/riverside.ts` (quay at the old
+town). `tools/colours.json` holds roof colours measured in aerial photos of the user; the photos themselves are not shipped.
+
 ## Quality levels
 
 2 draws everything, 1 leaves out the soft shading in corners and has coarser shadows, 0 also the rooms behind the windows.

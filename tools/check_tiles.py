@@ -285,7 +285,7 @@ def fronts(w, faces):
         number = {q["key"]: q["bid"] for q in json.load(f)}
     lost = [k for k in wanted if number.get(k) not in w.houses or w.houses[number[k]][0][0] != int(wanted[k]["wall"][1:], 16)]
     check(not lost, "facades.json:", len(wanted), "buildings, not found", lost)
-    bad = [n for n, h in w.houses.items() if len(h[0]) > 4 and len(h[0][4]) > 7 and h[0][4][7].get("of", n) not in w.houses]
+    bad = [n for n, h in w.houses.items() if len(h[0]) > 4 and h[0][4] and len(h[0][4]) > 7 and h[0][4][7].get("of", n) not in w.houses]
     check(not bad, "fronts that name a house which does not exist:", len(bad))
 
 

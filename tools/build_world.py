@@ -7,6 +7,7 @@ its streets, heights, trees and kerbs are taken over from there: numbers and col
 is joined to it. The core ends at a straight edge, so what lies within a few metres of that edge may change.
 """
 import argparse
+import colorsys
 import json
 import math
 import multiprocessing
@@ -804,6 +805,10 @@ for key, (attr, tris) in walls.items():
 blocking = [f.buffer(-0.15) for f, p in zip(footprints, prepared) if p[4] not in (8, 9)]
 solid = rasterize([f for f in blocking if not f.is_empty], out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8")
 inside = solid.copy()  # before carving, used to detect party walls
+# Height of the roofs above sea, for walls that stand above a lower neighbour or a low wing; the highest roof counts.
+_tiles = sorted(((float(t[:, 2].mean()), Polygon(t[:, :2])) for p in prepared if p[4] not in (8, 9) for t in p[2]), key=lambda q: q[0])
+roof_top = rasterize([(shape, z) for z, shape in _tiles if shape.area > 0.02], out_shape=solid.shape, transform=mask_tf, fill=0, dtype="float32", all_touched=True)
+del _tiles
 passages = [LineString(c).buffer(max(1.4, width(t) / 2 - 0.4)) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH
             and (t.get("tunnel") == "building_passage" or t.get("covered") in ("yes", "arcade")) and not closed(c)]
 # A mapped street is always rideable, even where a building outline overlaps it.
@@ -1150,6 +1155,15 @@ log("masks", m_road.shape)
 
 # --- fronts ----------------------------------------------------------------------
 REACH = np.array([0.9, 1.7, 2.6])
+FREE = 5.5  # metres of a wall above the neighbour's roof, about two storeys, from which on it has windows
+
+
+def roof_height(e, n):
+    """Height above sea of the roofs at these points, 0 where there is none."""
+    i, j = ((N1 - n) / MASK).astype(int), ((e - E0) / MASK).astype(int)
+    ok = (i >= 0) & (j >= 0) & (i < roof_top.shape[0]) & (j < roof_top.shape[1])
+    return np.where(ok, roof_top[i.clip(0, roof_top.shape[0] - 1), j.clip(0, roof_top.shape[1] - 1)], 0)
+
 
 
 def skyline(u, z, at):
@@ -1212,6 +1226,14 @@ def facades(job):
         if os.environ.get("SHOW") and key[1:9] in os.environ["SHOW"].split(","):
             print("SHOW", key[1:9], round(float(w), 2), np.round(tops - foot, 1), "eaves", round(eaves - foot, 1), flush=True)
         party = float((shut[0 if out > 0 else 1] >= 2).all())
+        if party and key not in kept_shut:
+            # Only what a neighbour really covers has no windows: the lowest roof past the wall, since the own eaves reach out as well.
+            # Built up on both sides, the outside is where the roof is lower.
+            beside = roof_height(cx + side * nx - ny * along, cy + side * ny + nx * along).min(1).max(1)
+            way = out if shut[0].sum() != shut[1].sum() else 1 if beside[0] <= beside[1] else -1
+            base = float(ground(cx + way * nx, cy + way * ny, house_dem))
+            if eaves - max(base, beside[0 if way > 0 else 1]) > max(FREE, 0.4 * (eaves - base)):
+                party, out, foot = 0.0, way, base
         if any(front.get("open") and abs(float(w_) - w) < 0.15 for w_, front in observed.get(key, {}).get("fronts", {}).items()):
             party = 0.0  # a low annex or a neighbour close by hides that this wall has windows
         info[idx, :, 0] = (u - lo).reshape(-1, 3)
@@ -1235,10 +1257,20 @@ MODERN = [0xD5D2CA, 0xC4C2BC, 0xE6E3DB, 0xB9B4AA, 0xCFC4B2, 0xA9ABAA]
 GROUND = ["windows", "shop", "arches"]
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "facades.json")) as f:
     observed = json.load(f)
+# Colours of houses without an entry above, measured in aerial photos (dev/photo/colours.py): key -> [wall, roof], the real colours, null = not known.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "colours.json")) as f:
+    measured = json.load(f)
 
 
 def hexa(c):
     return int(c[1:], 16) if c else -1
+
+
+def aerial(c):
+    """The roof colour that src/buildings.ts turns into the real colour c: it raises the saturation by 1.35 and darkens by 0.85 (HSL, lightness kept in 0.2-0.62)."""
+    h, l, s = colorsys.rgb_to_hls(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    r, g, b = (round(255 * v) for v in colorsys.hls_to_rgb(h, min(1, l / 0.85), s / 1.35))
+    return r << 16 | g << 8 | b
 
 
 def look(real):
@@ -1262,6 +1294,8 @@ def describe(entry, real):
     entry = [hexa(real["wall"]), hexa(real["roof"]) if "roof" in real else entry[1], *entry[2:4]]
     if "storeys" in real:
         entry.append(look(real) + ([solid_front(real)] if real.get("detail") else []))
+    if "special" in real:  # drawn by src/town-buildings.ts
+        entry += [None] * (5 - len(entry)) + [real["special"]]
     return entry
 
 
@@ -1270,6 +1304,8 @@ wall_pos, wall_info, roof_pos, meta, extra, owner = [], [], [], [], [], []  # ow
 n_core = len(before["houses"]) if WHOLE else len(prepared)
 fronts_core = sum(len(observed[p[0]].get("fronts", {})) for p in prepared[:n_core] if p[0] in observed)
 number_of = [*range(n_core), *range(n_core + fronts_core, len(prepared) + fronts_core)]  # the fronts of their own stand after the houses of the core
+# Houses of the old town and those built as real geometry: their gables above lower neighbours are fire walls, read from photos where windows are known.
+kept_shut = {p[0] for p in prepared if p[4] == 1} | {k for k, q in observed.items() if q.get("detail")}
 jobs = [(p[0], number_of[bid], p[1]) for bid, p in enumerate(prepared) if p[4] != 8 and len(p[1])]
 with multiprocessing.get_context("fork").Pool(4) as pool:
     analysed = {job[1]: result for job, result in zip(jobs, pool.map(facades, jobs, chunksize=40))}
@@ -1301,6 +1337,9 @@ for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
         roof_pos.append(roof.reshape(-1, 3))
         roof_ids.append(np.full(len(roof) * 3, bid))
     entry = [color, int(rc[0]) << 16 | int(rc[1]) << 8 | int(rc[2]), style, front]
+    if key in measured and key not in observed:  # after the draws, so that all other houses keep their colours
+        paint, tiles_ = measured[key]
+        entry[:2] = [hexa(paint) if paint else entry[0], aerial(tiles_) if tiles_ else entry[1]]
     real = observed.pop(key, None)
     if real and at >= n_core:
         log("WARNING facades.json: no fronts of their own outside the core:", key)

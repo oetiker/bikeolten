@@ -74,7 +74,7 @@ async function main() {
   });
 
   const eyes = new Eyes(), contact = new Contact(); scene.add(contact.mesh);
-  let hour: Hour = 'Tag', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
+  let hour: Hour = 'Morgen', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
   let headlamp = 0; tunnels.density = () => sky.fog.density;
   const mood = () => {
@@ -183,13 +183,13 @@ async function main() {
     for (const { f, g } of finds) { g.visible = !ui.found.has(f[0]); g.children[0].rotation.y = t * 1.4; g.children[0].position.y = 0.35 + Math.sin(t * 2) * 0.12; }
     follow(dt);
     if (!playing || flight > 0) {
-      // The opening flight circles the old town, then glides down to the bike.
+      // The opening flight circles bridge, Stadthaus and churches, beginning above the station, then glides down to the bike.
       const a = t * 0.045 + 2.2;
-      from.set(-60 + Math.sin(a) * 330, 505, 70 + Math.cos(a) * 330);
+      from.set(-130 + Math.sin(a) * 430, 500, -60 + Math.cos(a) * 430);
       if (playing) flight = Math.max(0, flight - dt / 3.2);
       const k = playing ? THREE.MathUtils.smootherstep(flight, 0, 1) : 1;
       camera.position.lerpVectors(eye, from, k);
-      camera.lookAt(want.lerpVectors(look, aim.set(-60, 398, 70), k));
+      camera.lookAt(want.lerpVectors(look, aim.set(-130, 398, -60), k));
     } else { camera.position.copy(eye); camera.lookAt(look); if (firstPerson) camera.rotateZ(eyes.roll); }
     if (tripod) { camera.position.copy(tripod[0]); camera.lookAt(tripod[1]); }
     const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);

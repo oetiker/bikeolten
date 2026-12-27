@@ -8,10 +8,23 @@ const chunk = 'lights_fragment_begin', test = '( directLight.visible && receiveS
 if (!THREE.ShaderChunk[chunk].includes(test)) console.warn('three.js changed its sun shadow code; see src/sky.ts');
 THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace(test, '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0. ) ? getSunShadow(');
 
+// Haze lies in the valley: besides the even fog of three.js there is a part that thins out with height, so that hills and spires stand out in
+// layers above the town. It depends on the density of the fog: little by day, more in the morning and in the evening.
+const LOW = '395.', DEEP = '45.'; // height above sea where it is full, height over which it falls to a third
+// Worked out per corner and hidden in the distance, so that no shader needs another varying.
+THREE.ShaderChunk.fog_pars_vertex = THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;', /* glsl */`varying float vFogDepth;
+	uniform float fogDensity;
+	float valleyFog(vec3 at) { // in view coordinates; mean density along the line of sight times its length
+		float a = max((cameraPosition.y - ${LOW}) / ${DEEP}, 0.), b = clamp(a + dot(viewMatrix[1].xyz, at) / ${DEEP}, 0., 40.), d = b - a, far = clamp(-at.z, 0., 2e4);
+		float low = clamp(fogDensity - .0001, 0., .0001) * 7. * far * (abs(d) < .01 ? exp(-a) : (exp(-a) - exp(-b)) / d);
+		return sqrt(at.z * at.z + low / max(fogDensity * fogDensity, 1e-12));
+	}`);
+THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace('- mvPosition.z', 'valleyFog(mvPosition.xyz)');
+
 export type Hour = 'Morgen' | 'Tag' | 'Abend' | 'Nacht';
-interface Mood { elevation: number; azimuth: number; sun: number; power: number; top: number; low: number; ambient: number; fog: number; night: number; exposure: number; env: number }
+interface Mood { elevation: number; azimuth: number; sun: number; power: number; top: number; low: number; ambient: number; fog: number; night: number; haze?: number; exposure: number; env: number }
 const MOODS: Record<Hour, Mood> = {
-  Morgen: { elevation: 17, azimuth: 105, sun: 0xffd9ae, power: 3.2, top: 0x4f86bd, low: 0xe8d5c0, ambient: 0.45, fog: 0.00022, night: 0.1, exposure: 1, env: 0.8 },
+  Morgen: { elevation: 17, azimuth: 105, sun: 0xffd9ae, power: 3.2, top: 0x4f86bd, low: 0xe8d5c0, ambient: 0.45, fog: 0.00026, haze: 0xb3bfcd, night: 0.1, exposure: 1.12, env: 0.8 },
   Tag: { elevation: 48, azimuth: 165, sun: 0xfff0d6, power: 3.7, top: 0x2f73bd, low: 0xbdd6e8, ambient: 0.7, fog: 0.00013, night: 0, exposure: 1.06, env: 0.95 },
   Abend: { elevation: 11, azimuth: 262, sun: 0xffa862, power: 3.3, top: 0x40629b, low: 0xf6bf8f, ambient: 0.45, fog: 0.0002, night: 0.55, exposure: 1.05, env: 0.8 },
   Nacht: { elevation: 35, azimuth: 210, sun: 0x9db7ff, power: 0.35, top: 0x05091a, low: 0x1c2438, ambient: 0.3, fog: 0.0003, night: 1, exposure: 1.25, env: 0.8 },
@@ -71,7 +84,7 @@ export class Sky {
     light.night.value = Math.max(m.night, mist ? 0.45 : 0);
     this.sun.color.setHex(m.sun); this.sun.intensity = m.power * (mist ? 0.25 : 1); this.sun.position.copy(toSun);
     this.hemi.color.copy(top).lerp(new THREE.Color(0xfff6ea), 0.8); this.hemi.intensity = m.ambient * (mist ? 1.5 : 1);
-    this.fog.color.copy(low); this.fog.density = mist ? 0.0095 : m.fog;
+    this.fog.color.copy(low); if (m.haze && !mist) this.fog.color.setHex(m.haze); this.fog.density = mist ? 0.0095 : m.fog;
     this.renderer.toneMappingExposure = m.exposure;
     // Light that the ground throws back, and what mirrors in the windows.
     const direct = this.sun.color.clone().multiplyScalar(this.sun.intensity / Math.PI);
@@ -93,3 +106,4 @@ export class Sky {
     this.sun.shadow.camera.far = reach;
   }
 }
+

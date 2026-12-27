@@ -19,11 +19,11 @@ export interface Town {
   wallPos: Int32Array; wallInfo: Uint16Array; wallId: Uint16Array; roofPos: Int32Array; roofId: Uint16Array;
 }
 
-const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth }
-type V3 = [number, number, number];
+export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof }
+export type V3 = [number, number, number];
 
 /** Local directions of a front: s to the right as seen from the street, v up, d out of the wall. */
-class Frame {
+export class Frame {
   constructor(readonly o: V3, readonly r: [number, number], readonly n: [number, number]) {}
   at(s: number, v: number, d: number): V3 { return [this.o[0] + this.r[0] * s + this.n[0] * d, this.o[1] + v, this.o[2] + this.r[1] * s + this.n[1] * d]; }
   /** The same front turned about a vertical axis at (s, d): a shutter or a door leaf on its hinge. */
@@ -33,25 +33,26 @@ class Frame {
   }
 }
 
-interface Paint { color: number; skin: Skin; ao?: number }
+export interface Paint { color: number; skin: Skin; ao?: number }
 
 /** Corners of a growing mesh in typed arrays: number lists would cost more time than the geometry itself. */
-class Mesher {
+export class Mesher {
   private n = 0; private used = 0; private room = 1 << 14;
   private pos = new Float32Array(this.room * 3); private nor = new Int8Array(this.room * 3); private tint = new Uint8Array(this.room * 4);
   private skin = new Float32Array(this.room * 3); private cell = new Float32Array(this.room * 4); private index = new Uint32Array(this.room * 3);
 
   /** Makes room for `corners` more, drawn as a fan, and returns the number of the first. */
   private fan(corners: number): number {
-    if (this.n + corners > this.room) {
-      this.room *= 2;
-      const more = <T extends Float32Array | Int8Array | Uint8Array | Uint32Array>(a: T) => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
-      this.pos = more(this.pos); this.nor = more(this.nor); this.tint = more(this.tint); this.skin = more(this.skin); this.cell = more(this.cell); this.index = more(this.index);
-    }
+    if (this.n + corners > this.room || this.used + corners * 3 > this.index.length) this.grow();
     const first = this.n, { index } = this;
     for (let i = 2; i < corners; i++) { index[this.used++] = first; index[this.used++] = first + i - 1; index[this.used++] = first + i; }
     this.n += corners;
     return first;
+  }
+  private grow() {
+    this.room *= 2;
+    const more = <T extends Float32Array | Int8Array | Uint8Array | Uint32Array>(a: T) => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a); return b; };
+    this.pos = more(this.pos); this.nor = more(this.nor); this.tint = more(this.tint); this.skin = more(this.skin); this.cell = more(this.cell); this.index = more(this.index);
   }
   private corner(i: number, x: number, y: number, z: number, nx: number, ny: number, nz: number, color: number, ao: number, skin: number, above: number, drop: number) {
     const { pos, nor, tint, skin: s, cell } = this, a = i * 3, b = i * 4;
@@ -68,6 +69,13 @@ class Mesher {
       const [x, y, z] = p[i], q = each ? (n as V3[])[i] : n as V3;
       this.corner(first + i, x, y, z, q[0], q[1], q[2], paint.color, ao ? ao[i] : paint.ao ?? 1, paint.skin, above ? above[i] : 9, 9);
     }
+  }
+  /** Flat sheet in a front, already cut into triangles; `H`: height of its upper edge above the ground (v = 0). */
+  sheet(f: Frame, points: ArrayLike<number>[], triangles: number[][], d: number, paint: Paint, H: number) {
+    while (this.used + triangles.length * 3 > this.index.length || this.n + points.length > this.room) this.grow();
+    const first = this.n; this.n += points.length;
+    for (const t of triangles) for (const i of t) this.index[this.used++] = first + i;
+    points.forEach((p, i) => { const [x, y, z] = f.at(p[0], p[1], d); this.corner(first + i, x, y, z, f.n[0], 0, f.n[1], paint.color, paint.ao ?? 1, paint.skin, p[1], H - p[1]); });
   }
   /** Piece of a wall in the frame of its front. */
   wall(f: Frame, p: Polygon, color: number, skin: Skin, shade: (s: number, v: number) => number, ground: (s: number) => number, H: number) {
@@ -154,7 +162,7 @@ class Mesher {
 }
 
 /** Panes with what the shader needs to draw the room behind them. */
-class Panes {
+export class Panes {
   private pos: number[] = []; private nor: number[] = []; private at: number[] = []; private room: number[] = []; private misc: number[] = []; private index: number[] = [];
   add(f: Frame, points: [number, number][], d: number, box: [number, number, number, number], room: [number, number, number, number], seed: number, kind: number, gap: number) {
     const first = this.pos.length / 3, [cx, cy, hx, hy] = box;
@@ -175,7 +183,7 @@ class Panes {
   }
 }
 
-function flat(p: V3[]): V3 {
+export function flat(p: V3[]): V3 {
   const [a, b, c] = p, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1;
   return [n[0] / l, n[1] / l, n[2] / l];
@@ -867,7 +875,11 @@ function slice(rest: Polygon, axis: 0 | 1, lines: number[], [low, high]: Polygon
   if (rest.n > 2) each(rest);
 }
 
-function solidMaterial(): THREE.Material {
+let solid: THREE.Material | undefined, panes: THREE.Material | undefined;
+/** One material each for all walls and all glass of the real fronts. */
+export const solidMaterial = () => solid ??= makeSolid(), glassMaterial = () => panes ??= makeGlass();
+
+function makeSolid(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, textures, { grainMap: { value: grain() } });
@@ -875,7 +887,7 @@ function solidMaterial(): THREE.Material {
         attribute vec4 tint, cell; attribute vec3 skin; varying vec4 vTint, vCell; varying vec3 vP, vN; flat varying float vSkin; varying vec2 vAbove;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint; vCell = cell; vSkin = skin.x; vAbove = skin.yz; vP = position; vN = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec4 vTint, vCell; varying vec3 vP, vN; flat varying float vSkin; varying vec2 vAbove; ${SURFACE}
+        varying vec4 vTint, vCell; varying vec3 vP, vN; flat varying float vSkin; varying vec2 vAbove; ${SURFACE} uniform sampler2D tileMap, asphaltMap;
         vec2 bend = vec2(0.); float rough = .9, metal = 0.;`)
       .replace('#include <color_fragment>', /* glsl */`
         int skin = int(vSkin + .5); vec3 col = pow(vTint.rgb, vec3(2.2)), wn = normalize(vN) * (gl_FrontFacing ? 1. : -1.); vec2 m = onWall(vP, wn);
@@ -903,6 +915,11 @@ function solidMaterial(): THREE.Material {
           float seam = 1. - smoothstep(.003, .006 + px, abs(vCell.x - size.x * .5)); if (size.x > .9) col *= 1. - .6 * seam;
           col *= .86 + .3 * texture2D(grainMap, vec2(vP.y / 2.7, m.x / .23)).b; col *= 1. - .25 * bevel; rough = .5;
         }
+        if (skin == ${Skin.Roof}) { // tiles as in src/buildings.ts, along the eaves and up the slope
+          float steep = max(length(wn.xz), .05); vec3 T = vec3(wn.z, 0., -wn.x) / steep; vec2 at = vec2(dot(vP, T), vP.y / steep);
+          vec3 k = texture2D(tileMap, at / 2.9).rgb; float wide = texture2D(asphaltMap, at / 11.).b * texture2D(tileMap, at / 17.3).b * 4.;
+          col *= mix(1., k.b * 2., .85) * mix(1., clamp(wide, .5, 1.5), .3); wn = normalize(wn + ((k.r - .5) * T + (k.g - .5) * cross(wn, T)) * 1.7); rough = .8;
+        }
         diffuseColor.rgb = col;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = rough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = metal;')
@@ -913,7 +930,7 @@ function solidMaterial(): THREE.Material {
   return m;
 }
 
-function glassMaterial(): THREE.Material {
+function makeGlass(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.12 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, light);

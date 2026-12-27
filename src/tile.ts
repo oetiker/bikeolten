@@ -2,7 +2,8 @@
 import type { Look } from './world';
 
 export const TILE = 256;
-export type House = [wall: number, roof: number, style: number, front: number, look?: Look];
+/** `special`: name of a building that src/town-buildings.ts draws. */
+export type House = [wall: number, roof: number, style: number, front: number, look?: Look | null, special?: string];
 
 /** Unpacked, ready for the main thread. */
 export interface Tile {

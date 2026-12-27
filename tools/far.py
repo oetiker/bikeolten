@@ -225,7 +225,7 @@ def write_far(out):
         ids = ids.reshape(-1, 3)[:, 0] if len(ids) == 3 * len(pos) else ids
         for b in np.unique(ids):
             entry = head["buildings"][b]
-            if entry[2] == 8:  # the covered bridge
+            if entry[2] == 8 or len(entry) > 5:  # the covered bridge; buildings that src/town-buildings.ts always draws
                 continue
             for q in boxes(pos[ids == b][:, :, [0, 2, 1]]):
                 rows.append((*q, entry[0], entry[1], entry[2]))

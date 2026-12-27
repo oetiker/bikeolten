@@ -89,7 +89,7 @@ vec4 goods(vec2 p, float pitch, float tall, float seed, float w){
 
 /**
  * view: from eye to pane, right / up / into the house. q: position on the pane from its centre, half_: half its size.
- * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant.
+ * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains.
  */
 Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3 P, vec3 N, float gap, float ground){
   Pane o; vec3 V = normalize(P - cameraPosition);
@@ -97,12 +97,12 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   bool shop = kind > .5;
   // What a shop sells: 0 books and boxes, 1 clothes, 2 a few fine things, 3 baskets above a counter.
   float ware = kind > 1.5 ? 0. : floor(gh(seed + 12.7) * 4.);
-  float on = shop ? 1. : step(.5, r4);
+  bool hall = kind < -.5; float on = shop ? 1. : hall ? 0. : step(.5, r4);
   vec3 lamp = mix(vec3(1., .62, .30), vec3(1., .80, .55), shop && kind < 1.5 ? .8 : r2);
   o.fresnel = .075 + .925 * pow(1. - clamp(-dot(V, N), 0., 1.), 5.);
   if (rich < .5) {
     o.inside = (shop ? vec3(.10, .09, .08) : vec3(.035, .04, .045)) * wallSoft + lamp * on * night * (shop ? .5 : .4);
-    o.veil = vec3(.6, .58, .54); o.cover = shop ? 0. : step(.6, r1) * .5; o.fresnel = o.fresnel * .6 + .08;
+    o.veil = vec3(.6, .58, .54); o.cover = shop || hall ? 0. : step(.6, r1) * .5; o.fresnel = o.fresnel * .6 + .08;
     o.mirror = mix(vec3(.35, .33, .3) * wallSoft, skyLow, .35);
     return o;
   }
@@ -181,7 +181,7 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   // Curtains, nets and blinds hang right behind the glass and catch the light from outside.
   o.cover = 0.; o.veil = vec3(.66, .64, .59);
   vec2 c = q + ray.xy * (.10 / ray.z);
-  if (!shop) {
+  if (!shop && !hall) {
     float side = half_.x * (r1 < .72 ? .24 + .3 * r2 : -1.), fold = .82 + .18 * sin(c.x * 58. + 3. * sin(c.y * 1.7 + seed));
     float drape = smoothstep(-w, w, abs(c.x) - half_.x + side + .02 * sin(c.y * 5. + seed));
     o.cover = side > 0. ? drape * .93 : 0.;

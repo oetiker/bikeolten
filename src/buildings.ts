@@ -8,6 +8,7 @@ import { SURFACE, grain } from './surface';
 import { textures } from './textures';
 import type { Layer, Tile } from './tile';
 import { show } from './tiles';
+import { TownBuildings } from './town-buildings';
 import type { World } from './world';
 
 const SHUTTERS = [0x4f6b52, 0x6b3b2c, 0x7c8a8f, 0x3f5666, 0x8a6b46, 0x5b6f4a];
@@ -44,12 +45,17 @@ export class Buildings implements Layer {
     const town = merge(some), all = town.signs, fronts = new Facades(this.world, town), left = new Set(town.signs);
     if (left.size < all.length) for (const t of some) t.signs = t.signs.filter(s => left.has(s));
     this.detailed = fronts.ids; this.group.add(fronts.group);
+    const special = tiles.filter(t => t.buildings.some(b => b[5]));
+    if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
   }
 
   *attach(tile: Tile): Generator<void> {
     const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = new Set([...taken(tile), ...castleHouses(tile)]); this.meshes.set(tile, []);
+    const special = list.some(b => b[5]);
+    /** Whether src/town-buildings.ts draws something else in place of the triangle that corner i belongs to. */
+    const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; return TownBuildings.hides(list[id[i] & 0x7fff][5], base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05); };
     const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
-    for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff]) keep[n++] = i;
+    for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff] && !(special && other(tile.wallPos, all, i))) keep[n++] = i;
     if (n) {
       const at = new Int16Array(n * 3), face = new Uint16Array(n * 4), side = new Int16Array(n * 2), color = new Uint8Array(n * 4), extra = new Uint8Array(n * 4), looks = new Uint16Array(n * 4);
       /** Corners of one wall follow each other and share their colours: takes over those of the corner before. */
@@ -83,8 +89,9 @@ export class Buildings implements Layer {
       yield;
     }
 
-    // Without the roofs of what src/landmarks.ts draws.
-    const left = (_: number, i: number) => !gone.has(tile.roofId[i]), roofId = gone.size ? tile.roofId.filter(left) : tile.roofId, roofPos = gone.size ? tile.roofPos.filter((_, i) => left(0, i / 3 | 0)) : tile.roofPos;
+    // Without the roofs of what src/landmarks.ts, src/castle.ts and src/town-buildings.ts draw.
+    const left = (_: number, i: number) => !gone.has(tile.roofId[i]) && !(special && other(tile.roofPos, tile.roofId, i)), all_ = !gone.size && !special;
+    const roofId = all_ ? tile.roofId : tile.roofId.filter(left), roofPos = all_ ? tile.roofPos : tile.roofPos.filter((_, i) => left(0, i / 3 | 0));
     const m = roofId.length; if (!m) return;
     const tint = new Uint8Array(m * 4), under = new Uint8Array(m * 4), hsl = { h: 0, s: 0, l: 0 }, c = new THREE.Color(), late = new Pace();
     for (let i = 0; i < m; i++) {
