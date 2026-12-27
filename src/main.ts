@@ -7,7 +7,7 @@ import { Eyes } from './eyes';
 import { Buildings } from './buildings';
 import { Ground } from './ground';
 import { estimate, lost, panel, told, type Groups } from './info';
-import { Input } from './input';
+import { Input, press, touching } from './input';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Landmarks } from './landmarks';
@@ -113,22 +113,25 @@ async function main() {
     mist: () => { mist = !mist; mood(); ui.toast(mist ? 'Oltner Nebel' : 'Nebel weg', mist ? 'Jetzt fühlt es sich richtig nach Olten an.' : 'Der Jura ist wieder da.', 2.5); },
     view: () => { firstPerson = !firstPerson; bike.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
     help: () => ui.openHelp(),
+    map: () => map(), road: () => put(bike.position.x, bike.position.z, bike.position.y),
+    bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
   const map = () => ui.openMap(bike.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier hört unser Olten auf', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
-  for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) b.onclick = () => { actions[b.dataset.do!](); b.blur(); };
-  $('mini').onclick = map; $('count').onclick = () => ui.openHelp();
+  for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; actions[b.dataset.do!](); b.blur(); });
+  press($('mini'), map); press($('count'), () => ui.openHelp());
+  input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
     if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
-    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: () => put(bike.position.x, bike.position.z, bike.position.y),
+    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road,
       // Development: a link to exactly this spot, to point out faults.
       KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${bike.position.x.toFixed(1)}&z=${bike.position.z.toFixed(1)}&h=${bike.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
-      KeyH: () => document.body.classList.toggle('bare'), KeyX: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); } } as Record<string, () => void>)[code]?.();
+      KeyH: actions.bare, KeyX: actions.sound } as Record<string, () => void>)[code]?.();
   };
   const begin = () => {
     if (playing) return;
     playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
-    ui.toast('Gute Fahrt!', matchMedia('(pointer: coarse)').matches ? 'Mit dem Kreis links treten und lenken.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
+    ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
@@ -145,7 +148,7 @@ async function main() {
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), from = new THREE.Vector3();
   let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3, number] | null = null;
   const follow = (dt: number) => {
-    const p = bike.position, back = input.held('KeyQ') ? Math.PI : 0;
+    const p = bike.position, back = input.back ? Math.PI : 0;
     let d = bike.heading - camHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
     camHeading = snap ? bike.heading : camHeading + d * Math.min(1, dt * 4.2);
     const h = (firstPerson ? bike.heading : camHeading) + back, s = Math.sin(h), c = Math.cos(h);
@@ -166,9 +169,10 @@ async function main() {
   const frame = (dt: number) => {
     t += dt; edge -= dt; bumped -= dt;
     const open = document.querySelector('dialog[open]') !== null;
+    if (open) input.release();
     if (playing && !open && !away) {
       bike.update(dt, input.read());
-      if (bike.isStuck) { ui.toast('Festgefahren?', 'Mit R geht es zurück auf die Strasse.', 2); bike.speed = 0; }
+      if (bike.isStuck) { ui.stuck(); bike.speed = 0; }
       for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - bike.position.x, f[4] - bike.position.z) < 3.4 && Math.abs(f[3] - bike.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
     }
     if (!open && !away && life.update(dt, bike.position) && bumped <= 0 && playing) {

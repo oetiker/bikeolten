@@ -37,19 +37,44 @@ dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 10
 #big:focus-visible { box-shadow: 0 0 0 3px var(--gold); }
 #map p { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; line-height: 1.3; }
 #zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; } #zoom button { width: 44px; height: 44px; padding: 0; font-size: 22px; line-height: 1; background: #1d292de0; }
-#touch { display: none; } 
-@media (pointer: coarse) {
-  body:not(.intro) #touch { display: block; } #touch > * { pointer-events: auto; touch-action: none; }
-  #stick { position: absolute; left: 22px; bottom: 26px; width: 130px; height: 130px; border-radius: 50%; background: #fff3; border: 2px solid #fff8; }
-  #stick i { position: absolute; left: 40px; top: 40px; width: 46px; height: 46px; border-radius: 50%; background: #fffc; }
-  #hop, #stop { position: absolute; right: 22px; width: 92px; height: 58px; padding: 0; background: #1d292dcc; } #stop { bottom: 26px; } #hop { bottom: 94px; }
-  #mini { width: 104px; height: 104px; top: 70px; bottom: auto; right: 14px; } #meter { left: 50%; bottom: 16px; transform: translateX(-50%); } #meter b { font-size: 40px; }
-  #buttons { right: 14px; top: 184px; bottom: auto; flex-direction: column; } #hint { top: 66px; left: 14px; transform: none; font-size: 13px; max-width: calc(100% - 142px); } #street { font-size: 15px; left: 14px; top: 14px; max-width: calc(100% - 136px); }
-  #street, #hintText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #count { right: 14px; } #toast { bottom: 172px; } #map p { font-size: 14px; } #big:focus-visible { box-shadow: none; }
+#touch, .touch #buttons { display: none; } .end { display: contents; }
+/* Touch: left thumb steers, right thumb rides and brakes. The class comes from src/input.ts. */
+html { touch-action: none; -webkit-text-size-adjust: 100%; } * { -webkit-touch-callout: none; } button { -webkit-tap-highlight-color: transparent; }
+.touch body { position: fixed; inset: 0; } .touch dialog { touch-action: pan-y; overscroll-behavior: contain; }
+.touch body:not(.intro) #touch { display: block; }
+.touch { --small: 52px; --side: calc(12px + env(safe-area-inset-right, 0px)); }
+#touch { inset: 0; } #touch button, #steer { pointer-events: auto; touch-action: none; }
+#touch button { padding: 0; color: #fff; background: #10191da6; border: 2px solid #ffffffb0; text-shadow: 0 1px 3px #000c; }
+#steer { position: absolute; left: 0; bottom: 0; width: calc(100% - var(--side) - 196px); max-width: 46%; height: 48%; }
+#stick { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); width: 146px; height: 74px; border-radius: 37px; background: #10191d80; border: 2px solid #ffffffb0; pointer-events: none; }
+#stick::before, #stick::after { content: ''; position: absolute; top: 28px; width: 14px; height: 14px; border: solid #fff; border-width: 3px 0 0 3px; } #stick::before { left: 16px; transform: rotate(-45deg); } #stick::after { right: 16px; transform: rotate(135deg); }
+#knob { position: absolute; left: 44px; top: 8px; width: 54px; height: 54px; border-radius: 50%; background: #ffffffc4; box-shadow: 0 1px 6px #0006; } #stick.on { background: #10191db0; } #stick.on #knob { background: #fff; }
+#thumb { position: absolute; right: var(--side); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+#feet, #small { display: flex; gap: 10px; align-items: flex-end; } #feet { pointer-events: auto; touch-action: none; } #small { gap: 34px; padding-right: 14px; }
+#feet button { width: 90px; height: 90px; border-radius: 50%; font-size: 17px; } #feet #stop { width: 82px; height: 82px; background: #a81f26a6; } #feet #ride { background: #2c6b40a6; }
+#small button { width: var(--small); height: var(--small); border-radius: 50%; font-size: 13px; } #small #bell { font-size: 21px; }
+#touch button.on, #feet #ride.on, #feet #stop.on { border-color: #fff; box-shadow: 0 0 0 4px #fff7; filter: brightness(1.35); } #feet #ride.fast { border-color: var(--gold); box-shadow: 0 0 0 6px var(--gold); }
+#menu { position: absolute; right: var(--side); top: calc(178px + env(safe-area-inset-top, 0px)); width: 48px; height: 48px; font-size: 22px; line-height: 1; }
+#more { position: absolute; z-index: 2; right: calc(56px + var(--side)); top: calc(178px + env(safe-area-inset-top, 0px)); display: grid; grid-template-columns: repeat(3, 74px); gap: 6px; padding: 8px; border-radius: 14px; background: #10191dd9; pointer-events: auto; } #more[hidden], #free[hidden] { display: none; }
+#touch #more button { height: 66px; font-size: 12px; line-height: 1.1; border: 0; background: #ffffff26; text-shadow: none; } #more i { display: block; font-style: normal; font-size: 21px; line-height: 1.25; } #more small { display: block; font-weight: 500; opacity: .8; }
+.back #more { opacity: .12; }
+#touch #free { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); min-height: 56px; padding: 0 1.4em; background: var(--red); border-color: #fff; white-space: nowrap; box-shadow: 0 4px 18px #0008; } 
+.touch .bare #more, .touch .bare #small { display: none; } .touch .bare #menu, .touch .bare #stick, .touch .bare #feet { opacity: .35; }
+.touch #mini { width: 104px; height: 104px; top: 64px; bottom: auto; right: 12px; } .touch #count { right: 12px; top: 8px; min-height: 48px; }
+.touch #street { font-size: 15px; left: 12px; top: 12px; max-width: calc(100% - 136px); } .touch #street, .touch #hintText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.touch #hint { top: 56px; left: 12px; transform: none; font-size: 13px; max-width: calc(100% - 136px); } .touch #meter { left: 16px; top: 92px; bottom: auto; } .touch #meter b { font-size: 36px; } .touch #meter small { font-size: 14px; margin-left: .3em; }
+.touch #toast { width: max-content; bottom: calc(216px + env(safe-area-inset-bottom, 0px)); padding: .6em 1.1em; }
+.touch #cover { padding: calc(7vmin + env(safe-area-inset-top, 0px)) calc(7vmin + env(safe-area-inset-right, 0px)) calc(7vmin + env(safe-area-inset-bottom, 0px)) calc(7vmin + env(safe-area-inset-left, 0px)); }
+.touch dialog { max-height: calc(100dvh - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)) - 16px); max-width: calc(100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) - 16px); } .touch dialog button { min-height: 48px; }
+.touch #map { width: calc(100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) - 8px); height: calc(100dvh - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)) - 8px); max-width: none; max-height: none; } .touch #map p { font-size: 14px; } .touch #big:focus-visible { box-shadow: none; } .touch #zoom button { width: 48px; height: 48px; }
+.touch #help { padding-bottom: 0; } .touch .end { display: flex; gap: 8px; position: sticky; bottom: 0; margin: 0 -26px; padding: 10px 26px 12px; background: var(--paper); }
+@media (max-width: 359px) { .touch { --side: 8px; } #feet { gap: 6px; } #feet button { width: 84px; height: 84px; } #feet #stop { width: 80px; height: 80px; } #steer { width: calc(100% - 182px); max-width: none; } #stick { left: 6px; width: 126px; } #knob { left: 34px; } #more { grid-template-columns: repeat(3, 70px); } }
+@media (max-height: 540px) and (min-width: 480px) {
+  .touch #mini { top: 8px; width: 96px; height: 96px; } .touch #count { right: 118px; } #menu { right: calc(106px + var(--side)); top: calc(62px + env(safe-area-inset-top, 0px)); } #more { grid-template-columns: repeat(5, 74px); top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(162px + var(--side)); }
+  #thumb { flex-direction: row; align-items: flex-end; } #small { flex-direction: column-reverse; gap: 8px; padding: 0; } .touch { --small: 48px; } #steer { height: 62%; }
+  .touch #street, .touch #hint { max-width: calc(50% - 60px); } .touch #toast { bottom: calc(124px + env(safe-area-inset-bottom, 0px)); max-width: min(30em, 44vw); }
 }
-@media (pointer: coarse) and (max-width: 380px) { #meter { left: calc(50% + 18px); } #meter b { font-size: 32px; } #meter small { display: block; margin: 0; font-size: 13px; text-align: center; } }
-@media (pointer: coarse) and (max-height: 610px) { #buttons { top: 180px; gap: 4px; } #buttons button { width: 38px; height: 38px; } }
-@media (pointer: coarse) and (max-height: 540px) and (min-width: 480px) { #buttons { flex-direction: row; top: 70px; right: 128px; } #hint { max-width: calc(100% - 370px); } #toast { bottom: 130px; } }
+@media (max-height: 540px) and (min-width: 480px) and (max-width: 700px) { #more { grid-template-columns: repeat(5, 62px); gap: 5px; padding: 6px; right: calc(158px + var(--side)); } #touch #more button { font-size: 11px; } }
 
 #info { position: fixed; z-index: 9; left: calc(8px + env(safe-area-inset-left, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); max-width: min(300px, 78vw); max-height: 60vh; overflow: auto; padding: 8px 10px; border-radius: 8px; background: #0b171cd9; color: #fff; font-size: 11px; touch-action: pan-y; }
 #info pre { margin: 0; font: 11px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; } #info p { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; } #info button { font-size: 12px; background: #fff3; }

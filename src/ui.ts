@@ -1,26 +1,43 @@
 import * as THREE from 'three';
 import type { Box, World } from './world';
+import { onSwitch, press, touching } from './input';
 import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STORE = 'velo-olten-funde';
 const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'],
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
+const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und seitwärts ziehen: lenken'], ['Fahren', 'halten: treten. Zweimal tippen und halten: aus dem Sattel, schneller'], ['Bremse', 'halten: bremsen, im Stand rückwärts'],
+  ['Hopp', 'hüpfen'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
 
 export class Ui {
   readonly found = new Set<string>();
   private atlas: Atlas; private heading = 0;
-  private toastTimer = 0;
+  private toastTimer = 0; private freeTimer = 0;
   private bubbles: { el: HTMLElement; at: THREE.Vector3; left: number }[] = [];
   private mini = $<HTMLCanvasElement>('mini').getContext('2d')!;
 
   constructor(private world: World, root: string) {
     try { for (const n of JSON.parse(localStorage.getItem(STORE) ?? '[]')) this.found.add(String(n)); } catch { /* a broken entry just means starting over */ }
     this.atlas = new Atlas(world, root);
-    const keys = $('keys');
-    for (const [k, t] of KEYS) { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); keys.append(d); }
+    this.keys(); onSwitch(() => { this.keys(); this.menu(false); });
     for (const b of document.querySelectorAll<HTMLElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close();
+    press($('menu'), () => { if (document.body.classList.contains('bare')) document.body.classList.remove('bare'); else this.menu(!!$('more').hidden); });
+    addEventListener('pointerdown', e => { if (!(e.target as Element).closest('#more, #menu')) this.menu(false); });
     this.count();
+  }
+
+  private keys() {
+    $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
+  }
+
+  /** The small functions of the touch controls. */
+  menu(open: boolean) { $('more').hidden = !open; $('menu').setAttribute('aria-expanded', String(open)); }
+
+  /** Touch: a button for the way out as long as the bike is stuck, and a little longer. */
+  stuck() {
+    this.toast('Festgefahren?', touching() ? '' : 'Mit R geht es zurück auf die Strasse.', 2); if (!touching()) return;
+    $('free').hidden = false; clearTimeout(this.freeTimer); this.freeTimer = window.setTimeout(() => { $('free').hidden = true; }, 4000);
   }
 
   private marks(g: CanvasRenderingContext2D, size: number) {
@@ -53,7 +70,7 @@ export class Ui {
 
   openHelp() {
     $('finds').replaceChildren(...this.world.data.finds.map(([n]) => { const li = document.createElement('li'); li.textContent = (this.found.has(n) ? '🌲 ' : '') + n; if (!this.found.has(n)) li.className = 'open'; return li; }));
-    $<HTMLDialogElement>('help').showModal();
+    $<HTMLDialogElement>('help').showModal(); if (touching()) $('help').scrollTop = 0;
   }
 
   /** Takes a message away before its time. */
@@ -61,7 +78,7 @@ export class Ui {
 
   /** The large map: drag, wheel or two fingers move it, a click jumps there. */
   openMap(p: THREE.Vector3, jump: (x: number, z: number) => void) {
-    const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map'), touch = matchMedia('(pointer: coarse)').matches;
+    const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map'), touch = touching(); c.setAttribute('aria-label', touch ? 'Karte: Tippen bringt dich hin' : 'Karte: Pfeiltasten verschieben, Plus und Minus vergrössern und verkleinern, Enter bringt dich zum Kreuz in der Mitte');
     $('mapHint').textContent = touch ? 'Tippen bringt dich hin. Ziehen verschiebt, zwei Finger vergrössern.' : 'Klick auf die Karte, und du stehst dort. Ziehen verschiebt, das Mausrad vergrössert.';
     d.showModal(); c.focus();
     // All in pixels of the page; only the canvas itself is finer.
@@ -101,6 +118,7 @@ export class Ui {
     const go = (u: number, v: number) => { const a = x + (u - wide() / 2) / scale, b = z + (v - high() / 2) / scale; d.close(); jump(a, b); }; // closed it has no size
     const fingers = new Map<number, [number, number]>(); let moved = 0;
     const spot = (e: MouseEvent): [number, number] => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.ontouchstart = e => e.preventDefault(); // no late click on what lies under the closed map
     c.onpointerdown = e => { if (e.button) return; c.setPointerCapture(e.pointerId); if (!fingers.size) moved = 0; else moved = 99; fingers.set(e.pointerId, spot(e)); };
     c.onpointermove = e => {
       const old = fingers.get(e.pointerId); if (!old) return;

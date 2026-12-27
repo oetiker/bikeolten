@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Facades, type Town } from './facade';
 import { GLASS, SKY, light } from './glass';
 import { Pace, four, occlude } from './kit';
+import { castleHouses } from './castle';
 import { OLD_TILES, taken } from './landmarks';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
@@ -46,7 +47,7 @@ export class Buildings implements Layer {
   }
 
   *attach(tile: Tile): Generator<void> {
-    const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = taken(tile); this.meshes.set(tile, []);
+    const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = new Set([...taken(tile), ...castleHouses(tile)]); this.meshes.set(tile, []);
     const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
     for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff]) keep[n++] = i;
     if (n) {

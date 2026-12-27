@@ -115,7 +115,7 @@ export class Bike {
       if (this.pedalling && this.speed < 1.8) this.speed += (1.8 - this.speed) * dt * 3; // always makes it up the hill
       if (c.brake > 0.05) this.speed = this.speed > 0.15 ? Math.max(0, this.speed - c.brake * 9 * dt) : Math.max(-1.6, this.speed - 2 * dt);
       else if (this.speed < 0 && !this.pedalling) this.speed = Math.min(0, this.speed + 3 * dt);
-      if (Math.abs(this.speed) < 0.06 && !this.pedalling && Math.abs(slope) < 0.05) this.speed = 0;
+      if (Math.abs(this.speed) < 0.06 && !this.pedalling && c.brake <= 0.05 && Math.abs(slope) < 0.05) this.speed = 0; // the brake held at standstill rolls backwards
       if (c.hop) { this.rise = 4.3; this.airborne = true; this.airTime = 0; p.y += 0.05; }
     }
     this.steer += (c.steer - this.steer) * Math.min(1, dt * 7);

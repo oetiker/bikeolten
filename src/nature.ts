@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Pace, model, piece } from './kit';
+import { Castle } from './castle';
+import { Pace } from './kit';
 import { CONIFER, LIME_TREE, plantDepth, plantMaterial, plants, shapes } from './plants';
 import type { Layer, Tile } from './tile';
 import { show } from './tiles';
@@ -25,6 +26,7 @@ export class Nature implements Layer {
   private stale = false;
   private close: THREE.InstancedMesh[] = []; private near: THREE.InstancedMesh[] = [];
   private middle: THREE.BufferGeometry[]; private far: THREE.BufferGeometry[];
+  private castle: Castle;
   private material = plantMaterial(DETAIL); private depth = plantDepth(DETAIL);
 
   constructor(private world: World) {
@@ -39,7 +41,7 @@ export class Nature implements Layer {
     };
     this.close = all.map((_, k) => follow(k, 0, 150)); this.near = all.map((_, k) => follow(k, CLOSE - STEP * 2, 900));
     plants.centre.value.set(1e6, 0, 0);
-    this.group.add(this.castle(world));
+    this.castle = new Castle(world); this.group.add(this.castle.group);
   }
 
   /** One block per kind of tree. */
@@ -90,23 +92,8 @@ export class Nature implements Layer {
     }));
   }
 
-  /** Sälischlössli on its rock, the landmark on the skyline to the south. */
-  private castle(world: World): THREE.Object3D {
-    const [x, z] = world.data.castle, b = world.data.back, h = world.array('backHeight');
-    let top = 0;
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++)
-      top = Math.max(top, h[Math.floor((z - b.z0) / b.step + j) * b.n + Math.floor((x - b.x0) / b.step + i)]);
-    const wall = 0xcfc4ae, roof = 0x7d4636;
-    const g = model(piece(new THREE.BoxGeometry(34, 14, 15), wall, 0, 5), piece(new THREE.BoxGeometry(12, 24, 12), wall, -17, 9),
-      piece(new THREE.CylinderGeometry(4.5, 4.5, 28, 10), wall, 17, 11), piece(new THREE.ConeGeometry(5.6, 10, 10), roof, 17, 30),
-      piece(new THREE.ConeGeometry(9.5, 9, 4), roof, -17, 25.5, 0, 0, Math.PI / 4), piece(new THREE.CylinderGeometry(0.5, 11, 7, 4), roof, 2, 15.4, 0, 0, Math.PI / 4));
-    const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true }));
-    mesh.position.set(x, top, z);
-    return mesh;
-  }
-
   update(camera: THREE.Vector3, dt: number) {
-    plants.eye.value.copy(camera); plants.clock.value += dt;
+    plants.eye.value.copy(camera); plants.clock.value += dt; this.castle.update(camera);
     if (this.stale || plants.centre.value.distanceTo(camera) > STEP) { this.stale = false; plants.centre.value.copy(camera); this.refill(camera); }
     for (const list of this.blocks.values()) for (const b of list) {
       const d = Math.max(0, Math.hypot(b.x - camera.x, b.z - camera.z) - b.r);

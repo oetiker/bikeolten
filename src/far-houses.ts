@@ -1,5 +1,6 @@
 /** The houses as they are seen from afar: boxes with roofs from far.bin, hidden where the tiles draw the real ones. */
 import * as THREE from 'three';
+import { castleBox } from './castle';
 import type { Covered } from './far';
 import { light } from './glass';
 import type { TownFile } from './tile-worker';
@@ -59,7 +60,7 @@ export function* farHouses(world: World, { head, arrays: a }: TownFile, covered:
   const { ox, oz, squares, houses } = head as FarHead, base = shape(), look = material(covered), wall = a.houseWall as Uint16Array, roof = a.houseRoof as Uint16Array, own = wall.length;
   const blocks = new Map<number, number[]>(), x = new Float32Array(houses), z = new Float32Array(houses);
   for (let q = 0, k = 0; q < a.houseCount.length; q++) for (let n = a.houseCount[q]; n; n--, k++) {
-    x[k] = ox + q % squares * SQUARE + a.houseX[k] / 2; z[k] = oz + Math.floor(q / squares) * SQUARE + a.houseZ[k] / 2;
+    x[k] = ox + q % squares * SQUARE + a.houseX[k] / 2; z[k] = oz + Math.floor(q / squares) * SQUARE + a.houseZ[k] / 2; if (castleBox(x[k], z[k])) continue;
     const key = Math.floor(x[k] / BLOCK) * 64 + Math.floor(z[k] / BLOCK), list = blocks.get(key); if (list) list.push(k); else blocks.set(key, [k]);
   }
   // Colours are stored for the houses of the town only; the neighbours get those of some house in it.
