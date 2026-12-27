@@ -1,4 +1,5 @@
 /** The town: what is global from town.bin, and the squares that are loaded. Answers questions about both; places without a square are answered coarsely. */
+import { Border } from './border';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
 import { Bores, type Tunnel } from './tunnels';
@@ -48,6 +49,9 @@ export interface CityData {
   back: { x0: number; z0: number; n: number; step: number };
   roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[]; tunnels?: Tunnel[];
   finds: Find[]; castle: [number, number];
+  /** Border of the communes and where the bike stops, as rings [x, z, ...]; what the map needs. See tools/town_map.py. */
+  border?: number[]; edge?: number[];
+  map?: { file: string; step: number; names: [name: string, kind: 'town' | 'beyond' | 'part' | 'water', x: number, z: number][]; under: [kind: 'rail' | 'road', ...line: number[]][] };
 }
 
 interface DeckSegment { ax: number; az: number; ay: number; dx: number; dz: number; dy: number; len: number; half: number }
@@ -114,6 +118,7 @@ export class World {
   /** Streets of the core: life keeps to them. */
   readonly near: Road[];
   readonly bores: Bores;
+  readonly border: Border;
   /** Coarse picture from the air, 8 m a pixel, over the grid of `data.far`. */
   readonly farAerial: ImageBitmap | null;
   /** All tiles that are unpacked, in the order they came. */
@@ -128,7 +133,7 @@ export class World {
   constructor(town: TownFile) {
     const data = this.data = town.head as CityData; this.arrays = town.arrays; this.farAerial = town.aerial;
     this.farHeight = this.array('farHeight') as Uint16Array; this.backHeight = this.array('backHeight') as Uint16Array;
-    [this.minX, this.minZ, this.maxX, this.maxZ] = data.box;
+    [this.minX, this.minZ, this.maxX, this.maxZ] = data.box; this.border = new Border(data.edge, data.box);
     const is = data.tiles.map(t => t[0]), js = data.tiles.map(t => t[1]);
     this.gi = Math.min(...is); this.gj = Math.min(...js); this.gw = Math.max(...is) + 1 - this.gi; this.gh = Math.max(...js) + 1 - this.gj;
     this.grid = new Array<Tile | undefined>(this.gw * this.gh).fill(undefined); this.known = new Uint8Array(this.gw * this.gh);
@@ -145,7 +150,7 @@ export class World {
     this.names = new Sorted(this.bins.count, x.map((v, i) => this.bins.at(v, z[i])));
     // Points where one can be put on the street; the last one of a line has no direction.
     const road: number[] = [], at: number[] = [], cell: number[] = []; this.wide = new Cells(data.box, WIDE);
-    data.roads.forEach((r, k) => { if (r.k !== 'steps') for (let i = 0; i + 5 < r.p.length; i += 3) if (this.inside(r.p[i], r.p[i + 2], 30)) { road.push(k); at.push(i); cell.push(this.wide.at(r.p[i], r.p[i + 2])); } });
+    data.roads.forEach((r, k) => { if (r.k !== 'steps') for (let i = 0; i + 5 < r.p.length; i += 3) if (this.rideable(r.p[i], r.p[i + 2], 30)) { road.push(k); at.push(i); cell.push(this.wide.at(r.p[i], r.p[i + 2])); } });
     this.pointRoad = Int32Array.from(road); this.pointAt = Int32Array.from(at); this.points = new Sorted(this.wide.count, cell);
   }
 
@@ -268,8 +273,8 @@ export class World {
     return name;
   }
 
-  /** Nearest rideable road point, with the direction of the road there; a road in a tunnel only for a height y down there. */
-  nearestRoad(x: number, z: number, y?: number): { x: number; y: number; z: number; heading: number } {
+  /** Nearest rideable road point, with the direction of the road there; a road in a tunnel only for a height y down there. `far`: also where nothing is loaded yet. */
+  nearestRoad(x: number, z: number, y?: number, far = false): { x: number; y: number; z: number; heading: number } {
     const { points, pointRoad, pointAt, wide } = this, { roads } = this.data; let best = Infinity, hit = -1;
     const look = (di: number, dj: number) => {
       const c = wide.at(x, z, di, dj); if (c < 0) return;
@@ -277,7 +282,7 @@ export class World {
         const k = points.list[q], r = roads[pointRoad[k]], i = pointAt[k]; if (r.t && y === undefined) continue;
         const px = r.p[i], py = r.p[i + 1], pz = r.p[i + 2], d = (px - x) ** 2 + (pz - z) ** 2;
         // Of two at the same distance the first one in the list of streets counts.
-        if ((d < best || (d === best && k < hit)) && (y === undefined || Math.abs(py - y) < 4) && !this.blocked(px, pz, py) && !(this.inWater(px, pz) && this.deck(px, pz, py + 0.5) === null)) { best = d; hit = k; }
+        if ((d < best || (d === best && k < hit)) && (y === undefined || Math.abs(py - y) < 4) && (far && !this.tile(px, pz) || !this.blocked(px, pz, py)) && !(this.inWater(px, pz) && this.deck(px, pz, py + 0.5) === null)) { best = d; hit = k; }
       }
     };
     // Rings of cells around the point, until nothing nearer can come.
@@ -288,6 +293,10 @@ export class World {
     return { x: p[i], y: p[i + 1], z: p[i + 2], heading: Math.atan2(p[i + 3] - p[i], p[i + 5] - p[i + 2]) };
   }
 
+  /** Whether the bike can get there: like `inside`, but within the border of the communes. */
+  rideable(x: number, z: number, margin: number): boolean { return this.inside(x, z, margin) && (!this.data.edge || this.border.room(x, z) > margin - 14); }
+
+  /** Whether a point lies in the box of the world, `margin` metres from its edge. */
   inside(x: number, z: number, margin: number): boolean {
     return x > this.minX + margin && x < this.maxX - margin && z > this.minZ + margin && z < this.maxZ - margin;
   }

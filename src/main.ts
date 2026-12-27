@@ -43,8 +43,8 @@ async function main() {
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
-  const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature]); tiles.onLoad = t => ui.paint(t);
+  const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature]);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
 
   buildings.facades([...world.loaded]); tiles.finish();
@@ -82,12 +82,12 @@ async function main() {
 
   let snap = true, away = false;
   const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
-  const put = (x: number, z: number, y?: number) => {
+  const put = (x: number, z: number, y?: number, note?: () => void) => {
     if (away) return;
-    if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - bike.position.x, z - bike.position.z) < 200)) { place(x, z, y); return; }
+    if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - bike.position.x, z - bike.position.z) < 200)) { place(x, z, y); note?.(); return; }
     // A jump to a part of the town that has to be fetched first: the picture fades until it is there.
     away = true; document.body.classList.add('away'); ui.toast('Olten wird nachgeladen', 'Einen Moment, bitte.', 8);
-    void tiles.visit(x, z).then(there => { if (there) place(x, z, y); else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
+    void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
   const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
@@ -102,7 +102,7 @@ async function main() {
     view: () => { firstPerson = !firstPerson; bike.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
     help: () => ui.openHelp(),
   };
-  const map = () => ui.openMap(bike.position, (x, z) => put(x, z));
+  const map = () => ui.openMap(bike.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier hört unser Olten auf', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) b.onclick = () => { actions[b.dataset.do!](); b.blur(); };
   $('mini').onclick = map; $('count').onclick = () => ui.openHelp();
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
@@ -123,9 +123,9 @@ async function main() {
   bike.onEvent = (e, strength) => {
     if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
     else if (e === 'crash') sound.bump(strength);
-    else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1)} Sekunden in der Luft`, 1.8); }
+    else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1).replace('.', ',')} Sekunden in der Luft`, 1.8); }
     else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Olten wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
-    else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden.', 2.5); }
+    else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden, hinter dir gibt es noch viel zu entdecken.', 3.5); }
   };
   life.onGreet = (text, at) => ui.bubble(text, at);
   life.cyclists.onBell = distance => sound.answer(distance);

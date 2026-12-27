@@ -15,9 +15,9 @@
 <div id="hud">
   <div id="street"></div>
   <button id="count" title="Funde anzeigen"></button>
-  <div id="hint"><span id="arrow">➤</span><span id="hintText"></span></div>
+  <div id="hint"><span id="arrow">➤</span><span id="hintText"></span><span id="hintWay"></span></div>
   <div id="meter"><b id="speed">0</b><small>km/h</small></div>
-  <canvas id="mini" width="360" height="360" title="Karte öffnen"></canvas>
+  <canvas id="mini" width="360" height="360" role="button" aria-label="Karte öffnen" title="Karte öffnen (M)"></canvas>
   <div id="buttons"><button data-do="bell" title="Klingeln (B)">🔔</button><button data-do="hour" title="Tageszeit (T)">☀️</button><button data-do="mist" title="Nebel (N)">🌫️</button><button data-do="view" title="Ansicht (V)">👁️</button><button data-do="help" title="Hilfe (Esc)">?</button></div>
 </div>
 <div id="toast" role="status"></div>
@@ -28,7 +28,11 @@
   <button id="go" disabled>Lädt …</button>
   <div id="bar"><i></i></div>
 </section>
-<dialog id="map"><canvas id="big" width="1640" height="1544"></canvas><p>Klick auf die Karte, und du stehst dort. <button data-close>Schliessen</button></p></dialog>
+<dialog id="map" aria-label="Karte von Olten">
+  <div id="sheet"><canvas id="big" tabindex="0" aria-label="Karte: Pfeiltasten verschieben, Plus und Minus vergrössern und verkleinern, Enter bringt dich zum Kreuz in der Mitte"></canvas>
+    <div id="zoom"><button data-zoom="in" title="Näher" aria-label="Näher">+</button><button data-zoom="out" title="Weiter weg" aria-label="Weiter weg">−</button><button data-zoom="me" title="Zu deinem Velo" aria-label="Zu deinem Velo">◎</button></div></div>
+  <p><span id="mapHint"></span><button data-close>Schliessen</button></p>
+</dialog>
 <dialog id="help">
   <h2>So fährst du</h2>
   <dl id="keys"></dl>

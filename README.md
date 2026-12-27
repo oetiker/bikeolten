@@ -21,6 +21,7 @@ The generated city (`public/world/`) is ready to use. To rebuild it from the ope
 The world comes in tiles of 256 m: `public/world/town.bin` once, `public/world/t/` around the rider; [docs/tiles.md](docs/tiles.md) describes the files.
 `tools/check_tiles.py` compares them with an older world. `build_world.py --area whole --out <folder>` builds all of Olten and Trimbach, still in a rough form
 (150 s, 7.6 GB of memory); `?world=<folder>` opens such a folder in the development server.
+`tools/town_map.py <folder>` is its last step and also runs alone: picture for the map, names of districts, border of the two communes.
 
 ## Streets and bridges
 

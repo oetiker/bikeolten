@@ -1,52 +1,26 @@
 import * as THREE from 'three';
-import { TILE, type Tile } from './tile';
-import type { World } from './world';
+import type { Box, World } from './world';
+import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const LAND = '#e6e4d4';
 const STORE = 'velo-olten-funde';
 const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'],
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
 
 export class Ui {
   readonly found = new Set<string>();
-  /** The map; places that were not loaded yet show only their streets. */
-  private atlas: HTMLCanvasElement; private scale: number;
+  private atlas: Atlas; private heading = 0;
   private toastTimer = 0;
   private bubbles: { el: HTMLElement; at: THREE.Vector3; left: number }[] = [];
   private mini = $<HTMLCanvasElement>('mini').getContext('2d')!;
 
-  constructor(private world: World) {
+  constructor(private world: World, root: string) {
     try { for (const n of JSON.parse(localStorage.getItem(STORE) ?? '[]')) this.found.add(String(n)); } catch { /* a broken entry just means starting over */ }
-    this.scale = Math.max(world.maxX - world.minX, world.maxZ - world.minZ) > 2500 ? 1 / 3 : 1;
-    this.atlas = this.drawMap(); for (const t of world.loaded) this.paint(t);
+    this.atlas = new Atlas(world, root);
     const keys = $('keys');
     for (const [k, t] of KEYS) { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); keys.append(d); }
     for (const b of document.querySelectorAll<HTMLElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close();
     this.count();
-  }
-
-  private drawMap(): HTMLCanvasElement {
-    const w = this.world, c = document.createElement('canvas');
-    c.width = Math.ceil((w.maxX - w.minX) * this.scale); c.height = Math.ceil((w.maxZ - w.minZ) * this.scale);
-    const g = c.getContext('2d')!;
-    g.scale(this.scale, this.scale); g.translate(-w.minX, -w.minZ); g.lineCap = g.lineJoin = 'round';
-    const line = (p: number[], width: number, color: string) => { g.beginPath(); for (let i = 0; i < p.length; i += 3) g.lineTo(p[i], p[i + 2]); g.lineWidth = width; g.strokeStyle = color; g.stroke(); };
-    for (const r of w.data.rails) line(r.p, 1.5, '#8a8580');
-    for (const r of w.data.roads) if (r.t) { g.lineCap = 'butt'; g.setLineDash([5, 4]); line(r.p, r.w * 0.7, '#6f7880'); g.setLineDash([]); g.lineCap = 'round'; } // tunnels grey and dashed
-    else line(r.p, Math.max(2, r.w), ['primary', 'secondary'].includes(r.k) ? '#f3cf7a' : r.k === 'pedestrian' ? '#f3d9cf' : '#fff');
-    return c;
-  }
-
-  /** Puts water and houses of a tile below the streets of the map. */
-  paint(t: Tile) {
-    const w = this.world, size = TILE * this.scale, img = new ImageData(TILE, TILE), data = new Uint32Array(img.data.buffer), c = document.createElement('canvas'), g = this.atlas.getContext('2d')!;
-    for (let z = 0; z < TILE; z++) for (let x = 0; x < TILE; x++) {
-      const k = z * TILE + x, solid = t.solid[(2 * z + 1) * TILE / 4 + (2 * x + 1 >> 3)] >> (2 * x + 1 & 7) & 1;
-      data[k] = t.wet[k] & 1 ? 0xffc8b078 : solid ? 0xff96acbc : 0xffd4e4e6;
-    }
-    c.width = c.height = TILE; c.getContext('2d')!.putImageData(img, 0, 0);
-    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.drawImage(c, (t.x0 - w.minX) * this.scale, (t.z0 - w.minZ) * this.scale, size, size); g.restore();
   }
 
   private marks(g: CanvasRenderingContext2D, size: number) {
@@ -82,14 +56,81 @@ export class Ui {
     $<HTMLDialogElement>('help').showModal();
   }
 
+  /** Takes a message away before its time. */
+  hush() { clearTimeout(this.toastTimer); $('toast').classList.remove('on'); }
+
+  /** The large map: drag, wheel or two fingers move it, a click jumps there. */
   openMap(p: THREE.Vector3, jump: (x: number, z: number) => void) {
-    const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map');
-    c.width = this.atlas.width; c.height = this.atlas.height;
-    const k = c.width / 1640 / this.scale; // marks stay as large as on the map of the old town
-    g.fillStyle = LAND; g.fillRect(0, 0, c.width, c.height); g.drawImage(this.atlas, 0, 0); g.scale(this.scale, this.scale); g.translate(-w.minX, -w.minZ); this.marks(g, 11 * k);
-    g.beginPath(); g.arc(p.x, p.z, 13 * k, 0, 7); g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4 * k; g.strokeStyle = '#fff'; g.stroke();
-    c.onclick = e => { const r = c.getBoundingClientRect(); d.close(); jump(w.minX + (e.clientX - r.left) / r.width * c.width / this.scale, w.minZ + (e.clientY - r.top) / r.height * c.height / this.scale); };
-    d.showModal();
+    const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map'), touch = matchMedia('(pointer: coarse)').matches;
+    $('mapHint').textContent = touch ? 'Tippen bringt dich hin. Ziehen verschiebt, zwei Finger vergrössern.' : 'Klick auf die Karte, und du stehst dort. Ziehen verschiebt, das Mausrad vergrössert.';
+    d.showModal(); c.focus();
+    // All in pixels of the page; only the canvas itself is finer.
+    let x = p.x, z = p.z, scale = 1, waiting = false, cross = false;
+    const wide = () => c.clientWidth, high = () => c.clientHeight, whole = () => Math.min(wide() / (w.maxX - w.minX), high() / (w.maxZ - w.minZ)), most = 4;
+    const draw = () => {
+      waiting = false; if (!d.open) return;
+      const ratio = Math.min(devicePixelRatio, 2), W = Math.round(wide() * ratio), H = Math.round(high() * ratio); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const v: View = { x, z, scale: scale * ratio, width: W, height: H, ratio };
+      this.atlas.draw(g, v);
+      const at = (a: number, b: number): [number, number] => [(a - x) * v.scale + W / 2, (b - z) * v.scale + H / 2], size = (scale < 0.25 ? 5 : 7) * ratio, taken: Box[] = [];
+      for (const [, , a, , b] of w.data.finds) { const [u, q] = at(a, b); taken.push([u - size, q - size, u + size, q + size]); }
+      const [u, q] = at(p.x, p.z), r = 15 * ratio; taken.push([u - r, q - r, u + r, q + r]);
+      const bar = [2000, 1000, 500, 200, 100, 50].find(m => m * scale < 110) ?? 50, foot = H - 14 * ratio; taken.push([0, H - 40 * ratio, bar * v.scale + 28 * ratio, H]);
+      g.setTransform(v.scale, 0, 0, v.scale, W / 2 - x * v.scale, H / 2 - z * v.scale); this.marks(g, size / v.scale);
+      this.atlas.label(g, v, taken);
+      g.setTransform(ratio * 0.8, 0, 0, ratio * 0.8, u, q); g.rotate(Math.PI - this.heading); this.pointer(g);
+      g.setTransform(ratio, 0, 0, ratio, 0, 0); g.lineCap = 'butt'; g.lineWidth = 2; g.strokeStyle = g.fillStyle = '#1d292d'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = '600 12px "Avenir Next", "Segoe UI", system-ui, sans-serif';
+      const y = foot / ratio; g.beginPath(); g.moveTo(14, y - 5); g.lineTo(14, y); g.lineTo(14 + bar * scale, y); g.lineTo(14 + bar * scale, y - 5); g.stroke(); g.fillText(bar >= 1000 ? `${bar / 1000} km` : `${bar} m`, 18, y - 6);
+      if (cross) { g.lineWidth = 2.5; g.strokeStyle = '#c4252d'; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(wide() / 2 + a * 5, high() / 2 + b * 5); g.lineTo(wide() / 2 + a * 17, high() / 2 + b * 17); } g.stroke(); }
+    };
+    const later = () => { if (!waiting) { waiting = true; requestAnimationFrame(draw); } };
+    const keep = () => {
+      scale = Math.min(most, Math.max(Math.min(whole(), 0.2), scale)); // the map stays in the window
+      const a = wide() / 2 / scale, b = high() / 2 / scale, hold = (v: number, lo: number, hi: number, half: number) => hi - lo < 2 * half ? (lo + hi) / 2 : Math.min(hi - half, Math.max(lo + half, v));
+      x = hold(x, w.minX, w.maxX, a); z = hold(z, w.minZ, w.maxZ, b); later();
+    };
+    /** Nearer or further, with the place at (u, v) staying where it is. */
+    const zoom = (by: number, u = wide() / 2, v = high() / 2) => {
+      const next = Math.min(most, Math.max(Math.min(whole(), 0.2), scale * by)), f = 1 / scale - 1 / next;
+      x += (u - wide() / 2) * f; z += (v - high() / 2) * f; scale = next; keep();
+    };
+    const me = () => { x = p.x; z = p.z; scale = Math.max(scale, 0.8); keep(); };
+    // All of it where the names can still be read, otherwise the surroundings.
+    scale = whole() < 0.08 ? 0.22 : whole(); keep(); draw();
+    this.atlas.show(later);
+    const go = (u: number, v: number) => { const a = x + (u - wide() / 2) / scale, b = z + (v - high() / 2) / scale; d.close(); jump(a, b); }; // closed it has no size
+    const fingers = new Map<number, [number, number]>(); let moved = 0;
+    const spot = (e: MouseEvent): [number, number] => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.onpointerdown = e => { if (e.button) return; c.setPointerCapture(e.pointerId); if (!fingers.size) moved = 0; else moved = 99; fingers.set(e.pointerId, spot(e)); };
+    c.onpointermove = e => {
+      const old = fingers.get(e.pointerId); if (!old) return;
+      const now = spot(e), other = [...fingers].find(([id]) => id !== e.pointerId)?.[1]; moved = Math.max(moved, Math.hypot(now[0] - old[0], now[1] - old[1]));
+      if (moved < (touch ? 10 : 5)) return; // a click with an unsteady hand; the way so far is made up for below
+      fingers.set(e.pointerId, now); cross = false; c.classList.add('drag');
+      if (other) zoom(Math.max(0.5, Math.min(2, Math.hypot(now[0] - other[0], now[1] - other[1]) / Math.max(20, Math.hypot(old[0] - other[0], old[1] - other[1])))), (now[0] + other[0]) / 2, (now[1] + other[1]) / 2);
+      const share = other ? 0.5 : 1; x -= (now[0] - old[0]) / scale * share; z -= (now[1] - old[1]) / scale * share; keep();
+    };
+    c.onpointerup = e => { const had = fingers.delete(e.pointerId); if (!fingers.size) c.classList.remove('drag'); if (had && !fingers.size && moved < (touch ? 10 : 5)) go(...spot(e)); };
+    c.onpointercancel = e => { fingers.delete(e.pointerId); moved = 99; c.classList.remove('drag'); };
+    c.onwheel = e => { e.preventDefault(); zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaMode ? e.deltaY * 20 : e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004)), ...spot(e)); };
+    for (const b of document.querySelectorAll<HTMLElement>('[data-zoom]')) b.onclick = () => { if (b.dataset.zoom === 'me') me(); else zoom(b.dataset.zoom === 'in' ? 1.7 : 1 / 1.7); };
+    d.onkeydown = e => {
+      if (e.code === 'KeyM' && !e.repeat) { d.close(); return; }
+      const step = 70 / scale, way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.code];
+      if (way) { cross = true; x += way[0] * step; z += way[1] * step; keep(); }
+      else if (e.key === '+' || e.key === '=') zoom(1.4); else if (e.key === '-') zoom(1 / 1.4);
+      else if (e.code === 'Enter' && e.target === c) go(wide() / 2, high() / 2);
+      else return;
+      e.preventDefault();
+    };
+    const watch = new ResizeObserver(() => { if (d.open) keep(); }); watch.observe(c);
+    d.onclose = () => { watch.disconnect(); this.atlas.hide(); };
+  }
+
+  /** The rider seen from above, upwards. */
+  private pointer(g: CanvasRenderingContext2D) {
+    g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath();
+    g.lineJoin = 'miter'; g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
   }
 
   update(dt: number, p: THREE.Vector3, heading: number, speed: number, camera: THREE.PerspectiveCamera) {
@@ -101,14 +142,20 @@ export class Ui {
     if (next) {
       const a = Math.atan2(next[2] - p.x, next[4] - p.z) - heading;
       $('arrow').style.transform = `rotate(${-a * 180 / Math.PI - 90}deg)`;
-      $('hintText').textContent = `${next[0]} · ${Math.round(best / 5) * 5} m`;
+      $('hintText').textContent = next[0]; $('hintWay').textContent = best < 995 ? `${Math.round(best / 5) * 5} m` : `${(best / 1000).toFixed(1).replace('.', ',')} km`;
     }
-    const g = this.mini, k = 1.15;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#dfe3d6'; g.fillRect(0, 0, 360, 360);
-    g.translate(180, 180); g.scale(k, k); g.rotate(heading + Math.PI); g.translate(-p.x, -p.z);
-    g.fillStyle = LAND; g.fillRect(this.world.minX, this.world.minZ, this.world.maxX - this.world.minX, this.world.maxZ - this.world.minZ); g.drawImage(this.atlas, this.world.minX, this.world.minZ, this.atlas.width / this.scale, this.atlas.height / this.scale); this.marks(g, 9);
-    g.setTransform(1, 0, 0, 1, 180, 180); g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath();
-    g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
+    this.heading = heading;
+    const g = this.mini, k = 1.15, turn = heading + Math.PI, s0 = Math.sin(turn), c0 = Math.cos(turn);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#cfd3c6'; g.fillRect(0, 0, 360, 360);
+    g.translate(180, 180); g.scale(k, k); g.rotate(turn); g.translate(-p.x, -p.z);
+    this.atlas.around(g, p.x, p.z, 160); this.marks(g, 9);
+    // Names stay upright.
+    g.setTransform(1, 0, 0, 1, 0, 0); g.font = '600 21px "Avenir Next", "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = '#f7f3e8e0'; g.fillStyle = '#465a3f';
+    for (const [name, kind, x, z] of this.world.data.map?.names ?? []) {
+      const dx = (x - p.x) * k, dz = (z - p.z) * k, u = dx * c0 - dz * s0, q = dx * s0 + dz * c0; if (kind === 'town' || Math.hypot(u, q) > 130) continue;
+      g.strokeText(name, 180 + u, 180 + q); g.fillText(name, 180 + u, 180 + q);
+    }
+    g.setTransform(1, 0, 0, 1, 180, 180); this.pointer(g);
     const v = new THREE.Vector3();
     this.bubbles = this.bubbles.filter(b => {
       b.left -= dt; v.copy(b.at).project(camera);

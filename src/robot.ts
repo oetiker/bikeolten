@@ -16,13 +16,13 @@ export async function robot(world: World, budget = 50): Promise<{ streets: numbe
     if (r.k === 'steps') continue;
     if (performance.now() - start > budget * 1000) { finished = false; break; }
     const n = r.p.length / 3, a = [0, 1, 2].map(i => r.p[i]);
-    if (!world.inside(a[0], a[2], 20) || world.blocked(a[0], a[2], a[1])) continue;
+    if (!world.rideable(a[0], a[2], 20) || world.blocked(a[0], a[2], a[1])) continue;
     streets++; what = '';
     bike.place(a[0], a[1], a[2], Math.atan2(r.p[3] - a[0], r.p[5] - a[2]));
     let goal = 1, still = 0, time = 0;
     while (goal < n && !what) {
       const x = r.p[goal * 3], z = r.p[goal * 3 + 2], dx = x - bike.position.x, dz = z - bike.position.z, d = Math.hypot(dx, dz);
-      if (!world.inside(x, z, 20)) break;
+      if (!world.rideable(x, z, 20)) break;
       if (d < 1.6) { goal++; still = 0; continue; }
       let turn = Math.atan2(dx, dz) - bike.heading; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       const c: Controls = { pedal: Math.abs(turn) > 0.7 && bike.speed > 2.5 ? 0 : 1, brake: Math.abs(turn) > 0.5 && bike.speed > 3 ? 1 : 0, steer: Math.max(-1, Math.min(1, turn * 3)), sprint: false, hop: false };

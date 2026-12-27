@@ -10,6 +10,8 @@ export interface Controls { pedal: number; brake: number; steer: number; sprint:
 export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge' | 'wait';
 
 const GRAVITY = 12;
+/** m/s² at which the bike slows down before the border: from full speed about 25 m. */
+const SOFT = 3.1;
 
 export class Bike {
   readonly group = new THREE.Group();
@@ -24,6 +26,7 @@ export class Bike {
   private braking = 0; private struck = 9; private turned = 0; private first = false; private stand = 0;
   /** Extra movement in the first person: how far the frame is shaken by the road, in metres. */
   shake = 0; swing = 1;
+  private readonly beyond = { x: 0, z: 0 };
   readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4);
 
   /** `bare`: physics only, without anything to look at; for the robot, which takes hundreds of thousands of steps. */
@@ -80,7 +83,9 @@ export class Bike {
     if (this.airborne && h - y > 0.3) return false;
     // Railings: nobody rides off a bridge sideways.
     if (!this.airborne && y - h > 0.5 && this.world.deck(this.position.x, this.position.z, y + 1) !== null) return false;
-    return this.world.inside(x, z, 14);
+    // The border: whoever got past it may only come back.
+    const { border } = this.world, room = border.room(x, z);
+    return room > 0 || room > border.room(this.position.x, this.position.z);
   }
 
   update(dt: number, c: Controls) {
@@ -100,20 +105,34 @@ export class Bike {
       if (c.hop) { this.rise = 4.3; this.airborne = true; this.airTime = 0; p.y += 0.05; }
     }
     this.steer += (c.steer - this.steer) * Math.min(1, dt * 7);
-    const rate = 2.1 / (1 + Math.abs(this.speed) * 0.13) * Math.min(1, Math.abs(this.speed) / 1.4) * Math.sign(this.speed || 1);
-    const turn = this.steer * rate * (this.airborne ? 0.5 : 1);
+    // Before the border the bike slows down by itself, only as far as it heads for it: along the border and back it runs freely.
+    let held = false, aside = 0;
+    if (this.speed && w.border.room(p.x, p.z) < 60) {
+      const way = Math.sign(this.speed), sx = Math.sin(this.heading) * way, sz = Math.cos(this.heading) * way, most = Math.sqrt(2 * SOFT * Math.max(0, w.border.ahead(p.x, p.z, sx, sz, 50) - 0.5)) + 0.02;
+      if (this.speed * way > most) {
+        this.speed = way * Math.max(most, this.speed * way - 10 * dt); held = true; this.onEvent('edge', 1);
+        // Who arrives at an angle is led along the border, who heads straight for it has to turn.
+        const { beyond } = this; w.border.outward(p.x, p.z, beyond);
+        if (way > 0 && this.pedalling) aside = Math.sign(beyond.z * sx - beyond.x * sz) * Math.min(1, Math.max(0, 1 - beyond.x * sx - beyond.z * sz) * 2.5);
+      }
+    }
+    const pace = held && this.pedalling ? Math.max(1.2, Math.abs(this.speed)) : Math.abs(this.speed); // one can turn on the spot there
+    const rate = 2.1 / (1 + pace * 0.13) * Math.min(1, pace / 1.4) * Math.sign(this.speed || 1);
+    const turn = Math.max(-2.1, Math.min(2.1, this.steer * rate + aside)) * (this.airborne ? 0.5 : 1);
     this.heading += turn * dt;
 
     const step = this.speed * dt, nx = p.x + Math.sin(this.heading) * step, nz = p.z + Math.cos(this.heading) * step;
     if (this.free(nx, nz)) { p.x = nx; p.z = nz; this.stuck = Math.max(0, this.stuck - dt); }
     else if (!w.ready(nx + s * 0.6, nz + k * 0.6) || !w.ready(nx - s * 0.5, nz - k * 0.5)) { // the town goes on there, but it is still on its way
       this.speed *= Math.exp(-9 * dt); this.onEvent('wait', 1);
+    } else if (w.border.room(nx, nz) <= 0) { // turned towards the border too late for a soft stop
+      this.speed *= Math.exp(-14 * dt); this.onEvent('edge', 1);
     } else {
       const slideX = this.free(nx, p.z), slideZ = this.free(p.x, nz);
       if (Math.abs(this.speed) > 4) this.onEvent('crash', this.speed);
       if (slideX) p.x = nx; else if (slideZ) p.z = nz;
       this.speed *= slideX || slideZ ? Math.exp(-4 * dt) : -0.25;
-      if (!w.inside(nx, nz, 15) || !w.exists(nx + s * 0.6, nz + k * 0.6)) this.onEvent('edge', 1);
+      if (!w.exists(nx + s * 0.6, nz + k * 0.6)) this.onEvent('edge', 1);
       if (Math.abs(this.speed) > 0.5 || this.pedalling) this.stuck += dt * 2;
     }
 

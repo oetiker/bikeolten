@@ -33,6 +33,7 @@ from kerbs import borders, kerbs, lowered  # noqa: E402
 from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, border, strips  # noqa: E402
 from swissbuildings import RAW, read_layer  # noqa: E402
 import tiles  # noqa: E402
+import town_map  # noqa: E402
 import tunnels  # noqa: E402
 
 options = argparse.ArgumentParser(description=__doc__)
@@ -1554,4 +1555,5 @@ tiles.write(OUT, head, height=((dem - BASE) * 100).round().astype("<u2"), solid=
             kerb=kerb_out.round().astype(int),  # x and z in 1/32 m, height in cm above BASE, lift in mm; 1000 more starts a new line
             objects=objects, signs=signs, tiles=squares,
             arrays={"backHeight": back["height"].round().astype("<u2"), "backColor": np.moveaxis(back["color"], 0, 2)})
+town_map.add(OUT)
 log("written")

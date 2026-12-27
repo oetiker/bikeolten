@@ -16,6 +16,9 @@ coordinates) without `objects`, `signs`, `buildings`, plus
 - `tile: 256`, `tiles: [[i, j], ...]` all that exist, `houses`: number of houses
 - `far: {x0, z0, cols, rows, step: 16}`: coarse surface over the box, samples at cell centres; array `farHeight` u2 in cm above base; `farAerial` u1, a JPEG at 8 m per pixel over the same extent
 - arrays `backHeight`, `backColor` as before.
+- `map: {file, step, names, under}`, and where the world reaches beyond the communes `border` (as surveyed) and `edge` (where the bike stops: 10 m further, more where a street
+  runs along the border), rings [x, z, ...]: added by `tools/town_map.py`, which also writes `map.webp`. All are optional: without them the box is the edge and the map is
+  painted from the loaded tiles.
 
 **Tile**: head = `i`, `j`, `buildings` [[wall, roof, style, front, look?], ...] of this tile, `objects` {kind: [[x, y, z, ...], ...]} and `signs` in absolute coordinates.
 | array | type | content |
@@ -37,7 +40,7 @@ A house belongs to the tile of the middle of its corners' bounding box, a tree, 
 
 ## In the game
 - `World` (src/world.ts) keeps its questions `terrain, deck, surface, blocked, inWater, cobbled, street, nearestRoad, inside, level` with absolute coordinates. Where no tile is
-  loaded: terrain from `far`, `blocked` true. New: `asphalt(x, z)`, `ready(x, z)`, `tile(x, z)`.
+  loaded: terrain from `far`, `blocked` true. New: `asphalt(x, z)`, `ready(x, z)`, `tile(x, z)`. `inside` asks for the box, `rideable` for the border too (src/border.ts).
 - `Tile` (src/tile.ts) is the unpacked file: typed arrays, `cx`, `cz` (= C), `x0`, `z0` (corner).
 - `Tiles` (src/tiles.ts) fetches (src/tile-worker.ts unpacks), decides what is needed, and hands every tile to the layers:
 
