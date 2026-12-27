@@ -15,7 +15,7 @@ type Tri = [V3, V3, V3];
 interface Model { walls: Tri[]; roofs: Tri[] }
 
 /** Triangles of the model that reach above this height give way to the buildings here; what stays lower (podium, sheds) the tiles go on drawing. */
-const HIDE: Record<string, number> = { stadthaus: 411.6, silo: 411, highrise: 0, stmartin: 0, chapel: 0, stadtkirche: 0 };
+const HIDE: Record<string, number> = { stadthaus: 0, silo: 411, highrise: 0, stmartin: 0, chapel: 0, stadtkirche: 0 };
 /** Metres from the camera within which small parts are drawn; beyond it they would be thinner than a pixel and flicker. */
 const NEAR = 240;
 
@@ -166,53 +166,62 @@ const top = (t: Tri) => Math.max(t[0][1], t[1][1], t[2][1]);
 
 // --- the buildings ------------------------------------------------------------------------
 
-/** Tower of the town hall: ten rows of windows in a grid of concrete, on free blades above the podium (roof at 405.5 m). */
+/**
+ * Town hall: a tower on slanting legs above a wide flat base. Counted and measured in two photos from the street (dev/photo/street.py): ten storeys, six
+ * fields on the long sides, four on the south side. In front of the closed core hangs a lattice of concrete, 1.1 m deep. Heights count from the roof of the base.
+ */
 function stadthaus(b: Builder) {
-  const NE: P2 = [-249.4, -63.4], SE: P2 = [-248.2, -35.3], SW: P2 = [-263.3, -34.6], NW: P2 = [-264.4, -62.8], G = 405.5, h = (y: number) => y - G;
-  const cream = paint(0xf2e6d0), frame = paint(0xefe2cb, Skin.Plaster, 0.94), inner = paint(0xdccfb9, Skin.Paint, 0.74), blind = paint(0xdfd2bc, Skin.Paint, 0.8), roof = paint(0x8f8d88, Skin.Stone);
-  const { main, fine } = b, low = h(412.3), first = h(413.2), ROW = 3.2, rows = 10, high = h(445.2), edge = h(446.3), DEEP = 0.75;
-  let n = 0;
-  /** Bays of 3.5 m from s0 on: bands and fins stand out, behind them two small openings, a shelf and a large pane. In every photo nearly all
-   *  blinds are down on the long sides: the small dark openings above them make the pattern one knows. */
-  const grid = (f: Frame, s0: number, bays: number, closed: number) => {
-    const w = 3.5, s1 = s0 + bays * w;
-    for (let r = 0; r <= rows; r++) main.box(f, s0, s1, first + r * ROW - (r ? 0.32 : first - low), first + r * ROW + (r < rows ? 0.2 : 0), -DEEP, 0, frame, r ? 'lr' : 'lrb');
-    for (let i = 0; i <= bays; i++) { const s = s0 + i * w; main.box(f, s - 0.15, s + 0.15, low, high, -DEEP, -0.06, frame, 'tb'); }
-    for (let r = 0; r < rows; r++) for (let i = 0; i < bays; i++) {
-      const a = s0 + i * w + 0.15, z = a + w - 0.3, v0 = first + r * ROW + 0.2, v1 = v0 + ROW - 0.52, shelf = v1 - 0.78, d = -DEEP, mid = (a + z) / 2, flat_ = (x0: number, x1: number, y0: number, y1: number, p: Paint) => main.quad(f, [x0, y0, d], [x1, y0, d], [x1, y1, d], [x0, y1, d], p);
-      main.box(f, a, z, shelf, shelf + 0.24, d, d + 0.3, inner, 'lr');
-      flat_(mid - 0.22, mid + 0.22, shelf + 0.24, v1, inner);
-      for (const [x0, x1] of [[a, mid - 0.22], [mid + 0.22, z]]) b.pane(f, rect(x0, x1, shelf + 0.24, v1), d, { kind: -1 });
-      const chance = Math.abs(Math.sin(++n * 91.7) * 4375.85) % 1;
-      if (chance < closed) flat_(a, z, v0, shelf, blind);
-      else b.pane(f, rect(a, z, v0, shelf), d, { kind: closed > 0.9 || n % 4 === 0 ? 0 : -1, room: [w, 3, 5, 0.9 + (shelf - v0) / 2] });
-      fine.box(f, mid - 0.05, mid + 0.05, v0, shelf, d, d + 0.09, inner, 'tb');
+  const G = 405.5, h = (y: number) => y - G, { main, fine } = b, OUT = 1, DEEP = 1.1, IN = 0.45;
+  const cream = paint(0xeee6d7), frame = paint(0xf0e8d9, Skin.Plaster, 0.96), blind = paint(0xb9b6af, Skin.Paint, 0.66), roof = paint(0x8f8d88, Skin.Stone), shade = paint(0xcfc7b8, Skin.Plaster, 0.6), white = paint(0xe9e8e4, Skin.Paint);
+  // The core: the surveyed outline of the roof, a little narrower on the long sides, as both photos want it.
+  const long = side([-248.2, -35.3], [-249.4, -63.4], G), wE = span([-248.2, -35.3], [-249.4, -63.4]), at = (s: number, d: number): P2 => { const p = long.at(s, 0, d); return [p[0], p[2]]; };
+  const SE = at(0, -IN), NE = at(wE, -IN), NW = at(wE, IN - 15.1), SW = at(0, IN - 15.1), wN = 15.1 - 2 * IN;
+  const E = side(SE, NE, G), N = side(NE, NW, G), W = side(NW, SW, G), S = side(SW, SE, G);
+  const low = h(411.2), first = h(412.4), ROW = 3.215, rows = 10, high = first + rows * ROW + 0.2, edge = h(446.3), BAND = 0.26, SLOT = 0.56, RAIL = 0.92, SHELF = 2.42, LID = 2.62;
+  const deep = paint(0xe6ddcd, Skin.Plaster, 0.72), dim = paint(0x4d4b48, Skin.Paint, 0.7); let n = 0;
+  const chance = () => Math.abs(Math.sin(++n * 91.7) * 4375.85) % 1;
+  const flat_ = (f: Frame, x0: number, x1: number, y0: number, y1: number, d: number, p: Paint) => main.quad(f, [x0, y0, d], [x1, y0, d], [x1, y1, d], [x0, y1, d], p);
+  /** Fields from s0 on. Each storey from below: edge of the floor, a slot, the parapet, the window, a shelf as deep as the lattice, two small openings. */
+  const lattice = (f: Frame, s0: number, bays: number, w: number, closed: number) => {
+    const s1 = s0 + bays * w, B = OUT - DEEP;
+    for (let r = 0; r < rows; r++) {
+      const y = first + r * ROW;
+      main.box(f, s0, s1, y, y + BAND, B, OUT, frame, 'lr'); main.box(f, s0, s1, y + SLOT, y + RAIL, OUT - 0.14, OUT, frame, 'lr'); main.box(f, s0, s1, y + SHELF, y + LID, B, OUT, deep, 'lrf'); flat_(f, s0, s1, y + SHELF, y + LID, OUT, frame);
+      for (let i = 0; i < bays; i++) {
+        const a = s0 + i * w, z = a + w, mid = (a + z) / 2, top = y + SHELF, c = chance(), down = c < closed ? y + RAIL - 0.1 : c < closed + (1 - closed) * 0.4 ? top - 0.35 - c % 0.1 * 7 : top;
+        main.box(f, mid - 0.1, mid + 0.1, y + LID, y + ROW, B, OUT - 0.02, frame, 'tb'); main.box(f, mid - 0.1, mid + 0.1, y + BAND, y + SLOT, OUT - 0.14, OUT - 0.02, frame, 'tb');
+        flat_(f, a, z, y + LID, y + ROW, B, dim);
+        if (down < top) flat_(f, a, z, down, top, B, blind);
+        b.pane(f, rect(a, z, y + BAND, down), B, { kind: n % 3 ? -1 : 0, room: [w, 3, 5, 1.1] });
+        for (const s of [a + w * 0.36, a + w * 0.64]) fine.box(f, s - 0.05, s + 0.05, y + BAND, top, B, B + 0.08, white, 'tb');
+      }
     }
-  };
-  const E = side(SE, NE, G), N = side(NE, NW, G), S = side(SW, SE, G), wE = span(SE, NE), wN = span(NE, NW), W = side(NW, SW, G), BLANK = 6.9;
-  // The closed corner at the south end of both long sides, flush with the parapet.
-  for (const [f, s0, s1] of [[E, 0, BLANK], [W, wE - BLANK, wE]] as const) {
-    main.quad(f, [s0, low, 0], [s1, low, 0], [s1, edge, 0], [s0, edge, 0], cream);
-    const s = s0 ? s0 : s1; main.quad(f, [s, low, -DEEP], [s, low, 0], [s, edge, 0], [s, edge, -DEEP], frame);
+    main.box(f, s0, s1, high - 0.2, high, 0, OUT, frame, 'lr');
+    for (let i = 1; i < bays; i++) main.box(f, s0 + i * w - 0.1, s0 + i * w + 0.1, first, high, B, OUT - 0.01, frame, 'tb');
+    for (const [s, e, open] of [[s0, s0 + 0.1, 'l'], [s1 - 0.1, s1, 'r']] as const) { main.box(f, s, e, first, high, B, OUT, frame, 'tb' + open); const x = open === 'l' ? s0 : s1; if (open === 'l') main.quad(f, [x, first, 0], [x, first, OUT], [x, high, OUT], [x, high, 0], cream); else main.quad(f, [x, first, OUT], [x, first, 0], [x, high, 0], [x, high, OUT], cream); }
+      };
+  const BAY = 3.6, BLANK = wE - 6 * BAY, SIDE = 3.3, REST = (wN - 4 * SIDE) / 2;
+  lattice(E, BLANK, 6, BAY, 0.62); lattice(W, 0, 6, BAY, 0.8); lattice(S, REST, 4, SIDE, 0.3);
+  // The core where the lattice leaves it free: the closed corners with a joint at every storey, the beam below, the parapet set back above.
+  for (const [f, l, s0, s1] of [[E, wE, 0, BLANK], [W, wE, wE - BLANK, wE], [S, wN, 0, REST], [S, wN, wN - REST, wN]] as const) {
+    flat_(f, s0, s1, first, high, 0, cream);
+    if (s1 - s0 > 1) for (let r = 0; r <= rows; r++) for (const y of [0, 0.14]) fine.box(f, s0 + 0.05, s1 - 0.05, h(412.62) + r * ROW + y, h(412.65) + r * ROW + y, 0, 0.045, paint(0x8d877c, Skin.Paint, 0.7), 'lrtb');
+    if (!s0 || f === W) { flat_(f, 0, l, low, first, 0, cream); flat_(f, 0, l, high, edge, 0, cream); }
   }
-  const rest = (wE - BLANK - 21) / 2; grid(E, BLANK + 0.05, 6, 0.97); grid(W, rest, 6, 0.94); grid(S, (wN - 14) / 2, 4, 0.3);
-  for (const [f, s0, s1] of [[E, BLANK + 21.1, wE], [W, 0, rest], [S, 0, (wN - 14) / 2], [S, (wN + 14) / 2, wN]] as const) main.quad(f, [s0, low, 0], [s1, low, 0], [s1, high, 0], [s0, high, 0], cream);
   // Staircase end: closed, with panels between two dark slits.
-  const L = [6.35, 11.1], v0 = h(413.9), v1 = h(444.9), step = (v1 - v0) / rows;
+  const L = [5.95, 10.7], v0 = h(413.9), v1 = h(444.9), step = (v1 - v0) / rows;
   b.wall(N, rect(0, wN, low, edge), [{ at: rect(L[0], L[1], v0, v1), deep: 0.45, edge: paint(0x77736b, Skin.Paint, 0.6) }], 0, cream);
   for (let r = 0; r < rows; r++) {
     const y = v0 + r * step, p0 = L[0] + 0.72, p1 = L[1] - 0.72;
     b.pane(N, rect(L[0], p0, y, y + step), -0.45); b.pane(N, rect(p1, L[1], y, y + step), -0.45); b.pane(N, rect(p0, p1, y + step - 0.42, y + step), -0.45, { room: [4, 3, 4, 2.6] });
     main.box(N, p0, p1, y, y + step - 0.42, -0.45, -0.1, frame);
   }
-  // Roof with a parapet set back above the windows, so that a line of shade runs below it.
+  // Roof behind a parapet.
   const c = (p: P2, y: number): V3 => [p[0], y, p[1]];
   b.face([c(SE, 445.7), c(NE, 445.7), c(NW, 445.7), c(SW, 445.7)], roof);
-  b.face([c(SE, 412.3), c(SW, 412.3), c(NW, 412.3), c(NE, 412.3)], paint(0xcfc7b8, Skin.Plaster, 0.6));
-  for (const [f, s0, s1] of [[E, BLANK, wE], [W, 0, wE - BLANK], [S, 0, wN]] as const) { main.box(f, s0, s1, high + 0.12, edge, -0.65, -0.35, cream); main.quad(f, [s0, high, 0], [s1, high, 0], [s1, high, -0.8], [s0, high, -0.8], frame); }
-  main.box(N, 0, wN, high + 0.12, edge, -0.35, 0, cream, 'f');
-  for (const f of [E, W]) { const s0 = f === E ? 0 : wE - BLANK; main.box(f, s0, s0 + BLANK, high, edge, -0.35, 0, cream, 'f'); }
-  // On the roof: a hall with a slanted roof, a box that opens upwards on a smaller foot, a tall chimney, a wedge, the mast.
+  b.face([c(SE, 411.2), c(SW, 411.2), c(NW, 411.2), c(NE, 411.2)], shade);
+  for (const [f, l] of [[E, wE], [W, wE], [S, wN], [N, wN]] as const) main.box(f, 0, l, high, edge, -0.35, 0, cream, 'f');
+  // On the roof: a hall with a slanted roof, a box that opens upwards on a smaller foot, a tall chimney, a wedge.
   const top_ = h(445.7), A = side([-251.2, -39.1], [-251.6, -48.4], G), metal = paint(0x858b8f, Skin.Stone);
   b.wall(A, [[0, top_], [9.3, top_], [9.3, h(449.7)], [6.3, h(449.7)], [0, h(452.3)]], [{ at: rect(6.4, 8.6, h(446.8), h(448.5)), deep: 0.3, glass: { kind: -1 } }], 0, cream);
   b.prism(A, [[0, top_], [9.3, top_], [9.3, h(449.7)], [6.3, h(449.7)], [0, h(452.3)]], -9.3, -0.001, cream, i => i === 2 || i === 3 ? metal : cream);
@@ -222,24 +231,74 @@ function stadthaus(b: Builder) {
   for (const [s0, s1, d0, d1] of [[0, 6.5, -0.3, 0], [0, 6.5, -6.4, -6.1], [0, 0.3, -6.1, -0.3], [6.2, 6.5, -6.1, -0.3]]) { main.box(B, s0, s1, h(449.2), lid, d0, d1, cream, 'b'); main.quad(B, [s0, h(449.2), d0], [s1, h(449.2), d0], [s1, lid, d0], [s0, lid, d0], cream); }
   const C = side([-256.8, -57.1], [-256.9, -58.6], G); main.box(C, 0, 1.5, top_, h(454.3), -2.9, 0, cream); main.quad(C, [0, top_, -2.9], [1.5, top_, -2.9], [1.5, h(454.3), -2.9], [0, h(454.3), -2.9], cream);
   b.prism(side([-252.6, -58.6], [-252.8, -62.4], G), [[0, top_], [3.7, top_], [3.7, h(446.3)], [0, h(449)]], -6.6, 0, cream, i => i === 2 ? metal : cream);
-  b.lathe(-259.6, -56.9, [[0.11, 445.7], [0.1, 454], [0.06, 463.3]], 6, paint(0x8a8d90, Skin.Metal)); b.lathe(-259.6, -56.9, [[0.5, 456.4], [0.5, 456.6]], 6, paint(0x8a8d90, Skin.Metal), 0, false, fine);
-  // Blades, deeper above than below, and behind them the glazed hall.
-  for (const f of [E, W]) for (let i = 0; i < 5; i++) {
-    const s = (f === E ? 2.2 : wE - 2.2 - 4 * 6.05) + i * 6.05, q: [number, number][] = [[-0.1, 0], [-0.1, low], [-3, low], [-2.1, 0]];
-    for (const x of [s - 0.42, s + 0.42]) main.quad(f, [x, 0, q[0][0]], [x, low, q[1][0]], [x, low, q[2][0]], [x, 0, q[3][0]], cream);
-    main.quad(f, [s - 0.42, 0, -0.1], [s + 0.42, 0, -0.1], [s + 0.42, low, -0.1], [s - 0.42, low, -0.1], cream); main.quad(f, [s - 0.42, 0, -2.1], [s + 0.42, 0, -2.1], [s + 0.42, low, -3], [s - 0.42, low, -3], cream);
+  // Mast with a Swiss flag. The place comes from both street photos; in the photos the flag shows the arms of the town.
+  const steel = paint(0x8a8d90, Skin.Metal), M: P2 = [-256.05, -56.85], red = paint(0xc8242b, Skin.Paint), cross = paint(0xf4f3ef, Skin.Paint), fold = [0, 6, 13, 19, 26, 32].map(k => k / 32 * 2.6);
+  b.lathe(M[0], M[1], [[0.09, 445.7], [0.07, 463.3]], 6, steel);
+  const F = side(M, [M[0] - 0.55, M[1] + 0.835], 463.1 - 2.6), wave = (s: number) => 0.16 * Math.sin(s * 2.6) * Math.min(1, s);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+    const p = (i === 2 && j > 0 && j < 4) || (j === 2 && i > 0 && i < 4) ? cross : red, q = (s: number, v: number): V3 => [s + 0.1, v - 0.12 * s, wave(s)], o = [q(fold[i], fold[j]), q(fold[i + 1], fold[j]), q(fold[i + 1], fold[j + 1]), q(fold[i], fold[j + 1])];
+    main.quad(F, o[0], o[1], o[2], o[3], p); main.quad(F, o[1], o[0], o[3], o[2], p);
   }
-  // The podium of the model has a hole where the tower stands: a slab closes it, a step above the planted roof around it.
-  main.box(E, -0.8, wE + 0.8, -0.3, 0.14, -wN - 0.8, 0.8, paint(0xaaa59b, Skin.Stone), 'b'); main.box(side(NW, SW, G), -0.8, wE + 0.8, -0.3, 0.14, -0.5, 0.8, paint(0xaaa59b, Skin.Stone), 'bt');
+  // Legs: thick plates across the tower, upright outside, slanting inside: 3.1 m wide below the tower, 2.4 m at the foot.
+  for (const f of [E, W]) for (let i = 0; i < 5; i++) {
+    const s = f === E ? 0.62 + i * 6.2 : wE - 0.62 - 0.88 - i * 6.2, z = s + 0.88, foot = -0.2, o = -0.12;
+    main.quad(f, [s, foot, o - 2.4], [s, foot, o], [s, low, o], [s, low, o - 3.1], cream); main.quad(f, [z, foot, o], [z, foot, o - 2.4], [z, low, o - 3.1], [z, low, o], cream);
+    flat_(f, s, z, foot, low, o, cream); main.quad(f, [z, foot, o - 2.4], [s, foot, o - 2.4], [s, low, o - 3.1], [z, low, o - 3.1], cream);
+  }
+  // Glazed hall behind the legs.
   const wall = paint(0x8d867a, Skin.Plaster, 0.55);
-  for (const [f, w, inset, from] of [[E, wE, 4.3, 4], [W, wE, 4.3, 3.5], [N, wN, 3.5, 4.3], [S, wN, 4, 4.3]] as const) {
-    const a = from, z = w - (f === E ? 3.5 : f === W ? 4 : 4.3), k = Math.round((z - a) / 3.2), u = (z - a) / k;
-    b.wall(f, rect(a, z, 0, low), Array.from({ length: k }, (_, i) => ({ at: rect(a + i * u + 0.3, a + (i + 1) * u - 0.3, 0.35, 4.6), deep: 0.25, glass: { kind: -1, bars: 2, rows: 2 } })), -inset, wall);
+  for (const [f, w, inset, from, to] of [[E, wE, 3.9, 4, 3.5], [W, wE, 3.9, 3.5, 4], [N, wN, 3.5, 3.9, 3.9], [S, wN, 4, 3.9, 3.9]] as const) {
+    const a = from, z = w - to, k = Math.round((z - a) / 3.2), u = (z - a) / k;
+    b.wall(f, rect(a, z, -0.2, low), Array.from({ length: k }, (_, i) => ({ at: rect(a + i * u + 0.15, a + (i + 1) * u - 0.15, 0.2, low - 0.5), deep: 0.2, glass: { kind: -1, bars: 2, rows: 2 } })), -inset, wall);
   }
   // The open stairs at the staircase end.
-  main.box(N, 8.9, 9.5, 0, h(413.4), 0, 3.4, cream);
-  for (const [y, s0, s1] of [[1.9, 5.8, 8.9], [4.2, 5.8, 8.9]]) { main.box(N, s0, s1, y, y + 1.05, 3.2, 3.4, cream); main.box(N, s0, s1, y, y + 0.2, 0.05, 3.2, frame); }
-  for (const [y0, y1] of [[0.4, 1.9], [2.6, 4.2], [4.9, 6.6]]) main.beam(N.at(9.5, y0 + 0.5, 3.1), N.at(13, y1 + 0.5, 3.1), 0.16, 1.05, [0, 1, 0], cream);
+  main.box(N, 8.5, 9.1, -0.2, h(413.4), 0, 3.4, cream);
+  for (const y of [1.9, 4.2]) { main.box(N, 5.4, 8.5, y, y + 1.05, 3.2, 3.4, cream); main.box(N, 5.4, 8.5, y, y + 0.2, 0.05, 3.2, frame); }
+  for (const [y0, y1] of [[0.4, 1.9], [2.6, 4.2], [4.9, 6.6]]) main.beam(N.at(9.1, y0 + 0.5, 3.1), N.at(12.6, y1 + 0.5, 3.1), 0.16, 1.05, [0, 1, 0], cream);
+  townHallBase(b, cream, shade, steel);
+}
+
+/** The base of the town hall: a flat roof with a white parapet, on pairs of blue columns, the glass front set back behind them; on it the council hall. */
+function townHallBase(b: Builder, cream: Paint, shade: Paint, steel: Paint) {
+  const { main, fine } = b, SE: P2 = [-242, -27.8], NE: P2 = [-244, -71.1], NW: P2 = [-298.4, -68.6], SW: P2 = [-283.7, -25.9], TOP = 405.55, LOW = 403.7, LAWN = 405.3;
+  const blue = paint(0x1c4f78, Skin.Paint), green = paint(0x666e50, Skin.Paint), grey = paint(0x9b9d9c, Skin.Metal), dark = paint(0x25292c, Skin.Paint), high = LOW + 0.02;
+  // Fronts as seen from outside: ends, how far the glass stands back, middles of the pairs of columns.
+  const fronts: { a: P2; z: P2; back: number; pairs: number[] }[] = [
+    { a: SE, z: NE, back: 2, pairs: Array.from({ length: 7 }, (_, i) => 0.38 + i * 7.09) }, { a: NE, z: NW, back: 0, pairs: [] },
+    { a: NW, z: SW, back: 2, pairs: Array.from({ length: 6 }, (_, i) => 45.16 - 7.1 * (i + 1)) }, { a: SW, z: SE, back: 0.9, pairs: Array.from({ length: 6 }, (_, i) => 0.4 + i * 6.95) }];
+  const line = fronts.map(q => { const f = side(q.a, q.z, 0), p = f.at(0, 0, -q.back); return { p: [p[0], p[2]] as P2, r: f.r }; });
+  /** Corner of the glass where front i begins. */
+  const corner = (i: number): P2 => { const a = line[(i + 3) % 4], z = line[i], k = a.r[0] * z.r[1] - a.r[1] * z.r[0], t = ((z.p[0] - a.p[0]) * z.r[1] - (z.p[1] - a.p[1]) * z.r[0]) / k; return [a.p[0] + a.r[0] * t, a.p[1] + a.r[1] * t]; };
+  const y3 = (p: P2, y: number): V3 => [p[0], y, p[1]], glass = [0, 1, 2, 3].map(corner);
+  fronts.forEach((q, i) => {
+    const f = side(q.a, q.z, 0), l = span(q.a, q.z), g0 = glass[i], g1 = glass[(i + 1) % 4], g = side(g0, g1, 0), w = span(g0, g1), foot = b.foot(q.a, q.z), quad = (d: number, v0: number, v1: number, p: Paint) => main.quad(f, [0, v0, d], [l, v0, d], [l, v1, d], [0, v1, d], p);
+    if (!q.back) { quad(0, foot - 0.5, TOP, cream); main.box(f, 0, l, LAWN - 0.05, TOP, -0.35, 0, cream, 'fb'); main.quad(f, [l, LAWN - 0.05, -0.35], [0, LAWN - 0.05, -0.35], [0, TOP, -0.35], [l, TOP, -0.35], cream); return; }
+    main.box(f, 0, l, LOW, TOP, -0.35, 0, cream, 'b'); main.quad(f, [l, LAWN - 0.05, -0.35], [0, LAWN - 0.05, -0.35], [0, TOP, -0.35], [l, TOP, -0.35], cream);
+    b.face([y3(q.a, LOW), y3(g0, LOW), y3(g1, LOW), y3(q.z, LOW)], shade);
+    for (let s = 14.9; s < l - 3; s += 14.2) fine.box(f, s - 0.015, s + 0.015, LOW, TOP, 0, 0.03, dark, 'lrtb');
+    for (const m of q.pairs) for (const s of [m - 0.29, m + 0.29]) { const p = f.at(s, 0, -0.24); b.lathe(p[0], p[2], [[0.13, b.ground(p[0], p[2]) - 0.3], [0.13, high]], 8, blue); }
+    // Glass between grey posts, a dark panel below, two rails.
+    const n = Math.round(w / 1.74), u = w / n, sill = foot + 1, rail = LOW - 0.85;
+    main.quad(g, [0, foot - 0.5, 0], [w, foot - 0.5, 0], [w, sill, 0], [0, sill, 0], dark);
+    for (let k = 0; k < n; k++) b.pane(g, rect(k * u, (k + 1) * u, sill, high), 0, { kind: -1, room: [u * 4, 3.4, 7, 2.2] });
+    for (let k = 0; k <= n; k++) main.box(g, k * u - 0.05, k * u + 0.05, foot - 0.4, high, 0, 0.1, grey, 'tb');
+    for (const [v, t] of [[foot + 0.12, 0.05], [sill, 0.05], [rail, 0.04]]) main.box(g, 0, w, v - t, v + t, 0, 0.07, grey, 'lr');
+    // Thin railing behind the parapet.
+    for (const v of [TOP + 0.24, TOP + 0.48]) fine.box(f, 0.5, l - 0.5, v - 0.02, v + 0.02, -0.52, -0.48, steel, 'lr');
+    for (let k = 0, m = Math.round(l / 2.5); k <= m; k++) { const s = 0.5 + (l - 1) * k / m; fine.box(f, s - 0.025, s + 0.025, LAWN, TOP + 0.5, -0.53, -0.47, steel, 'b'); }
+  });
+  // Doors in the recess of the model on the east side; without any lettering.
+  const D = side(glass[0], glass[1], 0), y0 = b.foot(SE, NE);
+  main.box(D, 15.4, 19.4, LOW - 0.75, LOW, 0, 0.35, dark, 't'); for (const s of [15.4, 16.7, 18, 19.3]) main.box(D, s, s + 0.1, y0 - 0.2, LOW - 0.75, 0, 0.16, dark, 'tb');
+  b.face([y3(SE, LAWN), y3(NE, LAWN), y3(NW, LAWN), y3(SW, LAWN)], green);
+  // Paving below the tower, a step above the planted roof.
+  const P = side([-248.2, -35.3], [-249.4, -63.4], LAWN); main.box(P, -0.8, 28.9, 0, 0.12, -15.9, 0.8, paint(0xaaa59b, Skin.Stone), 'b');
+  // Council hall with its slanting roof, the window at the east end of the south wall.
+  const hall: [P2, number][] = [[[-282.2, -39.6], 411.2], [[-272.8, -40], 411.2], [[-269.2, -53.9], 407.3], [[-286.6, -53.2], 407.3]];
+  hall.forEach(([p, y], i) => { const [q, z] = hall[(i + 1) % 4], f = side(p, q, 0), l = span(p, q); b.wall(f, [[0, LAWN - 0.1], [l, LAWN - 0.1], [l, z], [0, y]], i ? [] : [{ at: rect(l * 0.7, l * 0.92, 408.25, 409.85), deep: 0.25, glass: { kind: -1 } }], 0, cream); });
+  b.face(hall.map(([p, y]) => y3(p, y)), paint(0x8f8d88, Skin.Stone));
+  // Mast at the edge of the roof, without a flag.
+  const p = side(SE, NE, 0).at(16.4, 0, -0.7); b.lathe(p[0], p[2], [[0.07, LAWN], [0.05, 414.1]], 6, cream);
 }
 
 /** St. Martin: nave and aisles of the model, front and towers by hand. s runs along the front from the south tower, d out of it. */

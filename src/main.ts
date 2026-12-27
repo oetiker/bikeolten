@@ -56,7 +56,7 @@ async function main() {
   const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, life.layer, ground.far]);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group, new Landmarks(world).group, new Riverside(world).group);
 
-  if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); }
+  if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.
   if (device.near) for (const t of world.loaded) for (const _ of life.layer.attach(t));
   else { step('tiles'); tiles.finish(); }

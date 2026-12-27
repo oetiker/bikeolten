@@ -29,6 +29,10 @@ export class Buildings implements Layer {
   /** Town numbers of the houses that src/facade.ts draws. */
   private detailed: ReadonlySet<number> = new Set();
   private walls = this.wallMaterial(); private roofs = this.roofMaterial();
+  /** Whether src/town-buildings.ts draws the marked buildings; without the detailed fronts (device `safe`) the tiles go on doing it. */
+  private shaped = false;
+  /** Device `safe`: the marked buildings of a tile as plain boxes, seen while the tile is not drawn, because far.bin leaves these buildings out. */
+  private boxes = new Map<Tile, THREE.Mesh>();
   /** Rectangles around the tunnels, where cellars must not hang into the tube. */
   private bored: number[][];
 
@@ -46,12 +50,29 @@ export class Buildings implements Layer {
     if (left.size < all.length) for (const t of some) t.signs = t.signs.filter(s => left.has(s));
     this.detailed = fronts.ids; this.group.add(fronts.group);
     const special = tiles.filter(t => t.buildings.some(b => b[5]));
+    this.shaped = true;
     if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
+  }
+
+  /** Instead of `facades` where there are no detailed fronts: keeps the marked buildings in sight beyond the tiles. */
+  plain(tiles: Tile[]) {
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, vertexColors: true, side: THREE.DoubleSide }), c = new THREE.Color();
+    for (const t of tiles) {
+      const pos: number[] = [], col: number[] = [];
+      const take = (from: Int16Array, id: Uint16Array, which: 0 | 1) => id.forEach((v, i) => {
+        const b = t.buildings[v & 0x7fff]; if (!b[5]) return;
+        pos.push(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]); col.push(...c.setHex(b[which]).toArray());
+      });
+      take(t.wallPos, t.wallId, 0); take(t.roofPos, t.roofId, 1); if (!pos.length) continue;
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const mesh = new THREE.Mesh(g, m); mesh.scale.setScalar(0.05); mesh.position.set(t.cx, this.world.data.base, t.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
+      this.boxes.set(t, mesh); this.group.add(mesh);
+    }
   }
 
   *attach(tile: Tile): Generator<void> {
     const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = new Set([...taken(tile), ...castleHouses(tile)]); this.meshes.set(tile, []);
-    const special = list.some(b => b[5]);
+    const special = this.shaped && list.some(b => b[5]);
     /** Whether src/town-buildings.ts draws something else in place of the triangle that corner i belongs to. */
     const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; return TownBuildings.hides(list[id[i] & 0x7fff][5], base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05); };
     const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
@@ -111,11 +132,13 @@ export class Buildings implements Layer {
     g.setAttribute('position', new THREE.BufferAttribute(four(roofPos), 4)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
     g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(four(planes.plane), 4, true));
     this.add(tile, g, this.roofs, base);
+    const box = this.boxes.get(tile); if (box) box.visible = false;
   }
 
   detach(tile: Tile) {
     for (const mesh of this.meshes.get(tile) ?? []) { this.group.remove(mesh); mesh.geometry.dispose(); }
     this.meshes.delete(tile);
+    const box = this.boxes.get(tile); if (box) box.visible = true;
   }
 
   /** `Bores.lift` for corners measured from the middle of a tile. */
