@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { INSTANCE, J, PART, body, clock, materials } from './body';
+import { J, PART, ROW, materials, nobody, shapes } from './body';
+import { LEG_X, REST, SHOULDER_X } from './figure';
 import { random } from './kit';
 import type { Road, World } from './world';
 
@@ -8,53 +9,63 @@ const clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep, wrap =
 type Rnd = () => number;
 
 /** What a person looks like; constant for life. Colours are sRGB numbers, the shader unpacks them. */
-interface Look { size: number; fat: number; shape: number; head: number; mask: number; hem: number; code: number; ink: number[]; stoop: number; stick: boolean; pram: boolean; old: boolean; child: boolean }
+interface Look {
+  size: number; fat: number; fem: number; kid: number; age: number; head: number; parts: number[]; flags: number[]; hem: number; style: number; seed: number; loose: number; hat: number;
+  ink: number[]; tights: number; trait: number[]; stoop: number; stick: boolean; pram: boolean; old: boolean; child: boolean; pockets: boolean; strap: boolean;
+}
 
-const SKINS = [0xe6b999, 0xdba786, 0xe4bb9d, 0xcf9c77, 0xe6b999, 0xdcab88, 0xd39f7a, 0xe8c1a5, 0xc48f6a, 0xb57f58, 0x8a5a3c, 0x63402c, 0xdaa886, 0xe2b394];
-const HAIRS = [0x2a1d15, 0x4a3222, 0x6b4a2e, 0x14100e, 0x8a6239, 0xb48a55, 0x3a2719, 0x7c3f22], GREY = [0xb9b6b0, 0x8f8c88, 0xdedbd4, 0x6f6b67];
-const COATS = [0x2b3544, 0x5a2f2a, 0x9a8466, 0x3d4a38, 0x24262a, 0x8c3b33, 0xb99a4a, 0x574a66, 0x6d7f88, 0xcfc6b5, 0x2f5560, 0x7d7468, 0x3a3f58, 0x9a5a3a], SHIRTS = [0xe8e6df, 0x9fb4c6, 0x3b4c63, 0xb5533f, 0x6e8a74, 0xd8c9a8, 0x2a2c30, 0xc98f96, 0x54708c, 0xdcb95a];
-const TROUSERS = [0x2c3a50, 0x3e4e66, 0x26282c, 0x5b5246, 0x8a7c66, 0x3a3c40, 0x55616b, 0x1e222b, 0x6a5a4a], SKIRTS = [0x2a2d38, 0x6b3038, 0x4a5a4a, 0x8a6f52, 0x37475e, 0x5a4660], SHOES = [0x1c1a19, 0x4a3323, 0xd9d6cf, 0x2d3440, 0x6b4a30, 0x8a8a88];
-const WARM = [0xa83c36, 0xd8a93c, 0x36506e, 0xe3ddcd, 0x5c7a5c, 0x7a4a66, 0x30343a, 0xc56a3a], BAGS = [0x3a2c22, 0x23262b, 0x7a5236, 0x37506a, 0x8c3a34, 0x5a6048, 0xb59a70];
+const SKINS = [0xe6b999, 0xdba786, 0xe4bb9d, 0xcf9c77, 0xe6b999, 0xdcab88, 0xd39f7a, 0xe8c1a5, 0xc48f6a, 0xb57f58, 0x8a5a3c, 0x63402c, 0xdaa886, 0xe2b394], DARK = [0x8a5a3c, 0x63402c, 0xb57f58];
+const HAIRS = [0x2a1d15, 0x4a3222, 0x5e4128, 0x17120f, 0x7a5633, 0xa8804c, 0x3a2719, 0x6e3a20, 0xc09a62], GREY = [0xaaa7a1, 0x7f7c78, 0xd2cfc8, 0x5f5b57];
+const COATS = [0x232a35, 0x4a2b27, 0x8f7a5c, 0x343d31, 0x1f2124, 0xa58a5e, 0x40384a, 0x55606a, 0x6f675c, 0x2b3145], JACKETS = [0x26303f, 0x3f4a3a, 0x7d3530, 0x2b2d31, 0x4c5a66, 0x8a7550, 0x305058, 0x5a4636, 0x3a3f58, 0x6a7076], PUFFS = [0x23262c, 0x2d3d52, 0x7d2f2c, 0x4a553f, 0x8d8a80, 0x3a3340, 0xa9803a, 0x2f5058];
+const KNITS = [0x5d6b78, 0x8c8478, 0x343c4c, 0x7a3b35, 0x4d5f4c, 0xb7ab94, 0x2b2c30, 0x6f5a72, 0xa87c48], SHIRTS = [0xd9d7d0, 0x8fa3b5, 0x3b4c63, 0x9c4f40, 0x627a67, 0xcfc2a4, 0x2a2c30, 0xb98a90, 0x54708c];
+const TROUSERS = [0x34435c, 0x44556e, 0x2c2e33, 0x5a5146, 0x8a7e67, 0x404349, 0x566270, 0x2a2f3a, 0x6a5c4b, 0x3a4c68], SKIRTS = [0x262934, 0x5c2d34, 0x424f42, 0x7a644b, 0x33415a, 0x4e3d54], SHOES = [0x1a1817, 0x43301f, 0x2a2f38, 0x5e4229], SPORT = [0xcfccc4, 0x2c3038, 0x7d8288, 0x3c4d66, 0xb9b2a4, 0x6d3633];
+const WARM = [0x8f3530, 0x36506e, 0xc9bfa9, 0x55705a, 0x6d4560, 0x2c3036, 0xa85c36, 0x8b8a86], FELT = [0x2a2726, 0x4a3b2e, 0x6b6257, 0xc2ab7d], BAGS = [0x35281f, 0x212327, 0x6d4a30, 0x35495e, 0x7a3530, 0x525842, 0xa68d66], BRIGHT = [0xb0413a, 0xd2a03a, 0x3a6a94, 0x5c8a5c, 0xc4683c, 0x8a5a8e, 0x3f8088];
 
 function dress(r: Rnd, kind: 'any' | 'child' | 'old' | 'parent'): Look {
-  const from = <T,>(a: T[]) => a[Math.floor(r() * a.length)], has = (p: number) => r() < p, bits: number[] = [];
-  const child = kind === 'child', old = kind === 'old', woman = has(0.5), skin = from(SKINS), dark = [0x8a5a3c, 0x63402c, 0xb57f58].includes(skin);
-  let hair = old || (!child && has(0.12)) ? from(GREY) : dark ? from([0x14100e, 0x1d1613, 0x2a1d15]) : from(HAIRS);
-  const age = old ? 2 : child ? 3 : 0, coat = !child && has(old ? 0.45 : 0.28), summer = !coat && !old && has(0.28), jacket = !coat && !summer && has(0.72);
+  const from = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)], has = (p: number) => r() < p, parts: number[] = [], flags: number[] = [];
+  const child = kind === 'child', old = kind === 'old', woman = has(0.5), skin = from(SKINS), dark = DARK.includes(skin), grey = old || (!child && has(0.14));
+  const hair = grey ? from(GREY) : dark ? from([0x14100e, 0x1d1613, 0x2a1d15]) : from(HAIRS);
+  const what = child ? from(['jacket', 'puffer', 'jumper', 'jumper', 'tee', 'tee'] as const) : old ? from(['coat', 'coat', 'jacket', 'jacket', 'jumper', 'puffer'] as const) : from(['coat', 'coat', 'jacket', 'jacket', 'jacket', 'puffer', 'jumper', 'jumper', 'tee', 'tee'] as const);
+  parts.push(PART[what]); if (what === 'tee') parts.push(PART.arms);
+  const warm = what === 'coat' || what === 'jacket' || what === 'puffer';
   // Hair, then what sits on it.
-  const veil = woman && !child && has(0.05);
-  if (veil) bits.push(PART.headscarf);
+  let hat = 0, line = 0; const veil = woman && !child && has(0.05);
+  if (veil) parts.push(PART.veil);
   else {
-    const style = woman ? from(old ? ['short', 'bob', 'bun', 'curly', 'short'] as const : ['long', 'bob', 'long', 'tail', 'bun', 'short'] as const) : old ? from(['bald', 'short', 'bald'] as const) : has(0.1) && !child ? 'bald' : 'short';
-    const curly = dark && !old && has(0.5) && (style === 'short' || style === 'bob');
-    const hat = has(old ? 0.3 : child ? 0.35 : 0.2) ? (old ? from([PART.hat, PART.cap, PART.beanie]) : child ? from([PART.beanie, PART.cap]) : from([PART.beanie, PART.beanie, PART.cap, PART.hat])) : 0;
-    bits.push(hat && (curly || style === 'bun' || style === 'curly') ? PART.short : curly ? PART.curly : PART[style]); if (style === 'tail' && hat) bits.push(PART.tail);
-    if (hat) bits.push(hat);
+    let style: keyof typeof PART = woman ? from(old ? ['crop', 'bob', 'bun', 'short', 'bob'] as const : child ? ['long', 'tail', 'bob', 'tail', 'mop'] as const : ['long', 'bob', 'long', 'tail', 'bun', 'bob'] as const) : old ? from(['ring', 'crop', 'ring', 'short'] as const) : child ? from(['mop', 'short', 'mop', 'crop'] as const) : from(['short', 'short', 'crop', 'short', 'crop', 'ring'] as const);
+    if (dark && !old && has(0.5)) style = woman ? 'curly' : 'crop';
+    if (has(old ? 0.28 : child ? 0.28 : warm ? 0.16 : 0.08)) {
+      hat = old ? from([PART.hat, PART.cap, PART.beanie]) : child ? from([PART.beanie, PART.cap]) : from([PART.beanie, PART.beanie, PART.cap, PART.hat]); line = hat === PART.hat ? 0.236 : 0.226;
+      if (style === 'curly' || style === 'bun' || style === 'mop') style = 'short';
+    }
+    parts.push(PART[style]); if (hat) parts.push(hat);
   }
-  if (!woman && !child && has(0.3)) bits.push(PART.beard);
-  if (!woman) bits.push(24); // stronger brows
-  if (!child && has(old ? 0.55 : 0.2)) bits.push(PART.glasses);
+  if (!woman && !child && has(0.32)) flags.push(PART.beard);
+  if (!woman) flags.push(PART.brows);
+  if (!child && has(old ? 0.5 : 0.18)) parts.push(PART.glasses);
   // Clothes.
-  const skirt = woman && !coat && has(child ? 0.25 : 0.3); let pattern = 0, cut = 0, hem = 1, loose = 1 + Math.floor(r() * 2);
-  if (coat) { bits.push(PART.coat, PART.skirt); pattern = from([3, 2, 3, 6]); hem = 0.75 + r() * 0.45; }
-  else if (jacket) pattern = from([2, 3, 5, 2, 3, 5]); else pattern = from([0, 0, 1, 4, 0]);
-  if (skirt) { bits.push(PART.skirt); hem = child ? 0.85 : 0.85 + r() * 0.6; cut = 2; } else if (summer && has(child ? 0.6 : 0.3)) cut = 1;
-  if (coat || jacket) { bits.push(pattern !== 6 && has(0.35) ? PART.hood : PART.collar); if (has(0.35)) bits.push(PART.scarf); } else if (has(0.35)) bits.push(PART.collar);
-  if (woman && !coat && !jacket) loose = 1;
+  const skirt = woman && has(child ? 0.2 : old ? 0.3 : 0.24), shorts = !skirt && what === 'tee' && has(child ? 0.6 : 0.3), bare = shorts || (skirt && (what === 'tee' || has(0.3))); let pattern = 0, hem = 1;
+  if (what === 'coat') hem = skirt ? 0.8 + r() * 0.2 : 0.35 + r() * 0.75; else if (skirt) hem = child ? 0.8 : 0.85 + r() * 0.45;
+  if (!skirt) parts.push(shorts ? PART.shorts : PART.trousers); else if (what !== 'coat') parts.push(PART.skirt); // a coat hides it and would only let its hem poke through
+  if (skirt || shorts) parts.push(PART.legs);
+  if (what === 'jumper' || what === 'tee') pattern = from(child ? [1, 1, 4, 0] : [0, 0, 0, 1, 4]); else if (what === 'jacket') pattern = from([0, 0, child ? 3 : 0, 3]);
+  const collar = what === 'jacket' || what === 'puffer' ? (has(0.45) ? PART.hood : PART.stand) : what === 'coat' ? PART.shirt : what === 'jumper' && has(0.65) ? (has(0.5) ? PART.hood : PART.shirt) : 0; if (collar) parts.push(collar);
+  if (!veil && warm && collar !== PART.hood && has(0.3)) parts.push(PART.scarf);
+  const sport = child || has(old ? 0.3 : what === 'coat' ? 0.25 : 0.7); parts.push(sport ? PART.sneaker : PART.shoe);
   // Something to carry.
-  const pram = kind === 'parent', stick = old && has(0.45);
-  if (pram) bits.push(PART.pram); if (stick) bits.push(PART.stick);
-  if (has(child ? 0.45 : 0.2)) bits.push(PART.backpack); else if (woman && has(0.45)) bits.push(PART.bag); if (!pram && !stick && !child && has(0.2)) bits.push(PART.tote);
-  const top = coat || jacket ? from(child ? WARM : COATS) : from(SHIRTS), inner = coat || jacket ? from(SHIRTS) : top === 0xe8e6df ? from([0x2f4a6b, 0x8c3b33, 0x3d5a48]) : 0xe4e0d6;
-  if (hair === top) hair = HAIRS[1];
-  const tights = skirt ? from([0x1d1d22, 0x2a2430, skin]) : 0, trousers = from(TROUSERS), below = skirt ? from(SKIRTS) : trousers;
-  const size = child ? 0.6 + r() * 0.24 : (woman ? 0.945 : 1.01) + (r() + r() - 1) * 0.075 - (old ? 0.025 : 0);
+  const pram = kind === 'parent', stick = old && has(0.4); let strap = false;
+  if (pram) parts.push(PART.pram); if (stick) parts.push(PART.stick);
+  if (has(child ? 0.4 : old ? 0.08 : 0.2) && collar !== PART.hood) { parts.push(PART.backpack); strap = has(0.35); } else if (!child && has(woman ? 0.4 : 0.12)) parts.push(PART.bag); if (!pram && !stick && !child && has(0.2)) parts.push(PART.tote);
+  const top = from(child ? (warm ? [...JACKETS, ...BRIGHT, ...BRIGHT] : [...SHIRTS, ...BRIGHT]) : what === 'coat' ? COATS : what === 'puffer' ? PUFFS : what === 'jacket' ? JACKETS : what === 'jumper' ? KNITS : SHIRTS);
+  const second = what === 'coat' ? from([...SHIRTS, 0xe4e0d6, 0x2a2c30]) : top === 0xd9d7d0 ? from([0x2f4a6b, 0x7d3530, 0x3d5a48]) : what === 'jacket' ? from(COATS) : from([0xd8d3c6, 0xd8d3c6, 0x2a2f3a]);
+  const size = child ? 0.6 + r() * 0.26 : (woman ? 0.94 : 1.01) + (r() + r() - 1) * 0.07 - (old ? 0.025 : 0), g = () => (r() + r() + r()) / 1.5 - 1;
   return {
-    size, child, old, stick, pram, hem, stoop: old ? 0.06 + r() * 0.16 : 0.02, shape: child ? 0 : woman ? -0.6 - r() * 0.5 : 0.4 + r() * 0.7,
-    fat: child ? -0.004 : max(-0.008, (r() ** 2) * 0.062 - 0.008 + (old ? 0.008 : 0)), head: child ? 1.48 - size * 0.42 : 1 + (1 - size) * 0.5,
-    mask: bits.reduce((m, b) => m | 1 << (b - 1), 0), code: pattern + (summer ? 8 : 0) + cut * 16 + loose * 64 + age * 256 + Math.floor(r() * 255) * 1024,
-    // skin, hair, top, legs, shoes, hat and scarf, bag, second colour. Legs under a skirt take their colour from slot 8.
-    ink: [skin, hair, top, below, from(SHOES), from(WARM), from(BAGS), skirt ? tights || inner : inner],
+    size, child, old, stick, pram, hem, parts, flags, hat: line, strap, stoop: old ? 0.05 + r() * 0.14 : 0.01, fem: child ? (woman ? 0.12 : 0) : woman ? 0.75 + r() * 0.45 : -0.15 + r() * 0.2,
+    fat: child ? g() * 0.006 : -0.006 + (r() ** 2.2) * 0.05 + (old ? 0.006 : 0), kid: child ? clamp(1.7 - size * 1.15, 0.55, 1) : 0, age: old ? 0.75 + r() * 0.25 : child ? 0 : r() < 0.3 ? 0.4 : 0,
+    head: (0.19 + 0.08 * (size - 0.6)) / (0.22 * size) * (child ? 1 : 0.97 + r() * 0.05), // heads grow far less than bodies
+    style: pattern + (what === 'tee' ? 8 : 0) + (bare ? 16 : 0), seed: 0.02 + r() * 0.96, loose: what === 'coat' ? 0.3 + r() * 0.5 : r() * (old || child ? 1.2 : 0.9), trait: [g(), g(), g(), g()], pockets: warm && !pram && has(0.4),
+    // skin, hair, top, legs, shoes, hat and scarf, bag, second colour
+    ink: [skin, hair, top, skirt ? from(SKIRTS) : from(TROUSERS), from(sport ? SPORT : SHOES), hat === PART.hat ? from(FELT) : from(child ? BRIGHT : WARM), from(child ? BRIGHT : BAGS), second], tights: bare ? skin : from([0x1d1d22, 0x2a2430, 0x33323a]),
   };
 }
 
@@ -64,8 +75,8 @@ interface Person extends Look {
   lx: number; lz: number; v: number; fresh: boolean; phase: number;
   /** Direction to face when not moving. */
   face: number; look: number; lookAt: number; wave: number; mood: number; next: number; idle: number;
-  /** Eased joint angles: shoulder, elbow, spread and inward turn for left and right, chest turn, lean, head turn, head pitch, sway. */
-  a: Float32Array;
+  /** Eased joint angles, for left and right: shoulder, elbow, spread, inward turn, turn of the hand, grip; then chest turn, lean, head turn, head pitch, sway. */
+  a: Float32Array; row: number;
   home?: { x: number; z: number; y: number; group: Group };
   /** Someone who walks beside this person; `lead` is the way back. */
   mate?: Person; lead?: Person; beside: number;
@@ -95,19 +106,40 @@ function foot(u: number, stride: number, duty: number, lift: number, out = F) {
   return out;
 }
 
-const IDLE = [ // left and right arm: shoulder, elbow, spread, inward turn
-  [0.04, 0.22, 0, 0.1, 0.04, 0.24, 0, 0.1], [-0.3, 0.85, 0.1, 0.5, -0.3, 0.85, 0.1, 0.5], [0.22, 1.05, 0.02, 0.85, 0.2, 1.1, 0.02, 0.8], [0.05, 0.25, 0, 0.1, -0.3, 0.85, 0.1, 0.5], [0.3, 1.75, 0.04, 1.15, 0.36, 1.7, 0.04, 1.1],
-];
-const PHONE = [0.02, 0.24, 0.05, 0.1, 0.5, 1.75, 0.02, 0.55];
+/** An arm: swing, bend, spread, inward turn, turn of the hand, grip (below 0 the hand is hidden in a pocket). */
+type Arm = number[];
+/**
+ * The arm that brings the palm to a point: x outwards from the middle of the body, y up, z ahead, for a body of 1.75 m. The inward
+ * turn may be chosen, it moves the elbow around.
+ */
+function hold(w: Look, x: number, y: number, z: number, turn = 0.5, hand = 0, grip = 0.5, far = J.foreArm): Arm {
+  const dx = x - SHOULDER_X - max(w.fat, 0) * 0.55 + w.fem * 0.013 + w.kid * 0.02, dy = y - J.shoulder, u = J.upperArm, d = clamp(hypot(dx, dy, z), 0.12, (u + far) * 0.999);
+  const bend = PI - Math.acos(clamp((u * u + far * far - d * d) / (2 * u * far), -1, 1)), vx = -sin(turn) * far * sin(bend), vy = -u - far * cos(bend), vz = cos(turn) * far * sin(bend);
+  const r = hypot(vy, vz) || 1, swing = Math.asin(clamp(z / r, -1, 1)) - atan2(vz, -vy), down = -Math.sqrt(max(1e-4, r * r - min(z * z, r * r)));
+  return [swing, bend, wrap(atan2(dy, dx) - atan2(down, vx)), turn, hand, grip];
+}
+const SIDE: Arm = [0.02, 0.24, 0.07, 0.12, 0.25, 0.3];
+/** The grip in a pocket is only just below 0, so that the hand is hidden late on the way in and seen again at once on the way out. */
+/** Ways to stand: arms at the side, hands in the pockets, one hand there, hands folded in front, behind the back. */
+const stance = (w: Look, k: number): Arm[] => {
+  const pocket = w.pockets ? hold(w, 0.175 + w.fat, 0.965, 0.1 + w.fat, 0.35, 0, -0.05, 0.25) : SIDE;
+  return [[SIDE, SIDE], [pocket, pocket], [SIDE, pocket], [hold(w, 0.03, 0.95, 0.17 + w.fat * 2, 0.75, 0.4), hold(w, 0.0, 0.965, 0.19 + w.fat * 2, 0.75, 0.4)], [hold(w, 0.05, 0.97, -0.17, 1.9, 0.5), hold(w, 0.03, 0.95, -0.185, 1.9, 0.5)]][k];
+};
+const POSES = 5, NEAR = 5, MIDDLE = 32;
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+/** Axis times angle of the turn in qa, written into the row. */
+function axis(o: Float32Array, i: number) { const s = qa.w < 0 ? -1 : 1, l = hypot(qa.x, qa.y, qa.z), k = l < 1e-6 ? 0 : s * 2 * atan2(l, s * qa.w) / l; o[i] = qa.x * k; o[i + 1] = qa.y * k; o[i + 2] = qa.z * k; }
 
-const STRIDE = INSTANCE.length * 4, NEAR = 9, MIDDLE = 45;
+interface List { mesh: THREE.Mesh; who: THREE.InstancedBufferAttribute; n: number }
 
 /** All people of the town: how they look, move and are drawn. Where walkers go is decided in life.ts. */
 export class People {
   readonly group = new THREE.Group();
   readonly all: Person[] = [];
   private groups: Group[] = [];
-  private levels: { mesh: THREE.Mesh; data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; n: number }[] = [];
+  /** One list per garment for every distance, so that nobody costs points for clothes that are not worn, and one that throws the shadows. */
+  private near = new Map<number, List>(); private middle = new Map<number, List>(); private far = new Map<number, List>(); private caster = new Map<number, List>();
+  private data: Float32Array; private folk: THREE.DataTexture; private feet: List;
   private eye = new THREE.Vector3(1e9, 0, 0); private ahead = new THREE.Vector3(0, 0, 1);
   private rnd = random(7); private clock = 0;
 
@@ -119,26 +151,50 @@ export class People {
       const mate = this.person(w.old ? 'old' : r() < 0.3 ? 'child' : 'any'); w.mate = mate; mate.lead = w; this.all.push(mate);
     }
     this.gather(squares);
-    const { show, depth } = materials(), n = this.all.length;
-    const level = (geometry: THREE.InstancedBufferGeometry) => {
-      const data = new Float32Array(n * STRIDE), buffer = new THREE.InstancedInterleavedBuffer(data, STRIDE).setUsage(THREE.DynamicDrawUsage);
-      INSTANCE.forEach((name, i) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
-      const mesh = new THREE.Mesh(geometry, show); mesh.frustumCulled = false; mesh.receiveShadow = true; this.group.add(mesh);
-      this.levels.push({ mesh, data, buffer, n: 0 }); return mesh;
+    const n = this.all.length; this.all.forEach((w, i) => { w.row = i; });
+    this.data = new Float32Array(n * ROW * 4); this.folk = new THREE.DataTexture(this.data, ROW, n, THREE.RGBAFormat, THREE.FloatType);
+    for (const w of this.all) this.constant(w);
+    const { show, depth } = materials(this.folk);
+    const list = (geometry: THREE.InstancedBufferGeometry, material: THREE.Material): List => {
+      const who = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage), mesh = new THREE.Mesh(geometry, material);
+      geometry.setAttribute('who', who); geometry.instanceCount = 0; mesh.frustumCulled = false; mesh.receiveShadow = true; this.group.add(mesh); return { mesh, who, n: 0 };
     };
-    const near = body(0), middle = body(1), far = body(2); level(near); level(middle); level(far);
-    this.levels[0].mesh.onBeforeRender = (_r, _s, camera) => { this.eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(this.ahead); };
-    // Two more instance lists of the simpler shapes throw all shadows; in the picture itself they draw nothing.
-    [middle, far].forEach((g, i) => {
-      const caster = level(g.clone()), shape = caster.geometry as THREE.InstancedBufferGeometry;
-      caster.castShadow = true; caster.customDepthMaterial = depth; caster.receiveShadow = false; shape.instanceCount = 0;
-      caster.onBeforeShadow = () => { shape.instanceCount = this.levels[3 + i].n; }; caster.onAfterShadow = () => { shape.instanceCount = 0; };
+    // People are drawn before the town, so that nothing is painted twice behind them, and what lies outside on them (hats, hair,
+    // coats) before what it covers. Further away houses may stand in front: there the depth of the walls goes first (occlude in kit.ts).
+    const outside = [PART.beanie, PART.cap, PART.hat, PART.veil, PART.scarf, PART.backpack] as number[], layer = (p: number) => outside.includes(p) ? 0 : p >= PART.short && p <= PART.curly ? 1 : p && p < PART.trousers ? 2 : 3;
+    for (const part of [0, ...Object.values(PART)]) if (part < PART.beard) [this.near, this.middle, this.far].forEach((to, i) => { const l = list(nobody(), show); l.mesh.renderOrder = [-1.5, -0.5, -0.1][i] + layer(part) / [10, 10, 100][i]; to.set(part, l); });
+    this.far.get(0)!.mesh.onBeforeRender = (_r, _s, camera) => { this.eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(this.ahead); };
+    // The simplest shapes throw all shadows, whose cells are coarser still; in the picture itself these lists draw nothing. What is
+    // too small or lies too close to the body to change the outline is left out.
+    const hidden = [PART.shirt, PART.stand, PART.glasses, PART.phone] as number[];
+    for (const part of this.far.keys()) if (!hidden.includes(part)) {
+      const caster = list(nobody(), show), shape = () => caster.mesh.geometry as THREE.InstancedBufferGeometry; this.caster.set(part, caster);
+      caster.mesh.castShadow = true; caster.mesh.customDepthMaterial = depth; caster.mesh.receiveShadow = false;
+      caster.mesh.onBeforeShadow = () => { shape().instanceCount = caster.n; }; caster.mesh.onAfterShadow = () => { shape().instanceCount = 0; };
+    }
+    // The soft shade under the feet, so that people stand on the ground in shaded streets too.
+    const quad = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-PI / 2) as unknown as THREE.InstancedBufferGeometry);
+    this.feet = list(quad, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: { folk: { value: this.folk } },
+      vertexShader: 'uniform highp sampler2D folk; attribute float who; varying vec2 p; void main(){ vec4 a = texelFetch(folk, ivec2(0, int(who + .5)), 0), h = texelFetch(folk, ivec2(1, int(who + .5)), 0); p = position.xz; float c = cos(a.w), s = sin(a.w); vec3 q = position * h.w; gl_Position = projectionMatrix * viewMatrix * vec4(a.x + q.x * c + q.z * s, a.y + .015, a.z + q.z * c - q.x * s, 1.); }',
+      fragmentShader: 'varying vec2 p; void main(){ vec2 f = vec2(abs(p.x) - .09, p.y - .04) * vec2(13., 6.5), w = p * vec2(4.6, 4.2); gl_FragColor = vec4(0., 0., 0., (.5 * exp(-dot(f, f)) + .3 * exp(-dot(w, w))) * smoothstep(.47, .3, max(abs(p.x), abs(p.y)))); }' }));
+    this.feet.mesh.receiveShadow = false; this.feet.mesh.renderOrder = 1;
+    void shapes().then(({ near, middle, far }) => {
+      const fill = (l: List, g: THREE.InstancedBufferGeometry) => { l.mesh.geometry.dispose(); g.setAttribute('who', l.who); g.instanceCount = 0; l.mesh.geometry = g; };
+      for (const [part, g] of near) fill(this.near.get(part)!, g); for (const [part, g] of middle) fill(this.middle.get(part)!, g);
+      for (const [part, g] of far) { const c = this.caster.get(part); if (c) fill(c, g.clone()); fill(this.far.get(part)!, g); }
     });
+  }
+
+  /** Writes what never changes: build, clothes, colours. */
+  private constant(w: Person) {
+    const o = this.data, i = w.row * ROW * 4, bits = (from: number) => [...w.parts, ...w.flags].reduce((m, b) => b > from && b <= from + 20 + (from ? 3 : 0) ? m | 1 << (b - from - 1) : m, 0);
+    o[i + 11] = w.hat; o[i + 15] = w.head; o.set([w.fat, w.fem, w.kid, w.age], i + 36); o[i + 43] = w.loose; o[i + 44] = w.hem; o[i + 45] = w.style; o[i + 46] = w.seed;
+    o.set(w.ink, i + 48); o.set(w.trait, i + 56); o[i + 60] = bits(0); o[i + 61] = bits(20); o[i + 62] = w.tights;
   }
 
   private person(kind: Parameters<typeof dress>[1]): Person {
     const r = this.rnd, look = dress(r, kind);
-    return { ...look, x: 0, y: 0, z: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * IDLE.length), a: new Float32Array(13), beside: r() < 0.5 ? -1 : 1 };
+    return { ...look, x: 0, y: 0, z: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
   }
 
   /** Small groups that stand and talk at the edge of the pedestrian streets. */
@@ -152,7 +208,7 @@ export class People {
       if (this.groups.length < 14 && hypot(x + 90, z - 20) > 190) continue; // the old town is the liveliest part
       const n = r() < 0.45 ? 2 : r() < 0.75 ? 3 : r() < 0.6 ? 4 : 1, g: Group = { x, z, all: [], speaker: 0, until: 0 }, a0 = r() * 6.28;
       for (let j = 0; j < n; j++) {
-        const w = this.person(j && r() < 0.22 ? 'child' : r() < 0.25 ? 'old' : 'any'), a = a0 + j / n * 2 * PI + (r() - 0.5) * 0.35, d = n === 1 ? 0 : 0.5 + n * 0.07;
+        const w = this.person(j && r() < 0.22 ? 'child' : r() < 0.25 ? 'old' : 'any'), a = a0 + j / n * 2 * PI + (r() - 0.5) * 0.35, d = n === 1 ? 0 : 0.58 / sin(PI / n);
         w.home = { x: x + sin(a) * d, z: z + cos(a) * d, y, group: g }; w.x = w.home.x; w.z = w.home.z; w.h = w.face = n === 1 ? a : a + PI; w.y = y;
         g.all.push(w); this.all.push(w);
       }
@@ -165,19 +221,29 @@ export class People {
   greet(w: Person) { w.wave = 1.7; }
 
   update(dt: number, rider: THREE.Vector3) {
-    this.clock += dt; clock.value = this.clock;
-    for (const l of this.levels) l.n = 0;
+    this.clock += dt;
+    const lists = [...this.near.values(), ...this.middle.values(), ...this.far.values(), ...this.caster.values(), this.feet], casters = new Set(this.caster.values()), eye = this.far.get(0); for (const l of lists) l.n = 0;
     for (const g of this.groups) if (this.clock > g.until) { g.until = this.clock + 2.5 + this.rnd() * 4; g.speaker = Math.floor(this.rnd() * g.all.length); }
     for (const w of this.all) {
       const near = hypot(w.x - rider.x, w.z - rider.z);
       if (w.home) this.stand(w, dt, rider, near); else if (w.mate) this.accompany(w, w.mate, dt, rider);
       if (near > 240) { w.fresh = true; continue; }
+      if (near < 12) this.clear(w, dt, rider);
       this.move(w, dt, rider, near);
     }
-    for (const [i, l] of this.levels.entries()) {
-      if (i < 3) (l.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = l.n;
-      l.buffer.clearUpdateRanges(); if (l.n) { l.buffer.addUpdateRange(0, l.n * STRIDE); l.buffer.needsUpdate = true; }
+    this.folk.needsUpdate = true;
+    for (const l of lists) {
+      if (!casters.has(l)) (l.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = l.n; l.mesh.visible = l.n > 0 || l === eye;
+      l.who.clearUpdateRanges(); if (l.n) { l.who.addUpdateRange(0, l.n); l.who.needsUpdate = true; }
     }
+  }
+
+  /** Nobody stands between the camera and the bike or right before it, where bodies would be cut off by the edge of the picture; children, who are seen from above, least of all. */
+  private clear(w: Person, dt: number, rider: THREE.Vector3) {
+    const dx = rider.x - this.eye.x, dz = rider.z - this.eye.z, l = hypot(dx, dz); if (l > 9) return;
+    const fx = l > 0.5 ? dx / l : this.ahead.x, fz = l > 0.5 ? dz / l : this.ahead.z, x = w.x - this.eye.x, z = w.z - this.eye.z, along = x * fx + z * fz, side = x * fz - z * fx, keep = w.child ? 1.9 : 1.15;
+    if (along < -0.5 || along > l + 1.5 || Math.abs(side) >= keep) return;
+    const k = (keep - Math.abs(side)) * (side < 0 ? -1 : 1) * (1 - Math.exp(-dt * 14)), nx = w.x + fz * k, nz = w.z - fx * k; if (!this.world.blocked(nx, nz)) { w.x = nx; w.z = nz; }
   }
 
   /** People in a group make room for the bike and come back afterwards. */
@@ -188,7 +254,7 @@ export class People {
     if (d < 2.4) { const k = (2.4 - d) / (d || 1); tx += (home.x - rider.x) * k; tz += (home.z - rider.z) * k; if (this.world.blocked(tx, tz)) { tx = home.x; tz = home.z; } }
     const gap = hypot(tx - w.x, tz - w.z), go = gap < 0.02 ? 0 : min(gap, dt * (near < 3 ? 2.4 : 0.9)); if (go) { w.x += (tx - w.x) / gap * go; w.z += (tz - w.z) / gap * go; }
     for (const o of home.group.all) { // nobody walks through the others
-      const sx = w.x - o.x, sz = w.z - o.z, s = hypot(sx, sz), room = 0.3 * (w.size + o.size); if (o === w || s >= room) continue;
+      const sx = w.x - o.x, sz = w.z - o.z, s = hypot(sx, sz), room = 0.5 * (w.size + o.size); if (o === w || s >= room) continue;
       const k = min(room - s, dt * 1.5) / (s || 1); w.x += (sx || 0.01) * k; w.z += sz * k;
     }
     w.jump = max(0, w.jump - dt); w.y = this.world.surface(w.x, w.z, home.y + 0.5) + this.hop(w);
@@ -196,7 +262,7 @@ export class People {
 
   /** Keeps the second of two people who walk together beside the first. */
   private accompany(lead: Person, w: Person, dt: number, rider: THREE.Vector3) {
-    let gap = 0.36 * (lead.size + w.size) * w.beside, tx = 0, tz = 0;
+    let gap = max(0.95, 0.52 * (lead.size + w.size)) * w.beside, tx = 0, tz = 0;
     for (let i = 0; i < 3; i++) { // on the other side, or behind, where a wall is in the way
       tx = lead.x + cos(lead.h) * gap - (i > 1 ? sin(lead.h) * 0.8 : 0); tz = lead.z - sin(lead.h) * gap - (i > 1 ? cos(lead.h) * 0.8 : 0);
       if (!this.world.blocked(tx, tz)) break; gap = i ? 0 : -gap;
@@ -222,7 +288,7 @@ export class People {
     const step = min(1, v / 0.5), shuffle = min(1, Math.abs(turned) / max(dt, 1e-4) * 0.8) * (1 - step);
     w.phase = (w.phase + (stride > 0.05 ? min(d, 1) / w.size / stride : 0) * step + shuffle * dt * 1.1) % 1;
     const u = w.phase, a = w.a, still = 1 - max(step, shuffle), hop = min(1, w.jump * 5);
-    const ankle = [0, 0, 0, 0, 0, 0], rest = [0.012, J.ankle, 0, -0.012, J.ankle, 0], shift = clamp(a[12] / 0.03, -1, 1);
+    const ankle = [0, 0, 0, 0, 0, 0], rest = [0.012, J.ankle, 0, -0.012, J.ankle, 0], shift = clamp(a[16] / 0.035, -1, 1);
     if (shift > 0) rest[3] += 0.05 * shift; else rest[0] -= 0.05 * shift; // the free leg stands a little in front
     for (let i = 0; i < 2; i++) {
       const f = foot((u + i * 0.5) % 1, shuffle > step ? 0.12 : stride, duty, 0.028 + 0.05 * shuffle + 0.05 * smooth(v, 1.9, 3.6));
@@ -232,11 +298,13 @@ export class People {
     // The hip rides over the standing leg like an upturned pendulum.
     let hip = FULL - 0.012 * step - 0.03 * smooth(v, 2, 3.5) - (w.old ? 0.018 : 0);
     const r = [0, 3].map(i => ankle[i + 1] + Math.sqrt(max(0.1, (LEG * 0.997) ** 2 - ankle[i] ** 2))), low = -Math.log(Math.exp(-r[0] * 60) + Math.exp(-r[1] * 60) + Math.exp(-hip * 60)) / 60; hip = min(hip, low + 0.006);
-    const leg = [0, 3].map(i => { const [x, bend, dir] = reach(ankle[i], hip - ankle[i + 1], J.thigh, J.shin); return [dir + x, bend, ankle[i + 2] - (dir + x) + bend]; });
+    // The hip drops on the side of the free leg.
+    const roll = 0.045 * cos((u - duty / 2) * 2 * PI) * step + 0.075 * shift * still;
+    const leg = [0, 3].map((i, j) => { const [x, bend, dir] = reach(ankle[i], hip - ankle[i + 1] + (j ? -1 : 1) * roll * LEG_X, J.thigh, J.shin); return [dir + x, bend, ankle[i + 2] - (dir + x) + bend]; });
 
     // Head: towards the bell, the passing bike, the one who speaks, or just around.
     w.look = max(0, w.look - dt); w.wave = max(0, w.wave - dt);
-    if (this.clock > w.next) { w.next = this.clock + 1.5 + this.rnd() * 4; w.mood = this.rnd() * 6.28; if (this.rnd() < 0.3) w.idle = Math.floor(this.rnd() * IDLE.length); }
+    if (this.clock > w.next) { w.next = this.clock + 1.5 + this.rnd() * 4; w.mood = this.rnd() * 6.28; if (this.rnd() < 0.3) w.idle = Math.floor(this.rnd() * POSES); }
     const group = w.home?.group, talk = !!group && group.all.length > 1, speaker = talk ? group.all[group.speaker] : undefined, speaks = speaker === w;
     let gaze = sin(w.mood) * (w.home && !talk ? 0.7 : 0.28), nod = -0.04 + 0.05 * cos(w.mood * 3), T = this.clock + w.phase;
     if (w.look > 0 || w.wave > 0) { w.lookAt = atan2(rider.x - w.x, rider.z - w.z); gaze = clamp(wrap(w.lookAt - w.h), -1.35, 1.35); nod = 0; }
@@ -246,37 +314,50 @@ export class People {
     else if ((w.mate || w.lead) && cos(w.mood * 2) > 0) { const to = (w.mate ?? w.lead)!; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.5, -0.35, 0.35); }
 
     // Arms swing against the legs; on top of that what the hands do.
-    const free = step * (1 - 0.4 * (w.old ? 1 : 0)), c = cos(u * 2 * PI), run = smooth(v, 2, 3.4), swing = (0.18 + 0.2 * min(1.6, v)) * free, goal = [0.02, 0.2, 0, 0.1, 0.02, 0.2, 0, 0.1];
-    const quiet = w.home && w.v < 0.4, phone = quiet && !talk;
-    if (quiet) { const p = phone ? PHONE : IDLE[w.idle]; for (let i = 0; i < 8; i++) goal[i] = p[i]; if (phone && w.look <= 0) { nod = -0.42; gaze *= 0.15; } }
-    if (speaks && quiet) { const s = sin(w.mood) > 0 ? 0 : 4; goal[s] = 0.3 + 0.12 * sin(T * 3.1); goal[s + 1] = 1.25 + 0.3 * sin(T * 4.3 + 1); goal[s + 2] = 0.16 + 0.08 * sin(T * 2.3); goal[s + 3] = 0.15 + 0.35 * sin(T * 2.7); }
-    if (run > 0) { goal[1] += run; goal[5] += run; goal[3] = goal[7] = 0.35; }
-    if (hop && !w.pram) { goal[0] = goal[4] = 0.45; goal[1] = goal[5] = 1.1; goal[2] = goal[6] = 0.35; }
-    if (w.mask >> (PART.tote - 1) & 1 && !hop) { goal[4] = 0.02; goal[5] = 0.06; goal[6] = 0.1; goal[7] = 0; }
-    if (w.wave > 0 && !w.pram) { goal[0] = 2.25; goal[1] = 0.75; goal[2] = 0.42 + 0.22 * sin(this.clock * 11); goal[3] = -0.5; }
-    let prop = 0, tense = [1, 1]; const set = (side: number, z: number, y: number) => { const [x, bend, dir] = reach(z, J.shoulder + 0.01 - y, J.upperArm, J.foreArm); goal[side] = dir - x + w.stoop; goal[side + 1] = bend; goal[side + 2] = 0.02; goal[side + 3] = side ? 0.05 : 0.05; tense[side / 4] = 0; };
-    if (w.pram) { set(0, 0.36, 1.01); set(4, 0.36, 1.01); goal[3] = goal[7] = 0.12; }
+    const free = step * (w.old ? 0.6 : 1), c = cos(u * 2 * PI), run = smooth(v, 2, 3.4), swing = (0.14 + 0.19 * min(1.6, v)) * free, wide = 0.05 + max(0, w.fat) * 1.5;
+    const quiet = w.home && w.v < 0.4, phone = !!quiet && !talk && w.seed > 0.55, carries = w.parts.includes(PART.tote), loose = [1, 1]; let phoning = false, prop = 0;
+    const rests = w.pockets && !quiet && run < 0.1 ? stance(w, 1) : stance(w, quiet ? w.idle : 0), arm = [[...rests[0]], [...rests[1]]];
+    if (phone && w.look <= 0) { arm[1] = hold(w, 0.06, 1.24, 0.29, 0.6, 0.55, 0.6); phoning = true; nod = -0.4; gaze *= 0.15; }
+    if (speaks && quiet) arm[sin(w.mood) > 0 ? 0 : 1] = hold(w, 0.2 + 0.05 * sin(T * 2.3), 1.1 + 0.06 * sin(T * 3.1), 0.25 + 0.05 * sin(T * 2.7), 0.25, 0.9 + 0.3 * sin(T * 2.1), 0.15);
+    if (w.strap && !run) arm[0] = hold(w, 0.125, 1.25, 0.15 + w.fat, 0.6, 0.6, 1.1);
+    if (run > 0) for (const p of arm) { p[1] += run; p[3] = 0.35; p[5] = 0.9; }
+    if (hop && !w.pram) for (const p of arm) { p[0] = 0.4; p[1] = 1; p[2] = 0.35; p[5] = 0.2; }
+    if (carries && !hop) arm[1] = [0.02, 0.06, 0.1, 0, 0, 1.2];
+    if (w.wave > 0 && !w.pram) arm[0] = [2.2, 0.75, 0.42 + 0.2 * sin(this.clock * 11), -0.5, 0.2, 0.08];
+    const lift = w.stoop * 0.35;
+    if (w.pram) arm[0] = arm[1] = hold(w, 0.15, 1.0 + lift, 0.35 - lift, 0.25, 1.35, 1.1);
     if (w.stick) { // the stick moves with the left foot
       const s = foot(u, stride, duty, 0.02), z = s[0] * step + 0.12, tip = max(0, s[1] - J.ankle - 0.02) * 0.4 * step, hz = 0.2 + z * 0.35, len = 0.89;
-      const hy = tip + Math.sqrt(max(0.1, len * len - (z + 0.1 - hz) ** 2)); set(4, hz, hy); prop = Math.asin(clamp((z + 0.1 - hz) / len, -0.6, 0.6)) - w.stoop;
+      const hy = tip + Math.sqrt(max(0.1, len * len - (z + 0.1 - hz) ** 2)); arm[1] = hold(w, 0.25, hy + lift * 0.5, hz - lift * 0.4, 0.05, 0, 1.3); prop = Math.asin(clamp((z + 0.1 - hz) / len, -0.6, 0.6)) - w.stoop;
     }
-    const sway = quiet ? 0.03 * sin(this.clock * 0.35 + w.tall * 40) : 0.012 * sin(u * 2 * PI + 0.6) * step, k = ease(6);
-    for (let i = 0; i < 8; i++) a[i] += (goal[i] - a[i]) * (tense[i >> 2] ? k : 1);
+    arm.forEach((p, i) => { if (w.pram || p[5] < 0 || (i && (w.stick || phoning || carries)) || (!i && (w.strap || w.wave > 0))) loose[i] = carries && i ? 0.35 : 0; else p[2] = max(p[2], wide); });
+    const sway = quiet ? 0.035 * sin(this.clock * 0.3 + w.tall * 40) : 0.012 * sin(u * 2 * PI + 0.6) * step, k = ease(6);
+    for (let i = 0; i < 12; i++) { const p = arm[i < 6 ? 0 : 1][i % 6]; a[i] += (p - a[i]) * (w.pram || (w.stick && i > 5) ? 1 : k); }
     const chest = clamp(gaze, -1, 1) * (w.look > 0 || w.wave > 0 ? 0.35 : 0.12), lean = w.stoop + 0.02 * step + 0.13 * run + (speaks ? 0.03 * sin(T * 1.7) : 0);
-    a[8] += (chest - a[8]) * k; a[9] += (lean - a[9]) * k; a[10] += (gaze - chest - a[10]) * ease(7); a[11] += (nod + lean * 0.75 - a[11]) * k; a[12] += (sway - a[12]) * ease(4);
+    a[12] += (chest - a[12]) * k; a[13] += (lean - a[13]) * k; a[14] += (gaze - chest - a[14]) * ease(5); a[15] += (nod + lean * 0.75 - a[15]) * k; a[16] += (sway - a[16]) * ease(4);
     if (hop) hip -= 0.07 * hop * 0.5;
 
     const away = hypot(w.x - this.eye.x, w.y + 1 - this.eye.y, w.z - this.eye.z), before = (w.x - this.eye.x) * this.ahead.x + (w.y + 1 - this.eye.y) * this.ahead.y + (w.z - this.eye.z) * this.ahead.z;
-    const put = (l: { data: Float32Array; n: number }) => {
-      const o = l.data; let i = l.n++ * STRIDE;
-      const four = (p: number, q: number, s: number, t: number) => { o[i++] = p; o[i++] = q; o[i++] = s; o[i++] = t; };
-      four(w.x, w.y, w.z, w.h); four(leg[0][0], leg[0][1], leg[1][0], leg[1][1]); four(leg[0][2], leg[1][2], hip - J.hip, a[12]);
-      const l0 = -swing * c * tense[0], r0 = swing * c * tense[1];
-      four(a[0] + l0, a[1] + max(0, l0) * 0.7, a[4] + r0, a[5] + max(0, r0) * 0.7); four(a[2], a[6], a[3], a[7]);
-      four(a[8] + 0.09 * c * step * (w.pram ? 0.3 : 1), a[9], a[10] - 0.09 * c * step, a[11]); four(w.size, w.fat, w.shape, w.head); four(w.mask, w.hem, w.code, prop);
-      const n = w.ink; four(n[0], n[1], n[2], n[3]); four(n[4], n[5], n[6], n[7]);
-    };
-    if (before > -4) put(this.levels[away < NEAR ? 0 : away < MIDDLE ? 1 : 2]);
-    if (away < 140) put(this.levels[away < 25 ? 3 : 4]);
+    const seen = before > -2, casts = away < 140; if (!seen && !casts) return;
+    const o = this.data, i = w.row * ROW * 4, l0 = -swing * c * loose[0], r0 = swing * c * loose[1], twist = 0.09 * c * step * (w.pram ? 0.3 : 1), still_ = a[16] * (quiet ? 1 : 0.6);
+    o[i] = w.x; o[i + 1] = w.y; o[i + 2] = w.z; o[i + 3] = w.h; o[i + 4] = still_; o[i + 5] = hip - J.hip; o[i + 6] = roll; o[i + 7] = w.size;
+    o[i + 8] = a[13]; o[i + 9] = a[12] + twist; o[i + 10] = -roll * 1.25;
+    qa.setFromAxisAngle(Y, a[14] - twist).multiply(qb.setFromAxisAngle(X, -a[15])).multiply(qb.setFromAxisAngle(Z, roll * 0.3 + 0.05 * sin(w.mood * 2) * still)); axis(o, i + 12);
+    for (let j = 0; j < 2; j++) {
+      const s = j ? -1 : 1, d = j ? r0 : l0, p = j * 6, q = i + 16 + j * 4;
+      qa.setFromAxisAngle(Z, s * a[p + 2]).multiply(qb.setFromAxisAngle(X, -(a[p] + d))).multiply(qb.setFromAxisAngle(Z, -s * REST)); axis(o, q); o[q + 3] = a[p + 1] + max(0, d) * 0.7;
+      o[i + 24 + j * 2] = a[p + 3]; o[i + 25 + j * 2] = a[p + 4]; o[i + 40 + j] = a[p + 5];
+      const g = i + 28 + j * 4; o[g] = leg[j][0]; o[g + 1] = -still_ / LEG + s * (0.045 * still - 0.03 * step); o[g + 2] = leg[j][1]; o[g + 3] = leg[j][2];
+    }
+    o[i + 42] = prop; o[i + 46] = w.seed + ((this.clock * 0.24 + w.seed * 7) % 1 < 0.028 ? 200 : 0);
+    // The eyes go ahead of the head, but never far.
+    o[i + 63] = clamp((gaze - chest - a[14]) * 0.6, -0.3, 0.3) + 0.05 * sin(w.mood * 5); o[i + 47] = clamp((nod + lean * 0.75 - a[15]) * 0.5, -0.15, 0.15) - (phoning ? 0.2 : 0.02);
+    const add = (l?: List) => { if (l) l.who.array[l.n++] = w.row; }, wear = (by: Map<number, List>) => { add(by.get(0)); for (const p of w.parts) add(by.get(p)); if (phoning) add(by.get(PART.phone)); };
+    if (seen) {
+      wear(away < NEAR ? this.near : away < MIDDLE ? this.middle : this.far);
+      if (away < 40) add(this.feet);
+    }
+    o[i + 61] = phoning ? (o[i + 61] | 1 << (PART.phone - 21)) : (o[i + 61] & ~(1 << (PART.phone - 21)));
+    if (casts) wear(this.caster);
   }
 }
