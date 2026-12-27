@@ -166,7 +166,7 @@ def tiled_world(folder, loud=False):
         check(len(homes) == town["houses"], "houses:", len(homes), "of", town["houses"])
         check(stray == 0, "trees, kerbs, objects or signs in a wrong tile:", stray)
         far = town["far"]
-        check(len(arrays["farHeight"]) == far["cols"] * far["rows"] and Image.open(io.BytesIO(arrays["farAerial"].tobytes())).size == (2 * far["cols"], 2 * far["rows"]), "far surface has its size")
+        check(len(arrays["farHeight"]) == far["cols"] * far["rows"], "far surface has its size")
         q = np.array(sorted(sizes.values())) / 1e3
         big = max(sizes, key=sizes.get)
         print(f"      {len(q)} tiles, {q.sum() / 1e3:.2f} MB, median {np.median(q):.0f} kB, 95 % {np.percentile(q, 95):.0f}, largest {q[-1]:.0f} ({big[0]}_{big[1]}); "

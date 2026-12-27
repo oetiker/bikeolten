@@ -54,7 +54,7 @@ export class Ground implements Layer {
   private pads = new Map<string, Faces>();
 
   constructor(private world: World, private renderer: THREE.WebGLRenderer) {
-    this.far = new Far(world); this.group.add(this.hills(world), this.far.group); this.cutPads();
+    this.far = new Far(world); this.group.add(this.far.group); this.cutPads();
   }
 
   *attach(tile: Tile): Generator<void> {
@@ -286,30 +286,8 @@ export class Ground implements Layer {
     return { masks, ground, deck };
   }
 
-  /** The hills around the town, coarse and coloured from the air. */
-  private hills(world: World): THREE.Mesh {
-    const { x0, z0, n, step } = world.data.back;
-    const h = world.array('backHeight'), rgb = world.array('backColor');
-    const pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), index: number[] = [];
-    const c = new THREE.Color();
-    for (let r = 0; r < n; r++) for (let i = 0; i < n; i++) {
-      const k = r * n + i, x = x0 + (i + 0.5) * step, z = z0 + (r + 0.5) * step;
-      const near = world.inside(x, z, -90);
-      pos.set([x, h[k] - (near ? 3 : 0), z], k * 3);
-      c.setRGB(rgb[k * 3] / 255, rgb[k * 3 + 1] / 255, rgb[k * 3 + 2] / 255, THREE.SRGBColorSpace).multiplyScalar(1.05).toArray(col, k * 3);
-      if (i && r && !(world.inside(x, z, 60) && world.inside(x - step, z - step, 60)))
-        index.push(k - n - 1, k - 1, k - n, k - n, k - 1, k);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  }
-
   update(camera: THREE.Vector3, dt: number) {
-    this.time.value += dt;
+    this.time.value += dt; this.far.update(camera, dt);
     for (const q of this.squares.values()) {
       let some = false;
       for (const c of q.patches) { const near = Math.hypot(c.x - camera.x, c.z - camera.z) < NEAR; c.near.visible = near; c.far.visible = !near; some ||= near; }

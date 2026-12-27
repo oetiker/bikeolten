@@ -36,6 +36,8 @@ export class Fetcher {
     });
   }
   async town(): Promise<TownFile> { return (await this.ask('town.bin', true)).town!; }
+  /** The town as it looks from afar. */
+  async far(): Promise<TownFile> { return (await this.ask('far.bin', true)).town!; }
   /** `patience`: seconds until it fails; without it as long as the browser waits. */
   async tile(i: number, j: number, patience?: number): Promise<Tile> { return (await this.ask(`t/${i}_${j}.bin`, false, patience)).tile!; }
 }

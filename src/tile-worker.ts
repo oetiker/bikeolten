@@ -25,7 +25,7 @@ async function unpack(url: string, patience?: number) {
   return { head, arrays, bytes: file.byteLength };
 }
 
-const picture = (jpeg: Uint8Array<ArrayBuffer> | undefined) => jpeg?.length ? createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null;
+const picture = (file: Uint8Array<ArrayBuffer> | undefined) => file?.length ? createImageBitmap(new Blob([file], { type: file[0] === 0xff ? 'image/jpeg' : 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null;
 
 /** Heights are stored as differences of differences. */
 function heights(d: Uint16Array) {

@@ -1,7 +1,7 @@
 # World files in tiles
 
 `tools/build_world.py` computes the world in one piece and `tools/tiles.py` cuts it at the very end, so that there are no seams to mend. The game loads
-`public/world/town.bin` once and `public/world/t/<i>_<j>.bin` around the rider.
+`public/world/town.bin` once, `public/world/t/<i>_<j>.bin` around the rider, and after the core `public/world/far.bin` with the town as it looks from afar.
 
 **Grid.** A tile is 256 x 256 m, `i = floor(x / 256)`, `j = floor(z / 256)`, x east and z south of ORIGIN as everywhere. Its corner is (256 i, 256 j), its centre
 C = (256 i + 128, 256 j + 128). The box of the world need not be a multiple of 256: outside it a tile is filled (heights from the nearest cell, solid 1, masks 0),
@@ -14,11 +14,25 @@ a multiple of 4. `head.arrays[name] = [offset after the JSON, count, 'u1' | 'u2'
 coordinates) without `objects`, `signs`, `buildings`, plus
 - `box: [minX, minZ, maxX, maxZ]` of the world, `core: [minX, minZ, maxX, maxZ]` the area of the first version (-856, -728, 784, 816), loaded before the start
 - `tile: 256`, `tiles: [[i, j], ...]` all that exist, `houses`: number of houses
-- `far: {x0, z0, cols, rows, step: 16}`: coarse surface over the box, samples at cell centres; array `farHeight` u2 in cm above base; `farAerial` u1, a JPEG at 8 m per pixel over the same extent
+- `far: {x0, z0, cols, rows, step: 16}`: coarse surface over the box, samples at cell centres; array `farHeight` u2 in cm above base
 - arrays `backHeight`, `backColor` as before.
 - `map: {file, step, names, under}`, and where the world reaches beyond the communes `border` (as surveyed) and `edge` (where the bike stops: 10 m further, more where a street
   runs along the border), rings [x, z, ...]: added by `tools/town_map.py`, which also writes `map.webp`. All are optional: without them the box is the edge and the map is
   painted from the loaded tiles.
+
+**far.bin** (tools/far.py, also on its own: `far.py <world folder>` makes it anew from the finished files, 40 s): head = `x0`, `z0`, `cols`, `rows` (grid of 8 m over the extent
+of `far`), `width`, `height` (picture of 4 m), `ox`, `oz`, `squares`, `houses`. Bits are packed row by row, lowest bit first. The game starts without waiting for it and also runs without it.
+| array | type | content |
+|---|---|---|
+| `farAerial` | u1 | WebP at 4 m: the finished colour of the ground (mixtures of src/ground.ts, streets, decks, water painted in), not a photo; blurred and dark below woods |
+| `water` | u1 | bits at 4 m, for the gloss |
+| `wood`, `wild` | u1 | bits at 8 m: closed wood of the world; trees beyond the communes, guessed from dark green in the aerial image |
+| `tall` | u1 | mean height of the wood in m, squares of 64 m |
+| `tree`, `treeIs` | u1 | bits at 8 m: a single tree, the highest there; for each of them in this order height class (0-3: 7, 11, 15, 19 m) + 4 x + 16 z, x and z in 2 m within the square |
+| `houseCount` | u1 | houses in each square of 128 m from `ox`, `oz`, `squares` in a row; the arrays below follow this order |
+| `houseX`, `houseZ`, `houseL`, `houseW`, `houseTurn` | u1 | middle in 0.5 m within the square, half length and half width in 0.25 m, angle in 1/256 of 180 degrees |
+| `houseEaves`, `houseRise`, `houseKind` | u1 | eaves in 0.25 m above `World.coarse`, ridge in 0.125 m above the eaves, 0 flat, 1 gable, 2 hip, 3 gable across, + 4 a neighbour's house that no tile has |
+| `houseWall`, `houseRoof` | u2 | colours as 5-6-5 bits, only for houses without the 4; the others borrow one |
 
 **Tile**: head = `i`, `j`, `buildings` [[wall, roof, style, front, look?], ...] of this tile, `objects` {kind: [[x, y, z, ...], ...]} and `signs` in absolute coordinates.
 | array | type | content |

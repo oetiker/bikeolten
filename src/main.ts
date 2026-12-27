@@ -44,10 +44,12 @@ async function main() {
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature]);
+  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, ground.far]);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
 
   buildings.facades([...world.loaded]); tiles.finish();
+  // The town beyond the tiles; without it the game goes on with bare hills.
+  fetcher.far().then(f => ground.far.fill(f), (e: unknown) => console.warn('far.bin', e));
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });

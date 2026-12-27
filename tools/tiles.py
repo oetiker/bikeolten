@@ -203,13 +203,12 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
     with multiprocessing.get_context("fork").Pool(4, initializer=os.nice, initargs=(5,)) as pool:
         sizes = pool.map(run, tiles, chunksize=4)
     fx, fz, far = coarse(height, head["box"], STEP, FAR)
-    _, _, far_air = coarse(aerial, head["box"], STEP, FAR // 2)
-    # The picture covers the same extent as the heights.
-    far_air = window(far_air, round((fz - z0 // 8 * 8) / 8), round((fx - x0 // 8 * 8) / 8), 2 * far.shape[0], 2 * far.shape[1])
     town = pack({**head, "core": core, "tile": TILE, "tiles": tiles, "houses": n,
                  "far": dict(x0=fx, z0=fz, cols=far.shape[1], rows=far.shape[0], step=FAR)},
-                {**arrays, "farHeight": far.round().astype(np.uint16), "farAerial": jpeg(far_air.round().astype(np.uint8))})
+                {**arrays, "farHeight": far.round().astype(np.uint16)})
     put(os.path.join(out, "town.bin"), town)
+    from far import write_far  # it needs pack() from here
+    write_far(out)
 
     # What lies in no tile that is written would silently be missing.
     known = {tuple(t) for t in tiles}
