@@ -10,6 +10,7 @@ import { estimate, lost, panel, told, type Groups } from './info';
 import { Input, press, touching } from './input';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
+import { Laendiweg, lights } from './laendiweg';
 import { Landmarks } from './landmarks';
 import { Riverside } from './riverside';
 import { Life } from './life';
@@ -54,7 +55,7 @@ async function main() {
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, life.layer, ground.far]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group, new Landmarks(world).group, new Riverside(world).group);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group, new Landmarks(world).group, new Riverside(world).group, new Laendiweg(world, street.lampGlow).group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.
@@ -202,7 +203,7 @@ async function main() {
     if (headlamp) {
       const { x, z } = bike.position, near: (readonly [number, number[]])[] = [];
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const l of world.tile(x + a * TILE, z + b * TILE)?.objects.lamp ?? []) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
-      for (const l of mastLights(world)) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
+      for (const l of [...mastLights(world), ...lights(world)]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }

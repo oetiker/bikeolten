@@ -41,8 +41,10 @@ export interface Detail {
   plan?: string;
   /** Upper windows read one by one, "middle from the left/middle below the eaves/width/height", then n: no shutters, l: one on the left, c: closed, g: a gate in the colour of the door. */
   windows?: string;
-  /** Balconies, "from/to/floor below the eaves/depth". */
+  /** Balconies, "from/to/floor below the eaves/depth", then /p: a solid parapet in the colour of the wall instead of iron bars. */
   balconies?: string;
+  /** Pillars in the colour of the window frames, "middle/top below the eaves/foot below the eaves/width/depth". Only with `windows`. */
+  posts?: string;
   /** Several houses behind one wall On an entry for a single wall: the house it belongs to. */
   of?: number;
   parts?: [metres: number, wall: number, look: Look][];

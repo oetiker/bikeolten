@@ -35,6 +35,7 @@ from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, borde
 from swissbuildings import RAW, read_layer  # noqa: E402
 import bridges as plans  # noqa: E402
 from rails import Rails  # noqa: E402
+import quay  # noqa: E402
 import tiles  # noqa: E402
 import town_map  # noqa: E402
 import tunnels  # noqa: E402
@@ -813,6 +814,10 @@ passages = [LineString(c).buffer(max(1.4, width(t) / 2 - 0.4)) for t, c, _ in wa
             and (t.get("tunnel") == "building_passage" or t.get("covered") in ("yes", "arcade")) and not closed(c)]
 # A mapped street is always rideable, even where a building outline overlaps it.
 passages += [LineString(c).buffer(1.0) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH and t["highway"] != "steps" and not under(t)]
+# The first platform of the station lies open below its canopy (src/station.ts draws the roof on posts): [x, z] in metres of the game.
+OPEN = [(241, -295.6), (236.8, -282.7), (229.2, -252.7), (225.5, -231), (224.7, -224), (217.2, -151), (217.1, -149), (223.9, -149), (228.0, -193.2), (228.5, -193.6),
+        (230.4, -213.1), (235.4, -250.6), (243.1, -280.9), (247.9, -295.6)]
+passages.append(Polygon([(x + OE, ON - z) for x, z in OPEN]))
 if passages:
     solid[rasterize(passages, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = 0
 
@@ -914,6 +919,7 @@ if WHOLE:
             r["w"] = np.where(shapely.contains_xy(communes, *r["p"].T), r["w"], np.maximum(r["w"], r["usual"]))
     plans.follow(streets, [d for d in decks if not d.in_core])
     log("points of paths moved away from walls", off_walls([r for r in streets if r["outer"] and r["foot"]], [r for r in streets if not (r["outer"] and r["foot"])], lambda e, n: blocked(e, n, solid)))
+quay.ways(streets)
 way_tree = shapely.STRtree([LineString(r["p"]) for r in streets])
 
 
@@ -953,10 +959,12 @@ def on_ground(r):
     return [(t, p[off], w[off])]
 
 
-dem = track_bed(stairs(clear_below(at_houses(ramped(settle(level_streets(natural, water, [(*q, LineString(r["p"]).is_ring) for r in streets for q in on_ground(r)], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))))
+dem = track_bed(stairs(clear_below(at_houses(ramped(settle(level_streets(quay.clean(natural, E0, N1), water, [(*q, LineString(r["p"]).is_ring) for r in streets for q in on_ground(r)], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))))
 levelled = dem.copy() if not WHOLE else None
 dem = with_core(dem, before["dem"], unary_union([d.shape for d in decks if not d.in_core])) if WHOLE else dem
 dem = dug(dem)
+bank = quay.Bank(dem, natural, E0, N1)
+ground = bank.over(ground)  # from here on with an upright wall along the Aare
 log("streets levelled")
 bridges = []
 tagged_lines = [b[1] for b in old_bridges()]
@@ -1281,7 +1289,7 @@ def look(real):
 def solid_front(real):
     """What src/facade.ts needs to build a front as real geometry; only for entries with "detail": true."""
     out = {name: hexa(real[name]) for name in ("joinery", "door", "soffit") if name in real}
-    out |= {name: real[name] for name in ("height", "plan", "rail", "windows", "balconies") if name in real}
+    out |= {name: real[name] for name in ("height", "plan", "rail", "windows", "balconies", "posts") if name in real}
     if "parts" in real:
         # Several houses behind one wall, from left to right as seen from the street.
         rest = {k: v for k, v in real.items() if k not in ("parts", "fronts")}
@@ -1698,6 +1706,7 @@ for m in mouths:
     log("portal of a railway tunnel", m)
 # --- road tunnels: change terrain, roads, decks, solid, trees and objects near their portals only ---
 tunnel_out, tree_out, portals = tunnels.add(survey, dem, natural, E0 - OE, ON - N1, STEP, roads, [], deck_out, solid, MASK, tree_out, objects, BASE)
+tree_out = bank.finish(tunnel_out, roads, solid, MASK, E0, N1, tree_out, objects)
 log("tunnels", [(t["n"], t["s"][-1]) for t in tunnel_out])
 
 # --- kerbs -----------------------------------------------------------------------------

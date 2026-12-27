@@ -451,7 +451,7 @@ export class Facades {
     const n = Math.max(1, Math.floor(width / bay + 0.4)), bw = width / n, half = Math.min(glass / 2, bw * 0.42);
     const upper: [number, number][] = [];
     for (let r = 1; r < floors; r++) upper.push([r, gh + (r - 0.5) * sh + 0.1]);
-    if (detail?.windows) this.listed(face, detail, frame, shutter, gap, seed, holes);
+    if (detail?.windows) this.listed(face, detail, frame, shutter, gap, seed, holes, part.wall);
     else for (const [r, cv] of upper) for (let i = 0; i < n; i++) {
       const tall = Math.min((detail?.height ?? 1.5) / 2, sh * 0.36), cs = a + edge + (i + 0.5) * bw;
       const leaf = shutter >= 0 ? Math.min(half, bw / 2 - half - 0.1) : 0;
@@ -484,7 +484,7 @@ export class Facades {
   }
 
   /** Windows and balconies whose places were read one by one. */
-  private listed(face: Face, detail: Detail, stone: number, shutter: number, gap: number, seed: number, holes: Hole[]) {
+  private listed(face: Face, detail: Detail, stone: number, shutter: number, gap: number, seed: number, holes: Hole[], wall: number) {
     const { f, H } = face, m = this.m;
     detail.windows!.split(' ').forEach((text, i) => {
       const [cs, down, wide, high] = text.split('/').map(parseFloat), how = /[a-z]$/.exec(text)?.[0], hx = wide / 2, hy = high / 2, cv = H - down;
@@ -497,8 +497,14 @@ export class Facades {
         holes.push({ s0: cs - hx, s1: cs + hx, v0: cv - hy, v1: cv + hy, arch: 0 });
     });
     const iron = { color: 0x7d8184, skin: Skin.Metal }, slab = { color: 0xd6d4ce, skin: Skin.Smooth };
+    for (const text of detail.posts?.split(' ') ?? []) {
+      const [cs, top, foot, wide, deep] = text.split('/').map(Number), d = this.depth(face, cs, H - (top + foot) / 2); if (d === null) continue;
+      m.box(f, cs - wide / 2, cs + wide / 2, H - foot, H - top, d - 0.05, d + deep, { color: stone, skin: Skin.Stone });
+      m.box(f, cs - wide / 2 - 0.08, cs + wide / 2 + 0.08, H - top - 0.3, H - top, d - 0.05, d + deep + 0.08, { color: stone, skin: Skin.Stone });
+    }
     for (const text of detail.balconies?.split(' ') ?? []) {
       const [s0, s1, down, deep] = text.split('/').map(Number), v = H - down, d = this.depth(face, (s0 + s1) / 2, v); if (d === null) continue;
+      if (text.endsWith('/p')) { m.box(f, s0, s1, v - 0.16, v + 1, d - 0.05, d + deep, { color: wall, skin: Skin.Plaster }); m.box(f, s0 + 0.04, s1 - 0.04, v + 1.1, v + 1.14, d + deep - 0.1, d + deep - 0.06, iron); continue; }
       m.box(f, s0, s1, v - 0.16, v, d - 0.05, d + deep, slab);
       const e = d + deep - 0.04, bar = (a: number, b: number, low: number, high: number, near: number, far: number) => m.box(f, a, b, v + low, v + high, near, far, iron, low ? 'lr' : 'tb');
       bar(s0, s1, 1, 1.05, e - 0.025, e + 0.025); bar(s0, s1, 0.08, 0.11, e - 0.012, e + 0.012);

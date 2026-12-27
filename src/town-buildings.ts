@@ -10,6 +10,7 @@ import { type Paint, type Town, type V3, Frame, Mesher, Panes, Skin, flat, glass
 import type { World } from './world';
 import { kantonsschule } from './kantonsschule';
 import { frohheim } from './frohheim';
+import { station } from './station';
 
 export type P2 = [number, number];
 /** Triangles of the model that a building takes over: corner, corner, corner in metres. */
@@ -20,6 +21,7 @@ export interface Model { walls: Tri[]; roofs: Tri[] }
 const HIDE: Record<string, number> = { stadthaus: 0, silo: 411, highrise: 0, stmartin: 0, chapel: 0, stadtkirche: 0 };
 HIDE.kantonsschule = 0; // src/kantonsschule.ts
 HIDE.frohheim = 0; // src/frohheim.ts
+for (const part of ['shed', 'roofs', 'main', 'north', 'canopy', 'bikes']) HIDE['station-' + part] = 0; // src/station.ts
 /** Metres from the camera within which small parts are drawn; beyond it they would be thinner than a pixel and flicker. */
 const NEAR = 240;
 
@@ -47,6 +49,7 @@ export class TownBuildings {
       glass.push(b.panes.build());
     }
     if (models.has('kantonsschule')) this.group.add(kantonsschule(world));
+    const trains = station(world, models); if (trains) this.group.add(trains);
     if (solid.length) this.group.add(mesh(mergeGeometries(solid), true));
     if (glass.length) { const m = new THREE.Mesh(mergeGeometries(glass), glassMaterial()); m.receiveShadow = true; this.group.add(m); }
   }
@@ -74,9 +77,9 @@ const TURN = Math.PI / 2, DARK: Paint = { color: 0x1b1a1a, skin: Skin.Paint };
 export const paint = (color: number, skin = Skin.Plaster, ao = 1): Paint => ({ color, skin, ao });
 export const rect = (s0: number, s1: number, v0: number, v1: number): P2[] => [[s0, v0], [s1, v0], [s1, v1], [s0, v1]];
 /** Opening with a round head: middle, half width, sill, top. */
-const arch = (s: number, half: number, v0: number, v1: number, n = 8): P2[] =>
+export const arch = (s: number, half: number, v0: number, v1: number, n = 8): P2[] =>
   [[s - half, v0], [s + half, v0], ...Array.from({ length: n + 1 }, (_, i): P2 => [s + half * Math.cos(i / n * Math.PI), v1 - half + half * Math.sin(i / n * Math.PI)])];
-const round = (s: number, v: number, r: number, n = 20): P2[] => Array.from({ length: n }, (_, i) => [s + r * Math.cos(i / n * 2 * Math.PI), v + r * Math.sin(i / n * 2 * Math.PI)]);
+export const round = (s: number, v: number, r: number, n = 20): P2[] => Array.from({ length: n }, (_, i) => [s + r * Math.cos(i / n * 2 * Math.PI), v + r * Math.sin(i / n * 2 * Math.PI)]);
 /** The front from a to b, as seen from outside a is on the left; heights count from `y`. */
 export function side(a: P2, b: P2, y: number): Frame {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1]), rx = (b[0] - a[0]) / l, rz = (b[1] - a[1]) / l;
