@@ -157,11 +157,11 @@ export class Cyclists {
   private say(c: Rider, words: string[]) { c.greeted = this.clock; this.quiet = this.clock + 9; this.onGreet(words[floor(this.rnd() * words.length)], new THREE.Vector3(c.x, c.y + 1.98 * c.size, c.z)); }
   private wave(c: Rider) { if (!c.child && c.act === 0) { c.act = HANDS.wave; c.hold = 1.5; } }
 
-  /** How fast a car at (x, z) may go behind the cyclists ahead of it. */
-  behind(x: number, z: number, dx: number, dz: number, reach: number): number {
+  /** How fast a car at (x, z), height y, may go behind the cyclists ahead of it. */
+  behind(x: number, z: number, dx: number, dz: number, reach: number, y: number): number {
     let v = 99;
     for (const c of this.all) {
-      if (c.still) continue; const rx = c.x - x, rz = c.z - z; if (rx > reach || rx < -reach || rz > reach || rz < -reach) continue;
+      if (c.still || abs(c.y - y) > 2.5) continue; const rx = c.x - x, rz = c.z - z; if (rx > reach || rx < -reach || rz > reach || rz < -reach) continue;
       const f = rx * dx + rz * dz; if (f <= 0 || f > reach || abs(rx * dz - rz * dx) > 1.5 || sin(c.h) * dx + cos(c.h) * dz < 0.25) continue;
       v = min(v, f < 5.5 ? c.v * 0.7 : c.v + (f - 5.5) * 0.5);
     }

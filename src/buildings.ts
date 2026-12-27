@@ -43,7 +43,8 @@ export class Buildings {
       if (look) looks.set([look[0] | (look[4] >= 0 ? 8 : 0) | look[3] << 4, Math.round(look[1] * 20) << 8 | Math.round(look[2] * 50), pack(look[5]), pack(look[6])], i * 4);
     }
     const walls = new THREE.BufferGeometry();
-    walls.setAttribute('position', new THREE.BufferAttribute(pick(world.array('wallPos'), 3), 3));
+    const at = pick(world.array('wallPos'), 3); world.bores.lift(at, 0.05, world.data.base, (x, z) => world.terrain(x, z));
+    walls.setAttribute('position', new THREE.BufferAttribute(at, 3));
     walls.setAttribute('face', new THREE.BufferAttribute(pick(world.array('wallInfo'), 4), 4));
     walls.setAttribute('paint', new THREE.BufferAttribute(color, 4));
     walls.setAttribute('trim', new THREE.BufferAttribute(extra, 4));

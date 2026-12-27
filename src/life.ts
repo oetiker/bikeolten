@@ -107,7 +107,7 @@ export class Life {
     // Buses keep to the through roads; they have their own dice, so that everybody else stays where they were.
     const dice = random(7), through = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary'].includes(r.k)), dice, true), long = through.roads.filter(r => r.p.length > 12);
     for (let i = 0; i < 4 && long.length; i++) { const road = long[Math.floor(dice() * long.length)]; starts[i] = [road, Math.floor(dice() * (road.p.length / 3 - 1)), through]; }
-    this.traffic = new Traffic(starts.length, 4, (x, z) => world.blocked(x, z)); this.group.add(this.traffic.group);
+    this.traffic = new Traffic(starts.length, 4, (x, z) => world.blocked(x, z)); this.group.add(this.traffic.group); this.traffic.cave = (x, y, z) => world.bores.cave(x, z, y);
     const asphalt = new Asphalt(world);
     starts.forEach(([road, i, net], n) => {
       const f = { road, i, dir: 1 }, { W, axles } = this.traffic.size(n);
@@ -207,10 +207,10 @@ export class Life {
       // Where two ways meet, each of two cars may see the other before it, and both would wait forever: one of them goes on.
       const mutual = (o: Car) => (c.x - o.x) * o.dx + (c.z - o.z) * o.dz > 0;
       if (c.waits < PATIENCE) this.cars.forEach((o, j) => {
-        if (o === c || !near(o.y) || o.dx * c.dx + o.dz * c.dz < 0.2 || !ahead(o.x, o.z, 9 + long + this.traffic.extra(j)) || (i < j && mutual(o))) return;
+        if (o === c || !near(o.y) || o.dx * c.dx + o.dz * c.dz < 0.2 || !ahead(o.x, o.z, 7 + c.speed * c.speed / 24 + long + this.traffic.extra(j)) || (i < j && mutual(o))) return;
         target = Math.min(target, o.speed * 0.6); if (o.held && o.held < 40) held ||= o.held + 1;
       });
-      const slow = this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long); if (slow < target) { target = slow; held = 1; }
+      const slow = this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long, c.y); if (slow < target) { target = slow; held = 1; }
       // Cars that stand without a bike as the reason have got entangled: after a while one looks past the others for a few metres.
       c.held = held; c.waits = c.waits >= PATIENCE ? (c.waits + dt) % (PATIENCE + 3) : c.speed < 0.3 && !held ? c.waits + dt : 0;
       c.speed += THREE.MathUtils.clamp(target - c.speed, -12 * dt, 3 * dt);

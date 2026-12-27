@@ -36,7 +36,8 @@ export class Ui {
     g.translate(-w.minX, -w.minZ); g.lineCap = g.lineJoin = 'round';
     const line = (p: number[], width: number, color: string) => { g.beginPath(); for (let i = 0; i < p.length; i += 3) g.lineTo(p[i], p[i + 2]); g.lineWidth = width; g.strokeStyle = color; g.stroke(); };
     for (const r of w.data.rails) line(r.p, 1.5, '#8a8580');
-    for (const r of w.data.roads) line(r.p, Math.max(2, r.w), ['primary', 'secondary'].includes(r.k) ? '#f3cf7a' : r.k === 'pedestrian' ? '#f3d9cf' : '#fff');
+    for (const r of w.data.roads) if (r.t) { g.lineCap = 'butt'; g.setLineDash([5, 4]); line(r.p, r.w * 0.7, '#6f7880'); g.setLineDash([]); g.lineCap = 'round'; } // tunnels grey and dashed
+    else line(r.p, Math.max(2, r.w), ['primary', 'secondary'].includes(r.k) ? '#f3cf7a' : r.k === 'pedestrian' ? '#f3d9cf' : '#fff');
     return c;
   }
 
@@ -84,7 +85,7 @@ export class Ui {
 
   update(dt: number, p: THREE.Vector3, heading: number, speed: number, camera: THREE.PerspectiveCamera) {
     $('speed').textContent = String(Math.round(Math.abs(speed) * 3.6));
-    const street = this.world.street(p.x, p.z), s = $('street'); if (s.textContent !== street) s.textContent = street;
+    const street = this.world.street(p.x, p.z, p.y), s = $('street'); if (s.textContent !== street) s.textContent = street;
     let best = Infinity, next: World['data']['finds'][number] | null = null;
     for (const f of this.world.data.finds) { const d = Math.hypot(f[2] - p.x, f[4] - p.z); if (!this.found.has(f[0]) && d < best) { best = d; next = f; } }
     $('hint').style.visibility = next ? 'visible' : 'hidden';

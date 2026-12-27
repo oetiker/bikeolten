@@ -74,7 +74,7 @@ export class Bike {
 
   private free(x: number, z: number): boolean {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
-    for (const [f, r] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) if (this.world.blocked(x + s * f + c * r, z + c * f - s * r)) return false;
+    for (const [f, r] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) if (this.world.blocked(x + s * f + c * r, z + c * f - s * r, this.position.y)) return false;
     const y = this.position.y, h = this.world.surface(x, z, y);
     if (!this.airborne && h - y > 0.45) return false; // quay walls and steep banks
     if (this.airborne && h - y > 0.3) return false;

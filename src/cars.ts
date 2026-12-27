@@ -4,6 +4,7 @@
  * lays onto the shell. Behind the panes the shader follows the view ray to seats and driver, as the house windows do.
  */
 import * as THREE from 'three';
+import { CAVE } from './tunnels';
 import { SKY, light } from './glass';
 import { random } from './kit';
 
@@ -603,18 +604,18 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */`#include <common>
-      attribute float part; attribute vec2 plate; attribute vec4 paint, state; attribute float open; uniform vec4 axles;
+      attribute float part; attribute vec2 plate; attribute vec4 paint, state; attribute vec2 cave; varying vec2 vCave; attribute float open; uniform vec4 axles;
       varying vec3 vAt, vLocal, vEye; varying vec2 vPlate; flat varying float vPart; flat varying vec4 vPaint, vState; flat varying float vOpen;
       vec3 turned(vec3 v, float roll, float steer){ float s = sin(roll), c = cos(roll); v = vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); s = sin(steer); c = cos(steer); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }`)
       .replace('#include <beginnormal_vertex>', /* glsl */`#include <beginnormal_vertex>
-      float axle = floor(part / 10.); vPart = part - axle * 10.; vAt = position; vLocal = normal; vPlate = plate; vPaint = paint; vState = state; vOpen = open;
+      float axle = floor(part / 10.); vPart = part - axle * 10.; vAt = position; vLocal = normal; vPlate = plate; vPaint = paint; vState = state; vOpen = open; vCave = cave;
       vec3 hub = vec3(sign(position.x) * axles.w, axles.z, axle < 1.5 ? axles.x : axles.y);
       if (axle > .5) { objectNormal = turned(objectNormal, state.y, axle < 1.5 ? state.x : 0.); vAt = position - hub; }
       vEye = (cameraPosition - instanceMatrix[3].xyz) * mat3(instanceMatrix);`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n if (axle > .5) transformed = hub + turned(position - hub, state.y, axle < 1.5 ? state.x : 0.);');
     const lookup = 'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', ibl = THREE.ShaderChunk.envmap_physical_pars_fragment;
     if (!ibl.includes(lookup)) console.warn('three.js changed its reflections; see src/cars.ts');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n vec3 transformDirection_(vec3 d);\n${CAR}`)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n varying vec2 vCave; vec3 transformDirection_(vec3 d);\n${CAR}`)
       .replace('#include <envmap_physical_pars_fragment>', ibl.replace(lookup, lookup + '\n envMapColor.rgb *= mix(mix(.45, .85, vOpen), 1., smoothstep(0., .5, reflectVec.y)); // houses hide the lower sky'))
       .replace('void main() {', /* glsl */`varying mat3 vTurn; vec3 transformDirection_(vec3 d){ return vTurn * d; }
       /** Colour and light mask from the picture; the scale is given by hand, because it jumps where two views meet. */
@@ -635,7 +636,7 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
           vec4 a; vec3 b; picture(a, b); float l = dot(a.rgb, vec3(.33));
           c = c * (1. - a.a) + a.rgb; metal *= 1. - a.a;
           float plain = step(.95, a.a) * smoothstep(.009, .012, l) * (1. - smoothstep(.02, .026, l)); coat = 1. - plain; rough = mix(rough, .75, plain);
-          shine += (bounds.z > .5 ? a.rgb : vec3(1., .96, .88)) * b.g * (.55 * (1. - night) + 7. * dark) + vec3(1., .035, .02) * b.b * b.b * (.05 + 1.1 * dark + 1.7 * vState.z);
+          shine += (bounds.z > .5 ? a.rgb : vec3(1., .96, .88)) * b.g * (.55 * (1. - night) + 7. * max(dark, vCave.x)) + vec3(1., .035, .02) * b.b * b.b * (.05 + 1.1 * max(dark, vCave.x) + 1.7 * vState.z);
           if (b.r > .01) {
             vec3 in_ = far_ < 45. && rich > .5 ? cabin(vAt, normalize(vAt - vEye)) : vec3(.05, .055, .06) * wallSoft + (bounds.z > .5 ? vec3(.5, .5, .46) * dark * .6 : vec3(0.));
             float tint = bounds.z > .5 ? .8 : vAt.z < bounds.w - .05 && vPaint.a > .2 ? .38 : .72;
@@ -669,7 +670,7 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
         float nh = saturate(dot(normal, h)), a = nh * nh * (4e-4 - 1.) + 1.;
         if (f > .001) outgoingLight = outgoingLight * (1. - f) + f * (surroundings(transformDirectionByInverseViewMatrix(reflect(-geometryViewDir, normal), viewMatrix), .03) + directLight.color * step(0., dot(normal, directLight.direction)) * min(4e-4 / (a * a) * .08, 60.));
       }
-      #include <opaque_fragment>`)
+      ${CAVE}#include <opaque_fragment>`)
       // Little light from the sky reaches the lower side of a car.
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= vPart < 2.5 ? mix(.35, 1., smoothstep(-.7, .15, vLocal.y)) : .6;');
     shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying mat3 vTurn;\nvoid main() { vTurn = mat3(instanceMatrix);');
@@ -685,7 +686,7 @@ const PAINTS: [color: number, metallic: number, share: number][] = [
 ];
 
 interface Vehicle { type: number; slot: number; x: number; z: number; y: number; heading: number; pitch: number; speed: number; steer: number; roll: number; brake: number; open: number; openTo: number; paint: THREE.Color; metallic: number; seed: number }
-interface Kind { shape: Shape; meshes: THREE.InstancedMesh[]; paint: THREE.InstancedBufferAttribute[]; state: THREE.InstancedBufferAttribute[]; open: THREE.InstancedBufferAttribute[] }
+interface Kind { shape: Shape; meshes: THREE.InstancedMesh[]; paint: THREE.InstancedBufferAttribute[]; state: THREE.InstancedBufferAttribute[]; open: THREE.InstancedBufferAttribute[]; cave: THREE.InstancedBufferAttribute[] }
 
 /** Draws vehicles. The caller moves them; steering, brake lights and lamps follow from the movement. */
 export class Traffic {
@@ -703,10 +704,10 @@ export class Traffic {
       return { type, slot: 0, x: 1e4, z: 1e4, y: 0, heading: 0, pitch: 0, speed: 0, steer: 0, roll: rnd() * 6, brake: 0, open: 0.5, openTo: 0.5, paint: new THREE.Color(white ? 0xe9eae8 : p[0]), metallic: white ? 0 : p[1], seed: Math.floor(rnd() * 900) + 1 };
     });
     this.kinds = SPECS.map((spec, t) => {
-      const shape = new Shape(spec), look = material(shape, paintCar(shape)), n = Math.max(1, this.all.filter(c => c.type === t).length), k: Kind = { shape, meshes: [], paint: [], state: [], open: [] };
+      const shape = new Shape(spec), look = material(shape, paintCar(shape)), n = Math.max(1, this.all.filter(c => c.type === t).length), k: Kind = { shape, meshes: [], paint: [], state: [], open: [], cave: [] };
       for (let d = 0; d < 3; d++) {
         const g = geometry(shape, d), mesh = new THREE.InstancedMesh(g, look, n), attribute = (name: string, size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; };
-        k.paint.push(attribute('paint', 4)); k.state.push(attribute('state', 4)); k.open.push(attribute('open', 1));
+        k.paint.push(attribute('paint', 4)); k.state.push(attribute('state', 4)); k.open.push(attribute('open', 1)); k.cave.push(attribute('cave', 2));
         mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         k.meshes.push(mesh); this.group.add(mesh);
       }
@@ -748,6 +749,8 @@ export class Traffic {
     this.below.onBeforeRender = (_r, _s, camera) => { this.eye.setFromMatrixPosition(camera.matrixWorld); this.view.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); };
   }
 
+  /** Darkness and lamp light in tunnels; see Bores.cave. */
+  cave: (x: number, y: number, z: number) => [number, number] = () => [0, 0];
   /** How much longer than an ordinary car a vehicle is, at each end. */
   extra(i: number) { return Math.max(0, SPECS[this.all[i].type].L / 2 - 2.36); }
 
@@ -778,9 +781,9 @@ export class Traffic {
       const d = this.v.distanceTo(this.eye); this.ball.center.copy(this.v); this.ball.radius = 7;
       if (d > 900 || (d > 90 && !this.view.intersectsSphere(this.ball))) return; // nearer ones may still cast a shadow into the picture
       const k = this.kinds[c.type], l = d < 25 ? 0 : d < 90 ? 1 : 2, mesh = k.meshes[l], n = mesh.count++;
-      mesh.setMatrixAt(n, this.m); k.paint[l].setXYZW(n, c.paint.r, c.paint.g, c.paint.b, c.metallic); k.state[l].setXYZW(n, c.steer, c.roll, c.brake, c.seed); k.open[l].setX(n, c.open);
+      mesh.setMatrixAt(n, this.m); k.paint[l].setXYZW(n, c.paint.r, c.paint.g, c.paint.b, c.metallic); k.state[l].setXYZW(n, c.steer, c.roll, c.brake, c.seed); k.open[l].setX(n, c.open); k.cave[l].setXY(n, ...this.cave(c.x, c.y, c.z));
     });
-    for (const k of this.kinds) k.meshes.forEach((mesh, l) => { mesh.visible = mesh.count > 0; if (mesh.count) mesh.instanceMatrix.needsUpdate = k.paint[l].needsUpdate = k.state[l].needsUpdate = k.open[l].needsUpdate = true; });
+    for (const k of this.kinds) k.meshes.forEach((mesh, l) => { mesh.visible = mesh.count > 0; if (mesh.count) mesh.instanceMatrix.needsUpdate = k.paint[l].needsUpdate = k.state[l].needsUpdate = k.open[l].needsUpdate = k.cave[l].needsUpdate = true; });
     this.below.instanceMatrix.needsUpdate = this.glowBrake.needsUpdate = true; this.pool.visible = dark.value > 0.01;
   }
 }

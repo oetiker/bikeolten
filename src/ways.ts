@@ -26,7 +26,7 @@ export class Ways {
       const p = this.nodes[a], q = this.nodes[b], len = Math.hypot(q.x - p.x, q.z - p.z); if (a === b || len < 0.05) return;
       p.out.push({ to: b, kind, w, len, dx: (q.x - p.x) / len, dz: (q.z - p.z) / len }); if (both) q.out.push({ to: a, kind, w, len, dx: (p.x - q.x) / len, dz: (p.z - q.z) / len });
     };
-    const roads = world.data.roads.filter(r => KINDS[r.k]), ends: [number, number, number][] = [];
+    const roads = world.data.roads.filter(r => KINDS[r.k] && !r.t), ends: [number, number, number][] = [];
     for (const r of roads) {
       const kind = NAMES.indexOf(r.k), n = r.p.length / 3; let last = -1;
       for (let i = 0; i < n; i++) {

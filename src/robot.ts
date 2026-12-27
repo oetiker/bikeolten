@@ -11,11 +11,12 @@ export async function robot(world: World, budget = 50): Promise<{ streets: numbe
   const bike = new Bike(world, true), troubles: Trouble[] = [], dt = 1 / 30, start = performance.now();
   let what = '', streets = 0, metres = 0, pause = performance.now(), finished = true;
   bike.onEvent = e => { if (e === 'splash') what = 'splash'; };
-  for (const r of world.data.roads) {
+  const back = (p: number[]) => { const q: number[] = []; for (let i = p.length - 3; i >= 0; i -= 3) q.push(p[i], p[i + 1], p[i + 2]); return q; };
+  for (const r of world.data.roads.flatMap(r => r.t ? [r, { ...r, p: back(r.p) }] : [r])) { // tunnels both ways
     if (r.k === 'steps') continue;
     if (performance.now() - start > budget * 1000) { finished = false; break; }
     const n = r.p.length / 3, a = [0, 1, 2].map(i => r.p[i]);
-    if (!world.inside(a[0], a[2], 20) || world.blocked(a[0], a[2])) continue;
+    if (!world.inside(a[0], a[2], 20) || world.blocked(a[0], a[2], a[1])) continue;
     streets++; what = '';
     bike.place(a[0], a[1], a[2], Math.atan2(r.p[3] - a[0], r.p[5] - a[2]));
     let goal = 1, still = 0, time = 0;
@@ -48,7 +49,7 @@ export function unreachable(world: World, x0: number, z0: number): string[] {
     for (const j of [i - 1, i + 1, i - w, i + w]) {
       if (j < 0 || j >= w * h || !Number.isNaN(height[j])) continue;
       const [x, z] = at(j);
-      if (!world.inside(x, z, 14) || world.blocked(x, z)) continue;
+      if (!world.inside(x, z, 14) || world.blocked(x, z, height[i])) continue;
       const y = world.surface(x, z, height[i]);
       if (y - height[i] > 0.65 || height[i] - y > 0.9 || (world.inWater(x, z) && world.deck(x, z, y + 0.5) === null)) continue;
       height[j] = y; queue.push(j);

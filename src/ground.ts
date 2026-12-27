@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { textures } from './textures';
+import { patchFaces } from './tunnels';
 import type { World } from './world';
 
 const CELLS = 40;
@@ -49,7 +50,7 @@ export class Ground {
       };
       this.chunks.push({ near: make(1), far: make(5), x: x0 + (c + w / 2) * step, z: z0 + (r + h / 2) * step });
     }
-    this.group.add(this.decks(world, deck), this.hills(world));
+    this.group.add(this.decks(world, deck), this.hills(world), ...this.pads(world, deck));
   }
 
   private patch(world: World, c0: number, r0: number, w: number, h: number, skip: number): THREE.BufferGeometry {
@@ -60,7 +61,7 @@ export class Ground {
     us.push(w); vs.push(h);
     // One extra ring, pulled down, hides cracks between levels of detail.
     us.unshift(0); us.push(w); vs.unshift(0); vs.push(h);
-    const n = us.length, m = vs.length, pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3), index: number[] = [];
+    const n = us.length, m = vs.length, index: number[] = [], more: number[] = [], lean: number[] = []; let pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3);
     const v = new THREE.Vector3();
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
       const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3;
@@ -69,8 +70,19 @@ export class Ground {
       pos[k + 1] = world.sample(c, r) - (skirt ? 4 : 0);
       pos[k + 2] = z0 + (r + 0.5) * step;
       v.set(world.sample(c - 1, r) - world.sample(c + 1, r), 2 * step, world.sample(c, r - 1) - world.sample(c, r + 1)).normalize().toArray(nor, k);
-      if (i && j) index.push((j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i, (j - 1) * n + i, j * n + i - 1, j * n + i);
+      if (i && j) for (const t of [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]]) {
+        const left = world.data.tunnels ? world.bores.trim(t.map(q => [pos[q * 3], pos[q * 3 + 2]])) : null;
+        if (!left) { index.push(...t); continue; }
+        // Cut exactly at the outline of a tunnel portal: new corners keep height and slope of this triangle.
+        const [a, b, c] = t.map(q => q * 3), bx = pos[b] - pos[a], bz = pos[b + 2] - pos[a + 2], cx = pos[c] - pos[a], cz = pos[c + 2] - pos[a + 2], det = bx * cz - bz * cx;
+        for (const p of left) {
+          const at = p.map(([x, z]) => { const g = ((x - pos[a]) * cz - (z - pos[a + 2]) * cx) / det, h = (bx * (z - pos[a + 2]) - bz * (x - pos[a])) / det, mix = (f: Float32Array, e: number) => f[a + e] * (1 - g - h) + f[b + e] * g + f[c + e] * h;
+            more.push(x, mix(pos, 1), z); lean.push(mix(nor, 0), mix(nor, 1), mix(nor, 2)); return n * m + more.length / 3 - 1; });
+          for (let k = 1; k + 1 < at.length; k++) index.push(at[0], at[k], at[k + 1]);
+        }
+      }
     }
+    if (more.length) { pos = new Float32Array([...pos, ...more]); nor = new Float32Array([...nor, ...lean]); }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
@@ -111,6 +123,16 @@ export class Ground {
     return mesh;
   }
 
+  /** The ground in front of tunnel portals and on top of the free box, with the shader of the decks. */
+  private pads(world: World, material: THREE.Material): THREE.Mesh[] {
+    return (world.data.tunnels ?? []).flatMap(t => [...t.pads, ...(t.roof ? [t.roof] : [])]).map(p => {
+      const pos: number[] = [], kinds: number[] = [];
+      patchFaces(p, (kind, c) => { for (const q of c) { pos.push(...q); kinds.push(kind); } });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 1)); g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, material); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; return mesh;
+    });
+  }
+
   /** The material of the terrain and that of the bridge decks. */
   private materials(world: World): THREE.Material[] {
     const { x0, z0, cols, rows, step } = world.data;
@@ -149,8 +171,11 @@ export class Ground {
           vec2 dpx = dFdx(p), dpy = dFdy(p); // inside a branch the size of a pixel has to be given
           float px = length(fwidth(p));
           #ifdef DECK
-          // Kinds: 0 road, 1 pavement, 2 island, 3 rail bed, 4 cobbles, 5 yard.
-          a = vec3(vKind < .5, vKind > .5 && vKind < 2.5, 0.); b = vec3(vKind > 2.5 && vKind < 3.5, vKind > 3.5 && vKind < 4.5, 0.);
+          // Kinds: 0 road, 1 pavement, 2 island, 3 rail bed, 4 cobbles, 5 yard, 6 grass, 7 as the masks say (the ground in front of tunnel portals).
+          a = vec3(vKind < .5, vKind > .5 && vKind < 2.5, vKind > 5.5); b = vec3(vKind > 2.5 && vKind < 3.5, vKind > 3.5 && vKind < 4.5, 0.);
+          if (vKind > 6.5) {
+            vec2 du = dpx * frame.zw, dv = dpy * frame.zw; vec3 c = textureGrad(maskB, uvw, du, dv).rgb; a = px < .6 ? spline(maskA, uvw, du, dv) : textureGrad(maskA, uvw, du, dv).rgb;
+            vec3 sharp = edge(vec3(a.r, a.g + a.r + c.g, 0.)); b = vec3(edge(c).rg, 0.); a = vec3(sharp.rg, smoothstep(.36, .64, a.b)); }
           #else
           // Paving reaches below the street and the cobbles, or the bare ground would show in the joint. Only green has a soft edge.
           vec2 du = dpx * frame.zw, dv = dpy * frame.zw;

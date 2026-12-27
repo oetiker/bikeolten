@@ -25,6 +25,7 @@ from centre import centre, nearest, normals, points, section, spans  # noqa: E40
 from kerbs import borders, kerbs  # noqa: E402
 from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, strips  # noqa: E402
 from swissbuildings import RAW, read_layer  # noqa: E402
+import tunnels  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(RAW)), "public", "world")
 E0, E1, N0, N1 = 2634344, 2635984, 1243684, 1245228  # LV95 metres, multiples of 4
@@ -1130,51 +1131,6 @@ for name, text, lat, lon in FINDS:
 castle = lv95.transform(7.91885, 47.33502)
 back = np.load(os.path.join(RAW, "backdrop.npz"))
 
-# --- kerbs -----------------------------------------------------------------------------
-def drawn(e, n):
-    """Height of a kerb: on the ground as src/ground.ts draws it, in triangles, or on the deck it belongs to."""
-    e, n = np.asarray(e, float), np.asarray(n, float)
-    x, y = (e - E0) / STEP - 0.5, (N1 - n) / STEP - 0.5
-    i, j = np.floor(y).astype(int).clip(0, rows - 2), np.floor(x).astype(int).clip(0, cols - 2)
-    fy, fx = y - i, x - j
-    a, b, c, d = dem[i, j], dem[i + 1, j], dem[i, j + 1], dem[i + 1, j + 1]
-    h = np.where(fx + fy <= 1, a + (c - a) * fx + (b - a) * fy, d + (b - d) * (1 - fx) + (c - d) * (1 - fy))
-    for deck in decks:
-        level, on = deck.height(e, n), shapely.contains_xy(deck.full, e, n)
-        inside = shapely.contains_xy(deck.shape, e, n)
-        if deck.kind == "rail":  # the survey shows the street below there, except beside a street on top
-            on &= shapely.contains_xy(on_rails, e, n)
-        on &= inside | (np.abs(ground(e, n, natural) - level) < 1.5)  # past its end only where the land is as high
-        h[on] = level[on]
-    return h
-
-
-on_rails = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 3) for r in streets if r["t"]["highway"] in CARS
-                        and any(d.kind == "rail" and LineString(r["p"]).intersects(d.shape) and above_street(d, r) for d in decks)])
-
-
-drives = unary_union([survey.all["road"], survey.all["parking"]])
-beside = drives.buffer(0.04)
-shapely.prepare(beside)
-beds = [g for g in survey.cover["green"] if g.area < 500 and beside.intersects(g)]
-beds = [g for g in beds if g.boundary.intersection(shapely.clip_by_rect(beside, *g.buffer(1).bounds)).length > 0.8 * g.length]  # planted islands
-raised = unary_union([survey.all["pavement"], survey.all["island"], *beds]).difference(cobbles)  # the lanes of the old town are level
-rims = unary_union([g for d in decks for g in d.open]).buffer(0.3)  # the edge of a deck is no kerb
-edges = borders(shapely.clip_by_rect(drives, E0 + 4, N0 + 4, E1 - 4, N1 - 4), raised)
-edges = [np.array(g.coords) for c in edges for q in [LineString(c).difference(rims)] for g in getattr(q, "geoms", [q]) if g.length > 0.8]
-low = [(Point(m + n * s * half), 2.1) for m, half, n in stripes for s in (-1, 1)]
-edge_tree = shapely.STRtree([LineString(c) for c in edges])
-for r in streets:
-    line, kind = LineString(r["p"]), r["t"]["highway"]
-    reach = 1.2 if kind in FOOT else min(r["w"].min() if kind == "service" else float(np.median(r["w"])), 7) / 2 + 0.6
-    for i in edge_tree.query(line, predicate="intersects"):
-        low += [(Point(q), reach) for q in shapely.get_coordinates(line.intersection(edge_tree.geometries[i]))]
-kerb = [k for k in kerbs(edges, low, drawn) if k[:, 3].max() > 0.02]
-steep = [np.abs(np.diff(k[:, 2])) > 0.25 + 0.5 * np.hypot(*np.diff(k[:, :2], axis=0).T) for k in kerb]  # up a wall: there is none
-kerb = [q for k, s in zip(kerb, steep) for q in np.split(k, np.flatnonzero(s) + 1) if len(q) > 1]
-kerb_out = np.concatenate([np.column_stack([(k[:, 0] - OE) * 32, (ON - k[:, 1]) * 32, (k[:, 2] - BASE) * 100, k[:, 3] * 1000 + 1000 * (np.arange(len(k)) == 0)]) for k in kerb])
-log("kerbs", len(kerb), "lines", round(sum(np.hypot(*np.diff(k[:, :2], axis=0).T).sum() for k in kerb) / 1000, 1), "km", len(kerb_out), "points", len(stripes), "zebras")
-
 # --- write -----------------------------------------------------------------------------
 TOPS = [(SETT, sett), (ROAD, unary_union([survey.all["road"], survey.all["parking"]])), (PAVED, survey.all["pavement"]), (ISLAND, survey.all["island"]),
         (BALLAST, survey.all["rail"]), (YARD, area)]
@@ -1208,6 +1164,56 @@ for d in decks:
         thick=round(float(np.clip((d.hi - d.lo) / spans / 22, 0.45, 1.4)), 2), piers=[flat(p.exterior.coords[:-1]) for p in d.piers],
         roof=[round(float(f((np.array(roofed.exterior.coords) - d.origin) @ d.dir)), 2) for f in (np.min, np.max)] if d.kind == "alte" else None))
 bridge_out = [dict(k=b["kind"], n=b["name"], w=round(b["w"], 2), p=local(b["pts"], b["h"]).ravel().tolist()) for b in bridges]
+# --- road tunnels: change terrain, roads, decks, solid, trees and objects near their portals only ---
+tunnel_out, tree_out, portals = tunnels.add(survey, dem, natural, E0 - OE, ON - N1, STEP, roads, rails, deck_out, solid, MASK, tree_out, objects, BASE)
+log("tunnels", [(t["n"], t["s"][-1]) for t in tunnel_out])
+
+# --- kerbs -----------------------------------------------------------------------------
+def drawn(e, n):
+    """Height of a kerb: on the ground as src/ground.ts draws it, in triangles, or on the deck it belongs to."""
+    e, n = np.asarray(e, float), np.asarray(n, float)
+    x, y = (e - E0) / STEP - 0.5, (N1 - n) / STEP - 0.5
+    i, j = np.floor(y).astype(int).clip(0, rows - 2), np.floor(x).astype(int).clip(0, cols - 2)
+    fy, fx = y - i, x - j
+    a, b, c, d = dem[i, j], dem[i + 1, j], dem[i, j + 1], dem[i + 1, j + 1]
+    h = np.where(fx + fy <= 1, a + (c - a) * fx + (b - a) * fy, d + (b - d) * (1 - fx) + (c - d) * (1 - fy))
+    for deck in decks:
+        level, on = deck.height(e, n), shapely.contains_xy(deck.full, e, n)
+        inside = shapely.contains_xy(deck.shape, e, n)
+        if deck.kind == "rail":  # the survey shows the street below there, except beside a street on top
+            on &= shapely.contains_xy(on_rails, e, n)
+        on &= inside | (np.abs(ground(e, n, natural) - level) < 1.5)  # past its end only where the land is as high
+        h[on] = level[on]
+    return tunnels.on_pads(tunnel_out, e - OE, ON - n, h)
+
+
+on_rails = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 3) for r in streets if r["t"]["highway"] in CARS
+                        and any(d.kind == "rail" and LineString(r["p"]).intersects(d.shape) and above_street(d, r) for d in decks)])
+
+
+drives = unary_union([survey.all["road"], survey.all["parking"]])
+beside = drives.buffer(0.04)
+shapely.prepare(beside)
+beds = [g for g in survey.cover["green"] if g.area < 500 and beside.intersects(g)]
+beds = [g for g in beds if g.boundary.intersection(shapely.clip_by_rect(beside, *g.buffer(1).bounds)).length > 0.8 * g.length]  # planted islands
+raised = unary_union([survey.all["pavement"], survey.all["island"], *beds]).difference(cobbles)  # the lanes of the old town are level
+rims = unary_union([g for d in decks for g in d.open]).buffer(0.3)  # the edge of a deck is no kerb
+rims = rims.union(tunnels.unflip(portals))  # nor is a wall at a tunnel
+edges = borders(shapely.clip_by_rect(drives, E0 + 4, N0 + 4, E1 - 4, N1 - 4), raised)
+edges = [np.array(g.coords) for c in edges for q in [LineString(c).difference(rims)] for g in getattr(q, "geoms", [q]) if g.length > 0.8]
+low = [(Point(m + n * s * half), 2.1) for m, half, n in stripes for s in (-1, 1)]
+edge_tree = shapely.STRtree([LineString(c) for c in edges])
+for r in streets:
+    line, kind = LineString(r["p"]), r["t"]["highway"]
+    reach = 1.2 if kind in FOOT else min(r["w"].min() if kind == "service" else float(np.median(r["w"])), 7) / 2 + 0.6
+    for i in edge_tree.query(line, predicate="intersects"):
+        low += [(Point(q), reach) for q in shapely.get_coordinates(line.intersection(edge_tree.geometries[i]))]
+kerb = [k for k in kerbs(edges, low, drawn) if k[:, 3].max() > 0.02]
+steep = [np.abs(np.diff(k[:, 2])) > 0.25 + 0.5 * np.hypot(*np.diff(k[:, :2], axis=0).T) for k in kerb]  # up a wall: there is none
+kerb = [q for k, s in zip(kerb, steep) for q in np.split(k, np.flatnonzero(s) + 1) if len(q) > 1]
+kerb_out = np.concatenate([np.column_stack([(k[:, 0] - OE) * 32, (ON - k[:, 1]) * 32, (k[:, 2] - BASE) * 100, k[:, 3] * 1000 + 1000 * (np.arange(len(k)) == 0)]) for k in kerb])
+log("kerbs", len(kerb), "lines", round(sum(np.hypot(*np.diff(k[:, :2], axis=0).T).sum() for k in kerb) / 1000, 1), "km", len(kerb_out), "points", len(stripes), "zebras")
+
 arrays = {
     "dem": ((dem - BASE) * 100).round().astype("<u2"),
     "solid": np.packbits(solid, axis=1, bitorder="little"),
@@ -1231,6 +1237,7 @@ world = dict(
     back=dict(x0=2628000 - OE, z0=ON - 1251000, n=int(back["height"].shape[0]), step=40),
     arrays=table, buildings=meta, roads=roads, rails=rails, bridges=bridge_out, decks=deck_out, objects=objects, signs=signs, finds=finds,
     castle=[round(castle[0] - OE), round(ON - castle[1])])
+world["tunnels"] = tunnel_out
 with open(os.path.join(OUT, "city.json"), "w") as f:
     json.dump(world, f, separators=(",", ":"), ensure_ascii=False)
 for name in sorted(os.listdir(OUT)):

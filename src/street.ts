@@ -50,10 +50,14 @@ export class Street {
     /** Width of a street at the point of its line nearest to (x, z). */
     const local = (r: Road, x: number, z: number) => { let best = Infinity, w = r.w; r.wide.forEach((v, i) => { const d = Math.hypot(r.p[i * 3] - x, r.p[i * 3 + 2] - z); if (d < best) { best = d; w = v; } }); return w; };
     for (const r of world.data.roads) {
-      if (!['primary', 'secondary', 'tertiary'].includes(r.k)) continue;
+      if (r.t || !['primary', 'secondary', 'tertiary'].includes(r.k)) continue; // a tunnel has its own lines
       // No middle line across traffic islands.
       const holes = (r.gaps ?? []).map(([a, b]) => { const part = r.p.slice(Math.max(0, a - 1) * 3, (b + 1) * 3), [x, , z] = part, [u, , v] = part.slice(-3); return [(x + u) / 2, (z + v) / 2, Math.hypot(u - x, v - z) / 2 + 1.5]; });
-      if (!r.o && r.l !== 1) for (const q of walk(r.p, 6, 1)) if (!holes.some(([x, z, d]) => Math.hypot(q[0] + q[3] * 1.5 - x, q[2] + q[4] * 1.5 - z) < d)) dash(q, 0, 3, 0.075, white);
+      if (!r.o && r.l !== 1) for (const q of walk(r.p, 6, 1)) {
+        if (holes.some(([x, z, d]) => Math.hypot(q[0] + q[3] * 1.5 - x, q[2] + q[4] * 1.5 - z) < d)) continue;
+        let len = 3; while (len > 0 && world.bores.ceiling(q[0] + q[3] * len, q[2] + q[4] * len, q[1] + 0.5) < Infinity) len -= 0.1; // the line ends at the mouth
+        if (len > 0.5) dash(q, 0, len, 0.075, white);
+      }
       if (r.c) for (const side of [-1, 1]) for (const q of walk(r.p, 2.4, 1)) if (!holes.some(([x, z, d]) => Math.hypot(q[0] - x, q[2] - z) < d)) dash(q, side * (local(r, q[0], q[2]) / 2 - 1.5), 1.2, 0.06, yellow);
     }
     for (const [x, y, z, a, w] of world.data.objects.zebra ?? []) {
@@ -132,7 +136,7 @@ export class Street {
     }
     // The planks of the Alte Brücke lie 2.6 m over the bank, and the boarding goes with them.
     const longer = (l: number[]) => [0, l.length - 2].flatMap((i, k) => { const u = along(l[i], l[i + 1]), way = Math.sign(u) * 2.4, more = [l[i] + d.o[2] * way, l[i + 1] + d.o[3] * way]; return inside(l[i], l[i + 1]) ? k ? [...l, ...more] : [...more] : k ? l : []; });
-    for (const l of d.open) {
+    for (const l of d.open.flatMap(l => world.bores.beside(l))) {
       const p = line(d.roof ? longer(l) : l), old = (i: number) => inside(p[i], p[i + 2]);
       for (let i = 0, j; i + 3 < p.length; i = j) { // runs with and without the old timber
         for (j = i + 3; j + 3 < p.length && old(j) === old(i); j += 3);

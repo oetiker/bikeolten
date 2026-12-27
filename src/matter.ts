@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { CAVE } from './tunnels';
 
 /** Lamps lit (0..1) and how far the chain has run, in metres. */
-export const matter = { glow: { value: 0 }, chain: { value: 0 } };
+export const matter = { glow: { value: 0 }, chain: { value: 0 }, cave: { value: new THREE.Vector2() } };
 
 /* ---- Pieces of shader that the walkers (body.ts) share. ---- */
 export const GRAIN = /* glsl */`
@@ -52,10 +53,10 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, matter);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute vec3 grainAt; varying vec4 vFinish; varying vec3 vGrain;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish; vGrain = grainAt;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute vec3 grainAt; uniform vec2 cave; varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish; vGrain = grainAt; vCave = cave;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      varying vec4 vFinish; varying vec3 vGrain; uniform float glow, chain; float kind, relief = 0.;
+      varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain; uniform float glow, chain; float kind, relief = 0.;
       ${GRAIN}${CLOTH}${FLESH}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         kind = floor(vFinish.z + .5);
@@ -88,6 +89,7 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
           normal = normalize(max(abs(det), 1e-12) * normal - clamp(sign(det) * (dh.x * r1 + dh.y * r2), -1.3 * abs(det), 1.3 * abs(det)));
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (kind == 7.) totalEmissiveRadiance += diffuseColor.rgb * glow * 6.;')
+      .replace('#include <opaque_fragment>', CAVE + '#include <opaque_fragment>')
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
         if (kind == 1. || kind == 6.) { ${FLUFF} }

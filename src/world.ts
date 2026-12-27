@@ -1,10 +1,13 @@
 /** Loads the generated city files and answers questions about them. */
+import { Bores, type Tunnel } from './tunnels';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
   /** Width at every point of `p`; `w` is the usual one. */
   wide: number[];
   /** Runs of points [from, to) where a traffic island lies in the middle. */
   gaps?: [number, number][];
+  /** 1 + index of the tunnel the road runs through. */
+  t?: number;
 }
 export interface Bridge { k: string; n: string; w: number; p: number[] }
 /**
@@ -39,7 +42,7 @@ export interface CityData {
   back: { x0: number; z0: number; n: number; step: number };
   arrays: Record<string, [offset: number, size: number, type: 'u1' | 'u2' | 'i2']>;
   buildings: [wall: number, roof: number, style: number, front: number, look?: Look][];
-  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[];
+  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[]; tunnels?: Tunnel[];
   objects: Record<string, number[][]>;
   signs: [string, number, number, number, number][];
   finds: Find[]; castle: [number, number];
@@ -64,7 +67,8 @@ export class World {
   private decks = new Map<string, DeckSegment[]>();
   private plates = new Map<string, Deck[]>();
   private water: Uint8ClampedArray;
-  private names = new Map<string, [number, number, string][]>();
+  private names = new Map<string, [number, number, string, number][]>();
+  readonly bores: Bores;
 
   private constructor(readonly data: CityData, private blob: ArrayBuffer, readonly maskA: ImageBitmap, readonly maskB: ImageBitmap, readonly aerial: ImageBitmap) {
     this.dem = this.array('dem') as Uint16Array;
@@ -75,6 +79,7 @@ export class World {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     ctx.drawImage(maskB, 0, 0, canvas.width, canvas.height);
     this.water = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    this.bores = new Bores(data.tunnels ?? [], this.minX, this.minZ, this.maxX, this.maxZ, (x, z) => this.terrain(x, z));
     for (const b of data.bridges) if (b.k !== 'rail') this.addDeck(b);
     for (const d of data.decks) this.addPlate(d);
     const named = data.decks.filter(d => d.k === 'alte').map(d => ({ n: d.n, p: d.h.flatMap((h, i) => [d.o[0] + d.o[2] * (d.s + i * d.step), h, d.o[1] + d.o[3] * (d.s + i * d.step)]) }));
@@ -82,7 +87,7 @@ export class World {
       const key = this.bin(r.p[i], r.p[i + 2]);
       let list = this.names.get(key);
       if (!list) this.names.set(key, list = []);
-      list.push([r.p[i], r.p[i + 2], r.n]);
+      list.push([r.p[i], r.p[i + 2], r.n, r.p[i + 1]]);
     }
   }
 
@@ -123,6 +128,7 @@ export class World {
   }
 
   terrain(x: number, z: number): number {
+    const pad = this.bores.ground(x, z); if (pad !== null) return pad;
     const { step, x0, z0 } = this.data;
     const u = (x - x0) / step - 0.5, v = (z - z0) / step - 0.5;
     const c = Math.floor(u), r = Math.floor(v), fx = u - c, fz = v - r;
@@ -174,16 +180,20 @@ export class World {
       const h = this.level(d, x, z);
       if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
+    const roof = this.bores.roof(x, z); if (roof !== null && roof <= limit && (best === null || roof > best)) best = roof;
     return best;
   }
 
   /** Surface under something at height y: a deck if it can stand on it, terrain otherwise. */
   surface(x: number, z: number, y = Infinity): number {
+    const floor = this.bores.floor(x, z, y); if (floor !== null) return floor;
     const t = this.terrain(x, z), d = this.deck(x, z, y + 1.2);
     return d !== null && d > t ? d : t;
   }
 
-  blocked(x: number, z: number): boolean {
+  /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
+  blocked(x: number, z: number, y = Infinity): boolean {
+    const wall = this.bores.wall(x, z, y); if (wall !== null) return wall;
     const { mask, maskCols, maskRows, x0, z0 } = this.data;
     const c = Math.floor((x - x0) / mask), r = Math.floor((z - z0) / mask);
     if (c < 0 || r < 0 || c >= maskCols || r >= maskRows) return true;
@@ -202,24 +212,25 @@ export class World {
     return c >= 0 && r >= 0 && c < w && r < this.data.maskRows / 2 && this.water[(r * w + c) * 4 + 1] > 128;
   }
 
-  street(x: number, z: number): string {
+  street(x: number, z: number, y?: number): string {
     let best = 18, name = '';
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
-      for (const [px, pz, n] of this.names.get(this.bin(x + i * BIN, z + j * BIN)) ?? []) {
+      for (const [px, pz, n, py] of this.names.get(this.bin(x + i * BIN, z + j * BIN)) ?? []) {
+        if (y !== undefined && Math.abs(py - y) > 5) continue; // above or below a tunnel
         const d = Math.hypot(px - x, pz - z);
         if (d < best) { best = d; name = n; }
       }
     return name;
   }
 
-  /** Nearest rideable road point, with the direction of the road there. */
-  nearestRoad(x: number, z: number): { x: number; y: number; z: number; heading: number } {
+  /** Nearest rideable road point, with the direction of the road there; a road in a tunnel only for a height y down there. */
+  nearestRoad(x: number, z: number, y?: number): { x: number; y: number; z: number; heading: number } {
     let best = Infinity, hit = { x, y: this.terrain(x, z), z, heading: 0 };
     for (const r of this.data.roads) {
-      if (r.k === 'steps') continue;
+      if (r.k === 'steps' || (r.t && y === undefined)) continue;
       for (let i = 0; i + 5 < r.p.length; i += 3) {
         const px = r.p[i], pz = r.p[i + 2], d = (px - x) ** 2 + (pz - z) ** 2;
-        if (d < best && this.inside(px, pz, 30) && !this.blocked(px, pz) && !(this.inWater(px, pz) && this.deck(px, pz, r.p[i + 1] + 0.5) === null)) {
+        if (d < best && (y === undefined || Math.abs(r.p[i + 1] - y) < 4) && this.inside(px, pz, 30) && !this.blocked(px, pz, r.p[i + 1]) && !(this.inWater(px, pz) && this.deck(px, pz, r.p[i + 1] + 0.5) === null)) {
           best = d;
           hit = { x: px, y: r.p[i + 1], z: pz, heading: Math.atan2(r.p[i + 3] - px, r.p[i + 5] - pz) };
         }

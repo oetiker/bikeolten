@@ -16,6 +16,8 @@ import { Post } from './post';
 import { HOURS, Sky, type Hour } from './sky';
 import { Street } from './street';
 import { loadTextures } from './textures';
+import { Tunnels } from './tunnels';
+import { matter } from './matter';
 import { Ui } from './ui';
 import { World } from './world';
 
@@ -37,9 +39,9 @@ async function main() {
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
 
-  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world);
+  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world), input = new Input(canvas);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, nature.group, life.group, bike.group);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });
@@ -54,9 +56,10 @@ async function main() {
   const eyes = new Eyes(), contact = new Contact(); scene.add(contact.mesh);
   let hour: Hour = 'Tag', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
+  let headlamp = 0; tunnels.density = () => sky.fog.density;
   const mood = () => {
     sky.set(hour, mist);
-    const dark = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
+    const dark = headlamp = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
     street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
     bike.light.intensity = dark * 60; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
     document.querySelector('[data-do=hour]')!.textContent = { Morgen: '🌅', Tag: '☀️', Abend: '🌇', Nacht: '🌙' }[hour];
@@ -71,7 +74,7 @@ async function main() {
   };
   quality(params.has('q') ? THREE.MathUtils.clamp(Number(params.get('q')), 0, 2) : 2);
 
-  const put = (x: number, z: number) => { const r = world.nearestRoad(x, z); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
+  const put = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
   let snap = true;
   put(Number(params.get('x') ?? START.x), Number(params.get('z') ?? START.z));
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
@@ -90,7 +93,7 @@ async function main() {
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
     if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
-    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: () => put(bike.position.x, bike.position.z),
+    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: () => put(bike.position.x, bike.position.z, bike.position.y),
       // Development: a link to exactly this spot, to point out faults.
       KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${bike.position.x.toFixed(1)}&z=${bike.position.z.toFixed(1)}&h=${bike.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
       KeyH: () => document.body.classList.toggle('bare'), KeyX: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); } } as Record<string, () => void>)[code]?.();
@@ -121,13 +124,15 @@ async function main() {
     if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
     else {
       let far = 4.4 + Math.min(2, Math.abs(bike.speed) * 0.13);
-      for (let q = 0.8; q <= far; q += 0.3) if (world.blocked(p.x - s * q, p.z - c * q)) { far = Math.max(1.1, q - 0.5); break; }
+      for (let q = 0.8; q <= far; q += 0.3) if (world.blocked(p.x - s * q, p.z - c * q, p.y)) { far = Math.max(1.1, q - 0.5); break; }
       want.set(p.x - s * far, 0, p.z - c * far);
       want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, p.y + 1) + 0.7);
       aim.set(p.x + s * 3, p.y + 1.25, p.z + c * 3);
     }
+    if (!firstPerson) want.y = Math.min(want.y, world.bores.ceiling(want.x, want.z, p.y) - 0.4);
     const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);
     eye.lerp(want, k); look.lerp(aim, k); snap = false;
+    if (!firstPerson) world.bores.keep(eye, 0.4);
   };
 
   const frame = (dt: number) => {
@@ -156,7 +161,11 @@ async function main() {
     const own = firstPerson && !tripod && !flight, fov = own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-    if (bike.light.intensity) {
+    // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
+    const [gloom, lampLight] = world.bores.cave(bike.position.x, bike.position.z, bike.position.y);
+    matter.cave.value.set(gloom, lampLight); bike.light.intensity = Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
+    tunnels.update(camera.position, bike, bike.light.intensity / 60);
+    if (headlamp) {
       const near = (world.data.objects.lamp ?? []).map(l => [Math.hypot(l[0] - bike.position.x, l[2] - bike.position.z), l] as const).sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }

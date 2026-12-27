@@ -29,6 +29,13 @@ OpenStreetMap. `build_world.py` puts the two together:
 - The houses keep the ground they were built on (`house_ground()`), so that streets can move without moving a front.
 - `RAMPS` in `build_world.py` lists bridges whose end the terrain model blurs, with the height read by hand.
 
+## Road tunnels
+
+Two tunnels can be ridden: Hausmatt (Gäustrasse, 419 m) and the Rötzmatt underpass below the railway (49 m).
+`tools/tunnels.py` cuts the portals and the walled street between them into the terrain, `src/tunnels.ts` draws them and holds floor, walls and darkness.
+Plan, widths and portals are surveyed. Guessed, as constants at the top of `tools/tunnels.py`: clear heights, vault, roof of the box at the river.
+Also invented: the floor between the portals, lamps, signs, colours, and a wall that closes a yard entrance at (-347,431).
+
 ## Real façades
 
 `tools/facades.json` describes real fronts by swisstopo building id: colours, storeys, `bay` (metres per window axis), `window` (glass width), ground floor
@@ -67,7 +74,7 @@ In the console of the development server:
 - Names and lines of streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
 - Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
-- Invented: all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
+- Invented: the inside of the road tunnels, all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
 
 ## Licence
 
