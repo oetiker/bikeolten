@@ -393,9 +393,11 @@ export class Facades {
     if (open) for (const part of parts) {
       // The stretch of wall that is not hidden behind a neighbour.
       let run: number[] = [], best: number[] = [];
+      // A storey set back above a lower wing begins at the roof of that wing: there the first listed window tells the height to ask at.
+      const listed = part.look[7]?.windows, mid_ = H * 0.45, at = listed && this.depth(face, w / 2, mid_) === null ? H - Number(listed.split(' ')[0].split('/')[1]) : mid_;
       for (let s = part.a + 0.15; s < part.b - 0.1; s += 0.25) {
-        const d = this.depth(face, s, H * 0.45);
-        if (d !== null && this.look(f.at(s, H * 0.45, d + 0.03), f.n, 1.2, face.key) >= 1.2) { run.push(s); if (run.length > best.length) best = [...run]; } else run = [];
+        const d = this.depth(face, s, at);
+        if (d !== null && this.look(f.at(s, at, d + 0.03), f.n, 1.2, face.key) >= 1.2) { run.push(s); if (run.length > best.length) best = [...run]; } else run = [];
       }
       if (best.length < 5) continue;
       const a = best[0] - part.a < 0.3 ? part.a : best[0], b = part.b - best[best.length - 1] < 0.45 ? part.b : best[best.length - 1];

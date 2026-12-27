@@ -28,25 +28,31 @@ const NEAR = 240;
 export class TownBuildings {
   readonly group = new THREE.Group();
 
-  constructor(world: World, town: Town) {
+  /** `only`: device `safe`, which has these buildings alone, in two plain materials and without the small parts. */
+  constructor(world: World, town: Town, only?: readonly string[]) {
     this.group.name = 'town-buildings';
     const models = read(town, world.data.base), solid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
     // One mesh for all walls and one for all glass: 16,000 triangles cost less than the draw calls that culling by building would save.
     const mesh = (g: THREE.BufferGeometry, shadow: boolean) => { const m = new THREE.Mesh(g, solidMaterial()); m.castShadow = shadow; m.receiveShadow = true; return m; };
     for (const names of [['stadthaus', 'stadtkirche'], ['stmartin', 'chapel'], ['silo', 'highrise'], ['frohheim']]) {
       const b = new Builder(world); let any = false;
-      for (const name of names) { const model = models.get(name); if (model) { BUILD[name](b, model); any = true; } }
+      for (const name of names) { const model = only && !only.includes(name) ? undefined : models.get(name); if (model) { BUILD[name](b, model); any = true; } }
       if (!any) continue;
       const main = b.main.build(), fine = b.fine.build();
       for (const g of [main, fine]) g.deleteAttribute('cell'); // only shutters and doors of the old town need it
       solid.push(main);
-      if (fine.getAttribute('position').count) {
+      if (!only && fine.getAttribute('position').count) {
         main.computeBoundingSphere();
         const centre = main.boundingSphere!.center, near = mesh(fine, false), lod = new THREE.LOD();
         near.position.copy(centre).negate(); lod.position.copy(centre); lod.addLevel(near, 0); lod.addLevel(new THREE.Object3D(), NEAR + main.boundingSphere!.radius);
         this.group.add(lod);
       }
       glass.push(b.panes.build());
+    }
+    if (only) {
+      for (const [list, m] of [[solid, new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, side: THREE.DoubleSide })], [glass, new THREE.MeshStandardMaterial({ roughness: 0.35, color: 0x2a3136 })]] as const)
+        if (list.length) { const g = mergeGeometries(list), tint = g.getAttribute('tint'); if (tint) g.setAttribute('color', linear(tint)); this.group.add(new THREE.Mesh(g, m)); }
+      return;
     }
     if (models.has('kantonsschule')) this.group.add(kantonsschule(world));
     const trains = station(world, models); if (trains) this.group.add(trains);
@@ -56,6 +62,13 @@ export class TownBuildings {
 
   /** Whether the tiles leave out a triangle of a building that reaches up to `top` (height above sea). */
   static hides(special: string | undefined, top: number): boolean { return special !== undefined && special in HIDE && top > HIDE[special]; }
+}
+
+/** The colours of a Mesher (sRGB, shade in the fourth part) as three.js' own materials want them. */
+function linear(tint: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | THREE.GLBufferAttribute): THREE.BufferAttribute {
+  const from = tint as THREE.BufferAttribute, out = new Float32Array(from.count * 3), c = new THREE.Color();
+  for (let i = 0; i < from.count; i++) c.setRGB(from.getX(i), from.getY(i), from.getZ(i), THREE.SRGBColorSpace).multiplyScalar(from.getW(i)).toArray(out, i * 3);
+  return new THREE.BufferAttribute(out, 3);
 }
 
 /** The models of the marked buildings. */
@@ -266,10 +279,13 @@ function stadthaus(b: Builder) {
   townHallBase(b, cream, shade, steel);
 }
 
+/** Where the entrance of the town hall lies in its glass front, metres from the south-east corner of the glass (first street photo). */
+const DOOR = [17, 21.4];
+
 /** The base of the town hall: a flat roof with a white parapet, on pairs of blue columns, the glass front set back behind them; on it the council hall. */
 function townHallBase(b: Builder, cream: Paint, shade: Paint, steel: Paint) {
   const { main, fine } = b, SE: P2 = [-242, -27.8], NE: P2 = [-244, -71.1], NW: P2 = [-298.4, -68.6], SW: P2 = [-283.7, -25.9], TOP = 405.55, LOW = 403.7, LAWN = 405.3;
-  const blue = paint(0x1c4f78, Skin.Paint), green = paint(0x666e50, Skin.Paint), grey = paint(0x9b9d9c, Skin.Metal), dark = paint(0x25292c, Skin.Paint), high = LOW + 0.02;
+  const blue = paint(0x1c4f78, Skin.Paint), green = paint(0x666e50, Skin.Paint), grey = paint(0xb4b6b4, Skin.Metal), dark = paint(0x25292c, Skin.Paint), high = LOW + 0.02;
   // Fronts as seen from outside: ends, how far the glass stands back, middles of the pairs of columns.
   const fronts: { a: P2; z: P2; back: number; pairs: number[] }[] = [
     { a: SE, z: NE, back: 2, pairs: Array.from({ length: 7 }, (_, i) => 0.38 + i * 7.09) }, { a: NE, z: NW, back: 0, pairs: [] },
@@ -279,26 +295,54 @@ function townHallBase(b: Builder, cream: Paint, shade: Paint, steel: Paint) {
   const corner = (i: number): P2 => { const a = line[(i + 3) % 4], z = line[i], k = a.r[0] * z.r[1] - a.r[1] * z.r[0], t = ((z.p[0] - a.p[0]) * z.r[1] - (z.p[1] - a.p[1]) * z.r[0]) / k; return [a.p[0] + a.r[0] * t, a.p[1] + a.r[1] * t]; };
   const y3 = (p: P2, y: number): V3 => [p[0], y, p[1]], glass = [0, 1, 2, 3].map(corner);
   fronts.forEach((q, i) => {
-    const f = side(q.a, q.z, 0), l = span(q.a, q.z), g0 = glass[i], g1 = glass[(i + 1) % 4], g = side(g0, g1, 0), w = span(g0, g1), foot = b.foot(q.a, q.z), quad = (d: number, v0: number, v1: number, p: Paint) => main.quad(f, [0, v0, d], [l, v0, d], [l, v1, d], [0, v1, d], p);
-    if (!q.back) { quad(0, foot - 0.5, TOP, cream); main.box(f, 0, l, LAWN - 0.05, TOP, -0.35, 0, cream, 'fb'); main.quad(f, [l, LAWN - 0.05, -0.35], [0, LAWN - 0.05, -0.35], [0, TOP, -0.35], [l, TOP, -0.35], cream); return; }
+    const f = side(q.a, q.z, 0), l = span(q.a, q.z), g0 = glass[i], g1 = glass[(i + 1) % 4], g = side(g0, g1, 0), w = span(g0, g1), foot = b.foot(q.a, q.z);
+    if (!q.back) { // no photo shows this side: a plain wall with a row of high windows and a service door is a guess
+      const holes: Hole[] = []; for (let s = 5; s < l - 4; s += 4.6) if (Math.abs(s - 28) > 2) holes.push({ at: rect(s - 1.5, s + 1.5, LOW - 1.15, LOW - 0.25), deep: 0.2, glass: { kind: -2, bars: 3 } });
+      const y = b.ground(...(([x, , z]) => [x, z] as P2)(f.at(28, 0, 0.5))); holes.push({ at: rect(26.9, 29.1, y, y + 2.3), deep: 0.2, back: grey });
+      b.wall(f, rect(0, l, foot - 0.5, TOP), holes, 0, cream, TOP); main.box(f, 0, l, LAWN - 0.05, TOP, -0.35, 0, cream, 'fb'); main.quad(f, [l, LAWN - 0.05, -0.35], [0, LAWN - 0.05, -0.35], [0, TOP, -0.35], [l, TOP, -0.35], cream); return;
+    }
     main.box(f, 0, l, LOW, TOP, -0.35, 0, cream, 'b'); main.quad(f, [l, LAWN - 0.05, -0.35], [0, LAWN - 0.05, -0.35], [0, TOP, -0.35], [l, TOP, -0.35], cream);
     b.face([y3(q.a, LOW), y3(g0, LOW), y3(g1, LOW), y3(q.z, LOW)], shade);
     for (let s = 14.9; s < l - 3; s += 14.2) fine.box(f, s - 0.015, s + 0.015, LOW, TOP, 0, 0.03, dark, 'lrtb');
     for (const m of q.pairs) for (const s of [m - 0.29, m + 0.29]) { const p = f.at(s, 0, -0.24); b.lathe(p[0], p[2], [[0.13, b.ground(p[0], p[2]) - 0.3], [0.13, high]], 8, blue); }
-    // Glass between grey posts, a dark panel below, two rails.
-    const n = Math.round(w / 1.74), u = w / n, sill = foot + 1, rail = LOW - 0.85;
-    main.quad(g, [0, foot - 0.5, 0], [w, foot - 0.5, 0], [w, sill, 0], [0, sill, 0], dark);
-    for (let k = 0; k < n; k++) b.pane(g, rect(k * u, (k + 1) * u, sill, high), 0, { kind: -1, room: [u * 4, 3.4, 7, 2.2] });
-    for (let k = 0; k <= n; k++) main.box(g, k * u - 0.05, k * u + 0.05, foot - 0.4, high, 0, 0.1, grey, 'tb');
-    for (const [v, t] of [[foot + 0.12, 0.05], [sill, 0.05], [rail, 0.04]]) main.box(g, 0, w, v - t, v + t, 0, 0.07, grey, 'lr');
+    // Clear dark glass from the floor to the canopy between slim grey posts, two cross-bars. The entrance on the east side stays free.
+    const n = Math.round(w / 1.74), u = w / n, parts = (s0: number, s1: number): P2[] => i ? [[s0, s1]] : [[s0, Math.min(s1, DOOR[0])], [Math.max(s0, DOOR[1]), s1]];
+    const floor = (s: number) => { const p = g.at(s, 0, 0.3); return b.ground(p[0], p[2]); };
+    for (let k = 0; k < n; k++) for (const [s0, s1] of parts(k * u, (k + 1) * u)) {
+      if (s1 - s0 < 0.05) continue;
+      const y = Math.min(floor(s0), floor(s1));
+      main.box(g, s0, s1, y - 0.4, y + 0.12, -0.05, 0.06, grey, 'lrb'); b.pane(g, rect(s0, s1, y + 0.12, high), 0, { kind: -2, room: [u * 4, 3.6, 8, (high - y) / 2 + 0.1] });
+      for (const v of [y + 0.95, LOW - 0.8]) main.box(g, s0, s1, v - 0.025, v + 0.025, 0, 0.05, grey, 'lr');
+    }
+    for (let k = 0; k <= n; k++) if (i || k * u < DOOR[0] || k * u > DOOR[1]) main.box(g, k * u - 0.035, k * u + 0.035, floor(k * u) - 0.4, high, 0, 0.08, grey, 'tb');
     // Thin railing behind the parapet.
     for (const v of [TOP + 0.24, TOP + 0.48]) fine.box(f, 0.5, l - 0.5, v - 0.02, v + 0.02, -0.52, -0.48, steel, 'lr');
     for (let k = 0, m = Math.round(l / 2.5); k <= m; k++) { const s = 0.5 + (l - 1) * k / m; fine.box(f, s - 0.025, s + 0.025, LAWN, TOP + 0.5, -0.53, -0.47, steel, 'b'); }
   });
-  // Doors in the recess of the model on the east side; without any lettering.
-  const D = side(glass[0], glass[1], 0), y0 = b.foot(SE, NE);
-  main.box(D, 15.4, 19.4, LOW - 0.75, LOW, 0, 0.35, dark, 't'); for (const s of [15.4, 16.7, 18, 19.3]) main.box(D, s, s + 0.1, y0 - 0.2, LOW - 0.75, 0, 0.16, dark, 'tb');
+  // Entrance on the east side: a dark niche with a dark lintel and four glass doors; without any lettering.
+  const D = side(glass[0], glass[1], 0), [d0, d1] = DOOR, IN = -1.3, sill = D.at((d0 + d1) / 2, 0, 0.3), y0 = b.ground(sill[0], sill[2]) + 0.02, lintel = LOW - 0.62, leaf = (d1 - d0 - 0.3) / 4, bronze = paint(0x3a3431, Skin.Metal);
+  for (const [s, e] of [[d0, d0 + 0.15], [d1 - 0.15, d1]]) main.box(D, s, e, y0 - 0.4, high, IN, 0.1, dark, 'tb');
+  main.box(D, d0 + 0.15, d1 - 0.15, lintel, high, IN, 0.1, dark, 't'); main.box(D, d0 + 0.15, d1 - 0.15, y0 - 0.4, y0, IN, 0.1, paint(0x5b5955, Skin.Stone), 'b');
+  for (let k = 0; k < 4; k++) {
+    const s = d0 + 0.15 + k * leaf, e = s + leaf, hand = k % 2 ? s + 0.2 : e - 0.2;
+    b.pane(D, rect(s, e, y0, lintel), IN, { kind: -2, room: [6, 3.2, 9, (lintel - y0) / 2] });
+    for (const [q, r] of [[s, s + 0.08], [e - 0.08, e]]) main.box(D, q, r, y0, lintel, IN, IN + 0.07, bronze, 'tb');
+    main.box(D, s + 0.08, e - 0.08, y0, y0 + 0.14, IN, IN + 0.07, bronze, 'lr'); main.box(D, s + 0.08, e - 0.08, lintel - 0.45, lintel - 0.37, IN, IN + 0.07, bronze, 'lr');
+    fine.box(D, hand - 0.02, hand + 0.02, y0 + 0.7, y0 + 1.6, IN + 0.1, IN + 0.14, steel);
+  }
   b.face([y3(SE, LAWN), y3(NE, LAWN), y3(NW, LAWN), y3(SW, LAWN)], green);
+  // Shrubs behind the railing: seen on the east side in both street photos between the corner legs and the mast; those along the south side are a guess.
+  const E = side(SE, NE, 0), S = side(SW, SE, 0); let n = 0; const rnd = () => Math.abs(Math.sin(++n * 127.1) * 43758.5453) % 1;
+  const shrub = (f: Frame, s: number, d: number, r: number, tall: number) => {
+    const tone = [0x5f7038, 0x4c6033, 0x7a8445][Math.floor(rnd() * 3)];
+    for (let k = 0; k < 70; k++) {
+      const a = rnd() * 6.283, v = rnd(), q = r * Math.sqrt(rnd()) * (0.45 + 0.9 * Math.sin(Math.PI * Math.min(1, 0.15 + v * 0.85))), c = f.at(s + q * Math.cos(a), LAWN + 0.05 + v * tall, d + q * Math.sin(a) * 0.8), l = 0.13 + 0.14 * rnd(), t = rnd() * 6.283, h = rnd() - 0.5;
+      const x: V3 = [Math.cos(t) * l, h * l, Math.sin(t) * l], y: V3 = [-Math.sin(t) * l * 0.4, l * 0.7, Math.cos(t) * l * 0.4], at = (i: number, j: number): V3 => [c[0] + x[0] * i + y[0] * j, c[1] + x[1] * i + y[1] * j, c[2] + x[2] * i + y[2] * j], leaf = [at(-1, -0.6), at(1, -0.6), at(0.4, 1), at(-0.4, 1)];
+      const p = paint(tone, Skin.Paint, 0.55 + 0.45 * v); fine.face(leaf, [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6], p); fine.face([leaf[1], leaf[0], leaf[3], leaf[2]], [Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6], p);
+    }
+  };
+  for (let s = 8.5; s < 24; s += 1.15) shrub(E, s + rnd() * 0.6, -1.5 - rnd() * 0.9, 0.7 + rnd() * 0.4, 1.1 + rnd() * 1.4);
+  for (let s = 6; s < 34; s += 3.1) shrub(S, s + rnd() * 1.5, -1.5 - rnd() * 0.8, 0.6 + rnd() * 0.3, 0.8 + rnd() * 0.7);
   // Paving below the tower, a step above the planted roof.
   const P = side([-248.2, -35.3], [-249.4, -63.4], LAWN); main.box(P, -0.8, 28.9, 0, 0.12, -15.9, 0.8, paint(0xaaa59b, Skin.Stone), 'b');
   // Council hall with its slanting roof, the window at the east end of the south wall.

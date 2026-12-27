@@ -1185,6 +1185,12 @@ def skyline(u, z, at):
     return best if np.isfinite(best) else float(z.max())
 
 
+def names(which, width, eaves):
+    """Whether a key of "fronts" in facades.json means a wall: its width, or "width@height of the eaves above sea" where two walls of a house are equally wide."""
+    w, _, top = which.partition("@")
+    return (np.abs(width - float(w)) < 0.15) & (not top or np.abs(eaves - float(top or 0)) < 0.6)
+
+
 def facades(job):
     """Group wall triangles into planar faces; returns per-vertex (u, width, foot, eaves, party) and a list of the faces."""
     key, bid, wall = job
@@ -1242,8 +1248,13 @@ def facades(job):
             base = float(ground(cx + way * nx, cy + way * ny, house_dem))
             if eaves - max(base, beside[0 if way > 0 else 1]) > max(FREE, 0.4 * (eaves - base)):
                 party, out, foot = 0.0, way, base
-        if any(front.get("open") and abs(float(w_) - w) < 0.15 for w_, front in observed.get(key, {}).get("fronts", {}).items()):
+        opened = [front["open"] for which, front in observed.get(key, {}).get("fronts", {}).items() if front.get("open") and names(which, w, eaves)]
+        if opened:
             party = 0.0  # a low annex or a neighbour close by hides that this wall has windows
+            if "low" in opened:  # a storey set back above a lower part of the same house: the outside is where the roof is lower
+                beside = roof_height(cx + side * nx - ny * along, cy + side * ny + nx * along).min(1).max(1)
+                out = 1 if beside[0] <= beside[1] else -1
+                foot = float(ground(cx + out * nx, cy + out * ny, house_dem))
         info[idx, :, 0] = (u - lo).reshape(-1, 3)
         info[idx, :, 1] = w
         info[idx, :, 2] = foot
@@ -1357,7 +1368,7 @@ for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
         # Fronts of the same building that look different are matched by width and get an entry of their own at the end.
         for width_, front_ in real.get("fronts", {}).items():
             ids, info = wall_ids[-1], wall_info[-1]
-            here = (np.abs(info[:, 1] - float(width_)) < 0.15) & (info[:, 4] == 0)
+            here = names(width_, info[:, 1], info[:, 3]) & (info[:, 4] == 0)
             if not here.any():
                 log("WARNING facades.json: no front", width_, "on", key)
             ids[here] = n_core + len(extra)
@@ -1707,6 +1718,28 @@ for m in mouths:
 # --- road tunnels: change terrain, roads, decks, solid, trees and objects near their portals only ---
 tunnel_out, tree_out, portals = tunnels.add(survey, dem, natural, E0 - OE, ON - N1, STEP, roads, [], deck_out, solid, MASK, tree_out, objects, BASE)
 tree_out = bank.finish(tunnel_out, roads, solid, MASK, E0, N1, tree_out, objects)
+
+
+def open_canopy():
+    """
+    The Stadthaus stands on pairs of blue columns, the glass set back behind them (src/town-buildings.ts, townHallBase): the strip below the canopy lies open up to
+    a quarter of a metre before the glass. The north side has no canopy. The columns stop the bike. Called after trees, racks and benches have found their places.
+    """
+    se, ne, nw, sw = [np.array((x + OE, ON - z)) for x, z in ((-242, -27.8), (-244, -71.1), (-298.4, -68.6), (-283.7, -25.9))]  # corners of the front edge
+    strips, columns = [], []
+    # Front from a to b as seen from outside: depth of the strip, metres it goes on past both ends, middles of the pairs of columns.
+    for a, b, deep, before_, after, pairs in ((se, ne, 1.75, 3, 3, [0.38 + i * 7.09 for i in range(7)]), (nw, sw, 1.75, 3, 3, [45.16 - 7.1 * (i + 1) for i in range(6)]),
+                                              (sw, se, 0.65, 3, 3, [0.4 + i * 6.95 for i in range(6)])):
+        r = (b - a) / np.hypot(*(b - a))
+        out = np.array((r[1], -r[0]))  # away from the building
+        strips.append(Polygon([a - out * deep - r * before_, b - out * deep + r * after, b + out * 4 + r * after, a + out * 4 - r * before_]))
+        columns += [a + r * (m + side) - out * 0.24 for m in pairs for side in (-0.29, 0.29)]
+    solid[rasterize(strips, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = 0
+    for e, n in columns:  # one cell each, so that a bike fits between them and the glass
+        solid[int((N1 - n) / MASK), int((e - E0) / MASK)] = 1
+
+
+open_canopy()
 log("tunnels", [(t["n"], t["s"][-1]) for t in tunnel_out])
 
 # --- kerbs -----------------------------------------------------------------------------

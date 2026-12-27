@@ -89,7 +89,7 @@ vec4 goods(vec2 p, float pitch, float tall, float seed, float w){
 
 /**
  * view: from eye to pane, right / up / into the house. q: position on the pane from its centre, half_: half its size.
- * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains.
+ * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark.
  */
 Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3 P, vec3 N, float gap, float ground){
   Pane o; vec3 V = normalize(P - cameraPosition);
@@ -107,7 +107,7 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
     return o;
   }
   vec3 ray = normalize(view); ray.z = max(ray.z, .03);
-  vec3 ro = vec3(q.x + room.x * .5, q.y + room.w, 0.), inv = 1. / (ray + sign(ray) * 1e-4);
+  vec3 ro = vec3(q.x + room.x * .5, q.y + room.w, 0.), inv = 1. / (ray + (step(0., ray) * 2. - 1.) * 1e-4); // never sign(): it is 0 for a level ray
   float tx = (ray.x > 0. ? room.x - ro.x : -ro.x) * inv.x, ty = (ray.y > 0. ? room.y - ro.y : -ro.y) * inv.y, tz = room.z / ray.z;
   float t = min(tx, min(ty, tz)); vec3 p = ro + ray * t;
   float w = max(fwidth(q.x) + fwidth(q.y), .002) * (1. + t * .4);
@@ -196,5 +196,6 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   vec2 tilt = (vec2(gh2(leaf + seed), gh2(leaf + seed + 3.)) - .5) * (shop ? .008 : .03) + (vec2(skyNoise(q * 3. + seed), skyNoise(q * 3. + seed + 9.)) - .5) * (shop ? .006 : .02);
   tilt *= clamp(-dot(V, N) * 1.6, .04, 1.);
   o.mirror = across(P, reflect(V, normalize(N + T * tilt.x + vec3(0., tilt.y, 0.))), N, gap, ground);
+  if (kind < -1.5) { o.inside *= .3; o.mirror *= vec3(.62, .72, .8); }
   return o;
 }`;

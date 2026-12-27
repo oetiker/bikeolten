@@ -23,14 +23,17 @@ vec3 unpack(int c){ return pow(vec3(c >> 11 & 31, c >> 5 & 63, c & 31) / vec3(31
 float rect(vec2 p, vec2 half_, float w){ vec2 d = abs(p) - half_; return edge(max(d.x, d.y), w); }
 `;
 
+/** Marked buildings that even the device `safe` draws by hand: one rides below the canopy of the Stadthaus, where the surveyed box has a wall. */
+const PLAIN: readonly string[] = ['stadthaus'];
+
 export class Buildings implements Layer {
   readonly group = new THREE.Group();
   private meshes = new Map<Tile, THREE.Mesh[]>();
   /** Town numbers of the houses that src/facade.ts draws. */
   private detailed: ReadonlySet<number> = new Set();
   private walls = this.wallMaterial(); private roofs = this.roofMaterial();
-  /** Whether src/town-buildings.ts draws the marked buildings; without the detailed fronts (device `safe`) the tiles go on doing it. */
-  private shaped = false;
+  /** Which marked buildings src/town-buildings.ts draws; without the detailed fronts (device `safe`) only those of PLAIN, the tiles go on drawing the others. */
+  private shaped: (special: string | undefined) => boolean = () => false;
   /** Device `safe`: the marked buildings of a tile as plain boxes, seen while the tile is not drawn, because far.bin leaves these buildings out. */
   private boxes = new Map<Tile, THREE.Mesh>();
   /** Rectangles around the tunnels, where cellars must not hang into the tube. */
@@ -50,17 +53,19 @@ export class Buildings implements Layer {
     if (left.size < all.length) for (const t of some) t.signs = t.signs.filter(s => left.has(s));
     this.detailed = fronts.ids; this.group.add(fronts.group);
     const special = tiles.filter(t => t.buildings.some(b => b[5]));
-    this.shaped = true;
+    this.shaped = special => special !== undefined;
     if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
   }
 
   /** Instead of `facades` where there are no detailed fronts: keeps the marked buildings in sight beyond the tiles. */
   plain(tiles: Tile[]) {
+    const shaped = tiles.filter(t => t.buildings.some(b => b[5] && PLAIN.includes(b[5])));
+    if (shaped.length) { this.group.add(new TownBuildings(this.world, merge(shaped), PLAIN).group); this.shaped = special => special !== undefined && PLAIN.includes(special); }
     const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, vertexColors: true, side: THREE.DoubleSide }), c = new THREE.Color();
     for (const t of tiles) {
       const pos: number[] = [], col: number[] = [];
       const take = (from: Int16Array, id: Uint16Array, which: 0 | 1) => id.forEach((v, i) => {
-        const b = t.buildings[v & 0x7fff]; if (!b[5]) return;
+        const b = t.buildings[v & 0x7fff]; if (!b[5] || this.shaped(b[5])) return;
         pos.push(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]); col.push(...c.setHex(b[which]).toArray());
       });
       take(t.wallPos, t.wallId, 0); take(t.roofPos, t.roofId, 1); if (!pos.length) continue;
@@ -72,9 +77,9 @@ export class Buildings implements Layer {
 
   *attach(tile: Tile): Generator<void> {
     const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = new Set([...taken(tile), ...castleHouses(tile)]); this.meshes.set(tile, []);
-    const special = this.shaped && list.some(b => b[5]);
+    const special = list.some(b => this.shaped(b[5]));
     /** Whether src/town-buildings.ts draws something else in place of the triangle that corner i belongs to. */
-    const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; return TownBuildings.hides(list[id[i] & 0x7fff][5], base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05); };
+    const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; const name = list[id[i] & 0x7fff][5]; return this.shaped(name) && TownBuildings.hides(name, base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05); };
     const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
     for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff] && !(special && other(tile.wallPos, all, i))) keep[n++] = i;
     if (n) {
