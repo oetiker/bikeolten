@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Paint, type Town, type V3, Frame, Mesher, Panes, Skin, flat, glassMaterial, solidMaterial } from './facade';
 import type { World } from './world';
+import { kantonsschule } from './kantonsschule';
 
 type P2 = [number, number];
 /** Triangles of the model that a building takes over: corner, corner, corner in metres. */
@@ -16,6 +17,7 @@ interface Model { walls: Tri[]; roofs: Tri[] }
 
 /** Triangles of the model that reach above this height give way to the buildings here; what stays lower (podium, sheds) the tiles go on drawing. */
 const HIDE: Record<string, number> = { stadthaus: 0, silo: 411, highrise: 0, stmartin: 0, chapel: 0, stadtkirche: 0 };
+HIDE.kantonsschule = 0; // src/kantonsschule.ts
 /** Metres from the camera within which small parts are drawn; beyond it they would be thinner than a pixel and flicker. */
 const NEAR = 240;
 
@@ -42,6 +44,7 @@ export class TownBuildings {
       }
       glass.push(b.panes.build());
     }
+    if (models.has('kantonsschule')) this.group.add(kantonsschule(world));
     if (solid.length) this.group.add(mesh(mergeGeometries(solid), true));
     if (glass.length) { const m = new THREE.Mesh(mergeGeometries(glass), glassMaterial()); m.receiveShadow = true; this.group.add(m); }
   }

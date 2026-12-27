@@ -1649,6 +1649,8 @@ for name, text, lat, lon in FINDS:
             log("WARNING no free place for", name)
     h = float(lift(np.array([[x + OE, ON - z]]), "road")[0])
     finds.append([name, text, round(x, 2), round(h, 2), round(z, 2)])
+# On a terrace of the building, which the ground of the world does not know (src/school-terrace.ts).
+finds.append(["Kantonsschule", "Viel Beton, viele Treppen. Auf die grosse Terrasse geht es am oberen Platz auch ohne Stufen.", 592.0, 447.55, -481.0])
 
 castle = lv95.transform(7.91885, 47.33502)
 back = np.load(os.path.join(RAW, "backdrop.npz"))

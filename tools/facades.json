@@ -191,5 +191,6 @@
  "{060F69D2-608F-4987-8923-FF8273A4FEE9}": {"note": "yellow block, wide windows", "wall": "#D9C07F", "frame": "#CDB87F", "storeys": 7, "bay": 4.1, "window": 2.0, "ground": "windows", "joinery": "#EFEDE7", "door": "#5A4A40", "soffit": "#CFC8BC", "detail": false},
  "{31D60D01-C775-40CD-867A-2516C4E242B2}": {"note": "cream house, arched upper windows", "wall": "#DCCBA8", "frame": "#C3B392", "storeys": 3, "bay": 3.0, "window": 0.95, "ground": "windows", "joinery": "#EFEDE7", "door": "#5A4A40", "soffit": "#CFC8BC", "detail": false},
  "{56A70910-A1EB-4F03-A72D-4C0703A2AA36}": {"note": "concrete frame, large glazing", "wall": "#B0B1AD", "frame": "#9DA09D", "storeys": 4, "bay": 3.45, "window": 2.9, "ground": "windows", "joinery": "#5C6468", "door": "#5A4A40", "soffit": "#CFC8BC", "detail": false},
- "{3AA2A03D-7545-4B25-AD82-AFE360F6F307}": {"note": "high-rise", "wall": "#D9D1C4", "special": "highrise"}
+ "{3AA2A03D-7545-4B25-AD82-AFE360F6F307}": {"note": "high-rise", "wall": "#D9D1C4", "special": "highrise"},
+ "{D451D896-1D1E-4A89-865E-9B07EA5F33D9}": {"note": "school of exposed concrete with terraces", "wall": "#C9C4B8", "special": "kantonsschule"}
 }

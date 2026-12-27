@@ -6,6 +6,7 @@ import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
 import { Bores, type Tunnel } from './tunnels';
 import { portalWall } from './portals';
+import { terrace, terraceWall } from './school-terrace';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
   /** Width at every point of `p`; `w` is the usual one. */
@@ -241,6 +242,7 @@ export class World {
       const h = this.level(d, x, z);
       if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
+    const school = terrace(x, z); if (school !== null && school <= limit && (best === null || school > best)) best = school;
     const roof = this.bores.roof(x, z); if (roof !== null && roof <= limit && (best === null || roof > best)) best = roof;
     return best;
   }
@@ -254,7 +256,7 @@ export class World {
 
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
-    const wall = portalWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
+    const wall = portalWall(x, z, y) ?? terraceWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
     const t = this.tile(x, z); if (!t) return true;
     const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
