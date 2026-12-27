@@ -6,6 +6,7 @@ import { Eyes } from './eyes';
 import { Buildings } from './buildings';
 import { Ground } from './ground';
 import { Input } from './input';
+import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Life } from './life';
 import { light } from './glass';
@@ -36,9 +37,9 @@ async function main() {
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
 
-  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world);
+  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world), input = new Input(canvas);
-  scene.add(ground.group, buildings.group, street.group, nature.group, life.group, bike.group);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, nature.group, life.group, bike.group);
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });
@@ -159,7 +160,7 @@ async function main() {
       const near = (world.data.objects.lamp ?? []).map(l => [Math.hypot(l[0] - bike.position.x, l[2] - bike.position.z), l] as const).sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
-    ground.update(camera.position, dt); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
+    ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
     contact.update(bike, world);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, bike.position, bike.heading, bike.speed, camera);

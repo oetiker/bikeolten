@@ -109,7 +109,7 @@ export class Cyclists {
     let count = 0;
     for (let tries = 0; count < 9 && tries < 6000; tries++) {
       const road = roads[floor(r() * roads.length)], p = road.p, i = floor(r() * (p.length / 3 - 1)) * 3, k = r(), dx0 = p[i + 3] - p[i], dz0 = p[i + 5] - p[i + 2], l = hypot(dx0, dz0) || 1, flip = r() < 0.5 ? 1 : -1, dx = dx0 / l * flip, dz = dz0 / l * flip, pair = count % 3 === 0;
-      const off = road.w / 2 - (road.k === 'pedestrian' ? 0.75 : 0.45), x = p[i] + dx0 * k - dz * off, z = p[i + 2] + dz0 * k + dx * off, y = p[i + 1];
+      const off = road.wide[i / 3] / 2 - (road.k === 'pedestrian' ? 0.75 : 0.45), x = p[i] + dx0 * k - dz * off, z = p[i + 2] + dz0 * k + dx * off, y = p[i + 1];
       if (hypot(x + 90, z - 20) > (count < 6 ? 170 : 420) || !world.inside(x, z, 40)) continue;
       const free = [-1.6, -0.8, 0, 0.8, 1.6, 2.2].every(a => [-0.5, 0, 0.5].every(b => !world.blocked(x + dx * a - dz * b, z + dz * a + dx * b))), flatly = abs(world.surface(x + dx, z + dz, y + 0.5) - world.surface(x - dx, z - dz, y + 0.5)) < 0.12;
       if (!free || !flatly || standing.some(s => hypot(s.x - x, s.z - z) < 3) || this.all.some(o => o.still && hypot(o.x - x, o.z - z) < 18)) continue;

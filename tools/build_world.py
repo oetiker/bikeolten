@@ -17,10 +17,13 @@ import shapely
 from pyproj import Transformer
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
-from shapely.geometry import LineString, MultiLineString, Point, Polygon, box
+from shapely.geometry import LineString, MultiLineString, MultiPoint, Point, Polygon, box
 from shapely.ops import linemerge, polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from centre import centre, nearest, normals, points, section, spans  # noqa: E402
+from kerbs import borders, kerbs  # noqa: E402
+from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, strips  # noqa: E402
 from swissbuildings import RAW, read_layer  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(RAW)), "public", "world")
@@ -28,6 +31,7 @@ E0, E1, N0, N1 = 2634344, 2635984, 1243684, 1245228  # LV95 metres, multiples of
 OE, ON = 2635200, 1244500
 STEP = 2
 MASK = 0.5
+FINE = 4  # subsamples per mask pixel and direction: the game finds an edge between two pixels to a few centimetres
 lv95 = Transformer.from_crs(4326, 2056, always_xy=True)
 rng = np.random.default_rng(4600)
 t0 = time.time()
@@ -50,13 +54,15 @@ def mosaic(kind, bands):
 
 
 dem = mosaic("terrain", 1)[0]
+natural = dem.copy()  # as surveyed, before streets and bridge ends are levelled
 air = mosaic("image", 3)
 rows, cols = dem.shape
 log("terrain", dem.shape, dem.min(), dem.max())
 
 
-def ground(e, n):
+def ground(e, n, dem=None):
     """Bilinear terrain height; samples sit at cell centres."""
+    dem = globals()["dem"] if dem is None else dem
     x = np.clip((np.asarray(e, float) - E0) / STEP - 0.5, 0, cols - 1.001)
     y = np.clip((N1 - np.asarray(n, float)) / STEP - 0.5, 0, rows - 1.001)
     i, j = np.floor(y).astype(int), np.floor(x).astype(int)
@@ -93,6 +99,10 @@ area = box(E0, N0, E1, N1)
 log("osm", len(nodes), "nodes", len(ways), "ways")
 
 
+survey = Survey(RAW, (E0, N0, E1, N1))
+log("survey", {k: len(v) for k, v in survey.cover.items()})
+
+
 def poly(c):
     p = Polygon(c) if len(c) > 3 else None
     return p if p is None or p.is_valid else p.buffer(0)
@@ -102,27 +112,18 @@ def closed(c):
     return len(c) > 3 and np.allclose(c[0], c[-1])
 
 
-banks = [LineString(coords(e["geometry"])) for e in load("aare.json") if e["type"] == "way" and "place" not in e.get("tags", {})]
-bank = banks[0]
-pieces = shapely.ops.split(area, bank) if not bank.is_ring else None
-river_line = next(LineString(c) for t, c, _ in ways if t.get("name") == "Aare" and t.get("waterway") == "river")
-if pieces is not None:
-    aare = unary_union([g for g in pieces.geoms if river_line.intersection(g).length > 0.3 * river_line.intersection(area).length])
-else:
-    aare = Polygon(bank.coords).buffer(0).intersection(area)
-streams = unary_union([LineString(c).buffer(4 if t.get("name") == "Dünnern" else 1.2) for t, c, _ in ways
-                       if t.get("waterway") in ("stream", "canal", "ditch") and t.get("tunnel") is None])
 ponds = unary_union([poly(c) for t, c, _ in ways if (t.get("natural") == "water" or t.get("leisure") == "swimming_pool") and closed(c)])
-water = unary_union([aare, streams.intersection(area), ponds.intersection(area)])
-log("aare area", round(aare.area), "m2 of", round(area.area))
 
 ROAD_WIDTH = {"primary": 11, "secondary": 9, "tertiary": 8, "unclassified": 6.5, "residential": 6, "living_street": 5.5,
               "service": 4, "pedestrian": 6, "cycleway": 3, "footway": 2.2, "path": 1.8, "track": 3, "steps": 2.2}
 CARS = ("primary", "secondary", "tertiary", "unclassified", "residential", "living_street")
 
 
+opened = set()  # ways tagged as tunnels that in fact only pass below a surveyed bridge
+
+
 def under(t):
-    return t.get("tunnel") in ("yes", "culvert") or str(t.get("layer", "0")).startswith("-")
+    return id(t) not in opened and (t.get("tunnel") in ("yes", "culvert") or str(t.get("layer", "0")).startswith("-"))
 
 
 def width(t):
@@ -134,32 +135,28 @@ def width(t):
     return w
 
 
-# Streets keep clear of the (approximate) stream outlines, including the approaches to bridges.
-streams = streams.difference(unary_union([LineString(c).buffer(width(t) / 2 + 1.2) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH and not under(t)]))
-water = unary_union([aare, streams.intersection(area), ponds.intersection(area)])
+def osm_lines():
+    """The streets as OpenStreetMap draws them, with their usual width."""
+    return [(t, densify(line, 1.0), width(t), closed(c)) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH and not under(t) for line in clip_lines(c)]
 
 
-def level_streets():
-    """Make every street level across its width, as if it had been built into the slope."""
+def level_streets(dem, water, lines, streets):
+    """Make every street level across its width, as if it had been built into the slope. Lines are (tags, points 1 m apart, width, is a ring)."""
     pts, hs, half = [], [], []
-    streets = unary_union([LineString(c).buffer(width(t) / 2 + 3.5) for t, c, _ in ways if t.get("highway") in CARS and not under(t)
-                           and t.get("bridge") in (None, "no")])
+    streets = unary_union([LineString(c).buffer(w / 2 + 3.5) for t, c, w in streets if t["highway"] in CARS and t.get("bridge") in (None, "no")])
     shapely.prepare(streets)
-    for t, c, _ in ways:
-        if t.get("highway") not in ROAD_WIDTH or t["highway"] == "steps" or under(t) or t.get("bridge") not in (None, "no") or closed(c):
+    for t, p, w, ring in lines:
+        if t["highway"] == "steps" or ring or t.get("bridge") not in (None, "no"):
             continue
-        for line in clip_lines(c):
-            p = densify(line, 1.0)
-            h = ground(p[:, 0], p[:, 1])
-            if t["highway"] in ("footway", "path", "cycleway", "track"):  # the street next to it sets the level
-                keep = ~shapely.contains_xy(streets, p[:, 0], p[:, 1])
-                p, h = p[keep], h[keep]
-                if not len(p):
-                    continue
-            pad = np.pad(h, 4, mode="edge")
-            pts.append(p)
-            hs.append(np.convolve(pad, np.ones(9) / 9, "valid"))
-            half.append(np.full(len(p), width(t) / 2 + 0.6))
+        h, w = ground(p[:, 0], p[:, 1], dem), np.broadcast_to(w, len(p))
+        if t["highway"] in ("footway", "path", "cycleway", "track"):  # the street next to it sets the level
+            keep = ~shapely.contains_xy(streets, p[:, 0], p[:, 1])
+            p, h, w = p[keep], h[keep], w[keep]
+            if not len(p):
+                continue
+        pts.append(p)
+        hs.append(np.convolve(np.pad(h, 4, mode="edge"), np.ones(9) / 9, "valid"))
+        half.append(w / 2 + 0.6)
     pts, hs, half = np.concatenate(pts), np.concatenate(hs), np.concatenate(half)
     best, value, reach = np.full(dem.shape, np.inf), dem.copy(), np.zeros(dem.shape)
     ci, cj = ((N1 - pts[:, 1]) / STEP).astype(int), ((pts[:, 0] - E0) / STEP).astype(int)
@@ -194,31 +191,29 @@ def clip_lines(c):
     return [x for x in getattr(g, "geoms", [g]) if x.geom_type == "LineString" and x.length > 2]
 
 
-dem = level_streets()
-log("streets levelled")
-groups = defaultdict(list)
-for t, c, wid in ways:
-    if closed(c) or t.get("bridge") in (None, "no") or under(t):
-        continue
-    if t.get("highway") in ROAD_WIDTH:
-        groups[("road", t["highway"], t.get("name") or t.get("alt_name", ""))].append((width(t), LineString(c)))
-    elif t.get("railway") in ("rail", "narrow_gauge"):
-        groups[("rail", "rail", "")].append((4.6, LineString(c)))
-
-# The old covered bridge is not tagged on its carriageway, so derive it from its outline.
+# The old covered bridge: its roof hides the deck in the surface model, and its carriageway is not tagged as a bridge.
 alte = next(poly(c) for t, c, _ in ways if t.get("name") == "Alte Brücke" and t.get("man_made") == "bridge")
-rect = np.array(alte.minimum_rotated_rectangle.exterior.coords)[:4]
-if np.linalg.norm(rect[0] - rect[1]) < np.linalg.norm(rect[1] - rect[2]):
-    rect = np.roll(rect, -1, axis=0)
-alte_line = LineString([(rect[0] + rect[3]) / 2, (rect[1] + rect[2]) / 2])
-alte_width = float(np.linalg.norm(rect[1] - rect[2]))
-if alte_line.coords[0][0] > alte_line.coords[1][0]:
-    alte_line = LineString(alte_line.coords[::-1])
-
-bridges = []
 
 
-def ramp(p, d, h, w, reach=9.0):
+def old_bridges():
+    """Ways tagged as bridges, by kind and name."""
+    groups = defaultdict(list)
+    for t, c, _ in ways:
+        if closed(c) or t.get("bridge") in (None, "no") or under(t):
+            continue
+        if t.get("highway") in ROAD_WIDTH:
+            groups[("road", t["highway"], t.get("name") or t.get("alt_name", ""))].append((width(t), LineString(c)))
+        elif t.get("railway") in ("rail", "narrow_gauge"):
+            groups[("rail", "rail", "")].append((4.6, LineString(c)))
+    for (group, kind, name), parts in groups.items():
+        w, lines = max(p[0] for p in parts), [p[1] for p in parts]
+        merged = linemerge(MultiLineString(lines)) if len(lines) > 1 else lines[0]
+        for line in getattr(merged, "geoms", [merged]):
+            if area.contains(line) and line.length > 3:
+                yield "rail" if group == "rail" else kind, line, w, name
+
+
+def ramp(dem, p, d, h, w, reach=9.0):
     """Blend the terrain up or down to the end of a bridge deck."""
     d = d / (np.linalg.norm(d) or 1)
     r, c = int((N1 - p[1]) / STEP), int((p[0] - E0) / STEP)
@@ -232,150 +227,223 @@ def ramp(p, d, h, w, reach=9.0):
                 dem[i, j] += (h - 0.02 - dem[i, j]) * max(0.0, f)
 
 
-def add_bridge(kind, line, w, name):
+def add_bridge(dem, kind, line, w, name):
+    """Ramp the terrain up to both ends of a bridge and return the bridge."""
     a, b = np.array(line.coords[0]), np.array(line.coords[-1])
     d0 = a - np.array(line.interpolate(min(3, line.length / 2)).coords[0])
     d1 = b - np.array(line.interpolate(max(line.length - 3, line.length / 2)).coords[0])
 
     def end(p, d):
         d = d / (np.linalg.norm(d) or 1)
-        return float(max(ground(*(p + d * s)) for s in (0, 1.5, 3, 4.5)))
+        return float(max(ground(*(p + d * s), dem) for s in (0, 1.5, 3, 4.5)))
 
     h0, h1 = end(a, d0), end(b, d1)
     if kind != "rail":
-        ramp(a, d0, h0, w)
-        ramp(b, d1, h1, w)
+        ramp(dem, a, d0, h0, w)
+        ramp(dem, b, d1, h1, w)
     pts = densify(line, 3)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
     h = h0 + (h1 - h0) * s / s[-1] + 0.05
-    bridges.append(dict(kind=kind, name=name, w=w, line=line, pts=pts, h=h))
+    return dict(kind=kind, name=name, w=w, line=line, pts=pts, h=h)
 
 
-add_bridge("alte", alte_line, min(alte_width, 7.5), "Alte Brücke")
-for (group, kind, name), parts in groups.items():
-    w, lines = max(p[0] for p in parts), [p[1] for p in parts]
-    merged = linemerge(MultiLineString(lines)) if len(lines) > 1 else lines[0]
-    for line in getattr(merged, "geoms", [merged]):
-        if area.contains(line) and line.length > 3 and not alte.buffer(1).contains(line.centroid):
-            add_bridge("rail" if group == "rail" else kind, line, w, name)
-for b in bridges:
-    b["poly"] = b["line"].buffer(b["w"] / 2 + 0.3, cap_style="flat")
-log("bridges", len(bridges), [(b["name"], round(b["line"].length), round(float(b["h"][0]), 1), round(float(b["h"][-1]), 1))
-                             for b in bridges if b["name"]])
+def house_ground():
+    """The terrain the houses stand on. Their floors were set, and their fronts drawn, on a ground levelled along the plain
+    OpenStreetMap lines and ramped up to simple bridges. The streets have moved since; the houses must not follow them."""
+    banks = [LineString(coords(e["geometry"])) for e in load("aare.json") if e["type"] == "way" and "place" not in e.get("tags", {})]
+    if banks[0].is_ring:
+        aare = Polygon(banks[0].coords).buffer(0).intersection(area)
+    else:
+        river = next(LineString(c) for t, c, _ in ways if t.get("name") == "Aare" and t.get("waterway") == "river")
+        aare = unary_union([g for g in shapely.ops.split(area, banks[0]).geoms if river.intersection(g).length > 0.3 * river.intersection(area).length])
+    streams = unary_union([LineString(c).buffer(4 if t.get("name") == "Dünnern" else 1.2) for t, c, _ in ways
+                           if t.get("waterway") in ("stream", "canal", "ditch") and t.get("tunnel") is None])
+    streams = streams.difference(unary_union([LineString(c).buffer(width(t) / 2 + 1.2) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH and not under(t)]))
+    out = level_streets(natural, unary_union([aare, streams.intersection(area), ponds.intersection(area)]), osm_lines(), [(t, c, width(t)) for t, c, _ in ways if t.get("highway") in ROAD_WIDTH and not under(t)])
+    rect = np.array(alte.minimum_rotated_rectangle.exterior.coords)[:4]
+    if np.linalg.norm(rect[0] - rect[1]) < np.linalg.norm(rect[1] - rect[2]):
+        rect = np.roll(rect, -1, axis=0)
+    line = [(rect[0] + rect[3]) / 2, (rect[1] + rect[2]) / 2]
+    add_bridge(out, "alte", LineString(sorted(line, key=lambda p: p[0])), min(float(np.linalg.norm(rect[1] - rect[2])), 7.5), "Alte Brücke")
+    for kind, line, w, name in old_bridges():
+        if not alte.buffer(1).contains(line.centroid):
+            add_bridge(out, kind, line, w, name)
+    return out
 
 
-def lift(pts, kind):
-    """Heights along a line: the bridge deck where the line runs over one, terrain elsewhere."""
-    h = ground(pts[:, 0], pts[:, 1])
-    for b in bridges:
-        if (b["kind"] == "rail") != (kind == "rail"):
+house_dem = house_ground()
+
+
+# Bridges that go on as a ramp between walls. The coarse terrain blurs those walls into a slope, so that nothing meets the deck:
+# name, direction out of that end (east, north), height of the ramp, its length.
+RAMPS = {"Gheidweg": ((-0.45, -0.9), 412.8, 15.0)}
+
+
+def find_decks():
+    """One deck for every surveyed bridge that carries a street or rails, or that joins two banks."""
+    lines = [("rail" if "railway" in t else "road", t.get("bridge") not in (None, "no"), t, LineString(c)) for t, c, _ in ways if not closed(c)
+             and (t.get("highway") in ROAD_WIDTH or t.get("railway") in ("rail", "narrow_gauge"))]
+    out = []
+    for shape in survey.objects["Bruecke_Passerelle"]:
+        if shape.area < 25 or not area.buffer(-3).contains(shape):
             continue
-        inside = shapely.contains_xy(b["poly"], pts[:, 0], pts[:, 1])
-        for i in np.flatnonzero(inside):
-            s = b["line"].project(Point(pts[i])) / b["line"].length
-            h[i] = max(h[i], b["h"][0] + (b["h"][-1] - b["h"][0]) * s)
-    return h
-
-
-def local(pts, h):
-    return np.column_stack([pts[:, 0] - OE, h, ON - pts[:, 1]]).round(2)
-
-
-roads, rails = [], []
-for t, c, _ in ways:
-    if t.get("highway") in ROAD_WIDTH and not under(t) and t.get("area") != "yes" and not (closed(c) and t["highway"] == "pedestrian"):
-        on_bridge = t.get("bridge") not in (None, "no")
-        for line in clip_lines(c):
-            pts = densify(line)
-            h = lift(pts, "road") if on_bridge or t.get("name") in ("Alte Brücke", "Hauptgasse") else ground(pts[:, 0], pts[:, 1])
-            roads.append(dict(k=t["highway"], n=t.get("name", ""), w=round(width(t), 1), o=1 if t.get("oneway") == "yes" else 0,
-                              b=int(on_bridge), l=int(t["lanes"]) if t.get("lanes", "").isdigit() else 0,
-                              c=int("lane" in (t.get("cycleway"), t.get("cycleway:both"), t.get("cycleway:right"))),
-                              p=local(pts, h).ravel().tolist()))
-    elif t.get("railway") == "rail" and not under(t):
-        for line in clip_lines(c):
-            pts = densify(line, 6)
-            rails.append(dict(m=int(t.get("service") is None), p=local(pts, lift(pts, "rail")).ravel().tolist()))
-log("roads", len(roads), "rails", len(rails))
-
-
-# --- ground masks ----------------------------------------------------------------
-shape2 = (int((N1 - N0) / MASK * 2), int((E1 - E0) / MASK * 2))
-fine = from_origin(E0, N1, MASK / 2, MASK / 2)
-
-
-def cover(geoms):
-    """Antialiased coverage of the shapes, 0..255 per mask pixel."""
-    geoms = [g for g in geoms if g is not None and not g.is_empty]
-    if not geoms:
-        return np.zeros((shape2[0] // 2, shape2[1] // 2), np.uint8)
-    a = rasterize(geoms, out_shape=shape2, transform=fine, fill=0, default_value=1, dtype="uint8")
-    return (a.reshape(shape2[0] // 2, 2, shape2[1] // 2, 2).sum((1, 3)) * 63.75).astype(np.uint8)
-
-
-road_shapes, paved, sett, ballast, green, forest = [], [], [], [], [], []
-bridge_union = unary_union([b["poly"] for b in bridges if b["line"].length > 12])
-for t, c, _ in ways:
-    kind = t.get("highway")
-    ring = closed(c)
-    if kind in ROAD_WIDTH and not under(t):
-        shape = poly(c) if ring and (t.get("area") == "yes" or kind == "pedestrian") else LineString(c).buffer(width(t) / 2)
-        if t.get("bridge") not in (None, "no") and LineString(c).length > 12:
+        rail = survey.all["rail"].intersection(shape).area > shape.area / 2
+        kind = "alte" if alte.buffer(2).contains(shape.centroid) else "rail" if rail else "road"
+        on = [(tagged, t, line.intersection(shape)) for k, tagged, t, line in lines if (k == "rail") == rail and line.intersects(shape) and (tagged or not under(t))]
+        on = sorted((x for x in on if x[2].length > 4), key=lambda x: (-x[0], -x[2].length))
+        if on:
+            c = np.array((max(on[0][2].geoms, key=lambda g: g.length) if hasattr(on[0][2], "geoms") else on[0][2]).coords)
+            along = c[-1] - c[0]
+        else:
+            c = np.array(shape.minimum_rotated_rectangle.exterior.coords)
+            along = max(c[1] - c[0], c[2] - c[1], key=np.linalg.norm)
+        name = next((t["name"] for _, t, _ in on if t.get("name")), "")
+        deck = Deck(kind, "Alte Brücke" if kind == "alte" else name, shape, along, survey, lambda e, n: ground(e, n, natural),
+                    [(np.array(RAMPS[name][0]), RAMPS[name][1])] if name in RAMPS else [])
+        ends = [(np.array(line.interpolate(0.5, normalized=True).coords[0]) - deck.origin) @ deck.dir > 0 for line in deck.land]
+        if (len(set(ends)) < 2 and not on) or deck.drop < 1:
+            log("no deck for a bridge at", round(shape.centroid.x - OE), round(ON - shape.centroid.y), round(shape.area), "m2")
             continue
-        if t.get("surface") == "sett" or (kind == "pedestrian" and t.get("surface") != "asphalt"):
-            sett.append(shape)
-        elif kind in ("footway", "steps", "pedestrian"):
-            paved.append(shape)
-        elif kind not in ("path", "track"):
-            road_shapes.append(shape)
-        if kind in CARS and not ring:  # pavements on both sides
-            paved.append(LineString(c).buffer(width(t) / 2 + 1.8))
-    elif kind == "platform" or t.get("railway") == "platform" or t.get("place") == "square":
-        paved.append(poly(c) if ring else LineString(c).buffer(2))
-    elif t.get("railway") == "rail" and not under(t):
-        if t.get("bridge") in (None, "no"):
-            ballast.append(LineString(c).buffer(2.4))
-    elif ring and (t.get("landuse") == "forest" or t.get("natural") == "wood"):
-        forest.append(poly(c))
-        green.append(poly(c))
-    elif ring and (t.get("landuse") in ("grass", "meadow", "village_green", "allotments", "flowerbed", "farmland", "cemetery")
-                   or t.get("leisure") in ("park", "garden", "pitch", "playground") or t.get("natural") in ("scrub", "grassland")):
-        green.append(poly(c))
-forest = unary_union([f for f in forest if f is not None]) if forest else Polygon()
+        deck.cars = any(t.get("highway") in CARS for _, t, _ in on)
+        deck.piers = [p for p in survey.objects["Pfeiler"] if p.intersects(shape)]
+        if kind != "alte":  # abutments reach out sideways, and only their part below the deck is drawn
+            deck.piers = [g for p in deck.piers for q in [p.intersection(shape.buffer(0.1))] for g in getattr(q, "geoms", [q]) if g.geom_type == "Polygon" and g.area > 0.3]
+        out.append(deck)
+    return out
 
+
+decks = find_decks()
+for d in decks:
+    log("deck", d.kind, d.name, round(d.shape.area), "m2,", round(d.hi - d.lo), "m, heights", np.round([d.height(*(d.origin + d.dir * s)) for s in (d.lo, 0, d.hi)], 1),
+        "from the ends" if d.guessed else "measured", "land", [round(g.length) for g in d.land], "open", [round(g.length) for g in d.open], "piers", len(d.piers))
+for t, c, _ in ways:
+    if "highway" in t and under(t):
+        line = LineString(c)
+        for d in decks:
+            below = line.intersection(d.shape)
+            if below.length > 0.55 * line.length:
+                p = densify(max(getattr(below, "geoms", [below]), key=lambda g: g.length), 1)
+                if (d.height(p[:, 0], p[:, 1]) - ground(p[:, 0], p[:, 1], natural)).min() > 3:
+                    opened.add(id(t))
+                    log("open below a bridge:", t["highway"], t.get("name", ""), round(line.length), "m")
+
+
+def settle(dem):
+    """Bring the terrain to the level of a deck all along its ends, and keep it below the deck elsewhere."""
+    ce, cn = np.meshgrid(E0 + (np.arange(cols) + 0.5) * STEP, N1 - (np.arange(rows) + 0.5) * STEP)
+    dem = dem.copy()
+    for d in decks:
+        x0, y0, x1, y1 = d.shape.buffer(9).bounds
+        i, j = np.nonzero((ce > x0) & (ce < x1) & (cn > y0) & (cn < y1))
+        pts = shapely.points(ce[i, j], cn[i, j])
+        inside = shapely.contains(d.shape, pts)
+        dem[i[inside], j[inside]] = np.minimum(dem[i[inside], j[inside]], d.height(ce[i, j], cn[i, j])[inside] - 0.06)
+        if d.ends.is_empty:
+            continue
+        gap = shapely.distance(d.ends, pts)
+        near = ~inside & (gap < 8) & (gap < shapely.distance(unary_union(d.open), pts) + 1e-6 if d.open else True)
+        for g, pt, r, c in zip(gap[near], pts[near], i[near], j[near]):
+            q = d.ends.interpolate(d.ends.project(pt)) if d.ends.geom_type == "LineString" else shapely.ops.nearest_points(d.ends, pt)[0]
+            w = 1 - max(0.0, g - 3) / 5
+            dem[r, c] += (float(d.height(q.x, q.y)) - 0.03 - dem[r, c]) * w * w * (3 - 2 * w)
+    return dem
+
+
+def above_street(d, r):
+    """Whether a street of the game runs over a deck. Rail decks carry streets for cars too, tagged as a bridge or not."""
+    return d.carries(LineString(r["c"]), r["t"].get("bridge") not in (None, "no")) and (d.kind != "rail" or r["t"]["highway"] in CARS)
+
+
+def ramped(dem):
+    """Fill the terrain up to the ramps, and dig out the paths below a deck: beside a wall the coarse terrain is a slope."""
+    dem = dem.copy()
+    ce, cn = np.meshgrid(E0 + (np.arange(cols) + 0.5) * STEP, N1 - (np.arange(rows) + 0.5) * STEP)
+
+    def near(shape, reach):
+        x0, y0, x1, y1 = shape.buffer(reach).bounds
+        i, j = np.nonzero((ce > x0) & (ce < x1) & (cn > y0) & (cn < y1))
+        return i, j, shapely.points(ce[i, j], cn[i, j])
+
+    for d in decks:
+        if d.name in RAMPS:
+            _, h, long = RAMPS[d.name]
+            ways_on = unary_union([LineString(r["p"]) for r in streets if r["t"].get("name") == d.name])
+            way = ways_on.intersection(d.shape.buffer(long)).difference(d.shape.buffer(-1))
+            way = min(getattr(way, "geoms", [way]), key=lambda g: abs(float(np.median(ground(*np.array(g.coords).T, natural))) - h))
+            i, j, pts = near(way, 6)
+            w = np.clip((5.2 - shapely.distance(way, pts)) / 2.6, 0, 1)
+            fill = (h - 0.03 - dem[i, j]) * w * ~shapely.contains(d.shape, pts)
+            dem[i, j] += np.maximum(fill, 0)
+        for r in streets:
+            line = LineString(r["p"])
+            if r["foot"] and r["t"]["highway"] != "steps" and line.intersects(d.shape) and not above_street(d, r):
+                part = line.intersection(d.shape.buffer(4))
+                for part in getattr(part, "geoms", [part]):
+                    p = densify(part, 0.5)
+                    if len(p) < 4:
+                        continue
+                    h, s = ground(p[:, 0], p[:, 1], dem), np.linspace(0, 1, len(p))
+                    flat = h[0] + (h[-1] - h[0]) * s
+                    if (h - flat).max() < 0.8 or (d.height(p[:, 0], p[:, 1]) - flat).min() < 2.2:
+                        continue
+                    log("dug out below", d.name or d.kind, r["t"]["highway"], np.round([p[0][0] - OE, ON - p[0][1]]), round(float((h - flat).max()), 1), "m")
+                    i, j, pts = near(part, 1.8)
+                    reach = shapely.distance(part, pts) < 1.8
+                    level = h[0] + (h[-1] - h[0]) * shapely.line_locate_point(part, pts, normalized=True)
+                    dem[i[reach], j[reach]] = np.minimum(dem[i, j], level)[reach]
+    return dem
+
+
+def clear_below(dem):
+    """Below a deck the ground is as surveyed: the streets on top must not pull it up."""
+    ce, cn = np.meshgrid(E0 + (np.arange(cols) + 0.5) * STEP, N1 - (np.arange(rows) + 0.5) * STEP)
+    for d in decks:
+        beside = [LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 0.7) for r in streets if r["t"]["highway"] in CARS and LineString(r["p"]).distance(d.shape) < 8 and not (LineString(r["c"]).distance(d.ends) < 3 and above_street(d, r))]
+        inside = shapely.contains_xy(unary_union([d.shape.buffer(0.5), unary_union(beside).intersection(d.shape.buffer(10))]), ce, cn)
+        heap = inside & (dem > natural + 0.3) & (natural < d.height(ce, cn) - 2.5)
+        dem = np.where(heap, natural, dem)
+    return dem.astype(np.float32)
+
+
+def at_houses(dem):
+    """Along the walls the ground keeps the level the houses were built on, or doors would be buried and feet hang in the air."""
+    ce, cn = np.meshgrid(E0 + (np.arange(cols) + 0.5) * STEP, N1 - (np.arange(rows) + 0.5) * STEP)
+    i, j = np.nonzero((np.abs(dem - house_dem) > 0.15) & (rasterize([f.buffer(4.5) for f in footprints], out_shape=dem.shape, transform=from_origin(E0, N1, STEP, STEP), all_touched=True) > 0))
+    pts, houses = shapely.points(ce[i, j], cn[i, j]), shapely.STRtree(footprints)
+
+    def far(tree):
+        out = np.full(len(pts), np.inf)
+        (k, _), gap = tree.query_nearest(pts, return_distance=True, all_matches=False)
+        out[k] = gap
+        return out
+
+    lines = shapely.STRtree([LineString(r["p"]) for r in streets if r["t"]["highway"] != "steps"])
+    ends = shapely.STRtree([d.ends for d in decks] + [d.shape for d in decks])
+    w = np.clip((4.2 - far(houses)) / 2.4, 0, 1) * np.clip((far(lines) - 0.8) / 1.6, 0, 1) * np.clip((far(ends) - 1) / 2, 0, 1)
+    cars = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 0.7) for r in streets if r["t"]["highway"] in CARS])
+    # Beside a cutting the old ground was ramped up to a simple bridge: the real one is better there.
+    ramp = (far(ends) < 14) & (np.abs(dem[i, j] - natural[i, j]) < 0.3) & (np.abs(house_dem[i, j] - natural[i, j]) > 0.6)
+    w[shapely.contains_xy(unary_union([water, cars]), ce[i, j], cn[i, j]) | ramp] = 0
+    out = dem.copy()
+    out[i, j] += (house_dem[i, j] - dem[i, j]) * w
+    return out
+
+
+def flooded(d):
+    """The water below a deck, where the survey only sees the deck: from bank to bank, but not over the paths along it."""
+    river = survey.all["water"].intersection(d.shape.buffer(14, join_style="mitre"))
+    if river.is_empty or d.shape.distance(river) >= 1:
+        return Polygon()
+    dry = [LineString(r["p"]).buffer(width(r["t"]) / 2 + 0.5) for r in streets if LineString(r["p"]).intersects(d.shape) and not above_street(d, r)]
+    wet = river.convex_hull.intersection(d.shape).difference(unary_union(dry))
+    parts = list(getattr(wet, "geoms", [wet]))
+    return unary_union([g for g in parts if g.area > 0.2 * max(q.area for q in parts)])  # not the strip behind a path
+
+
+# --- buildings: outlines and what they block; the streets must not be moved into them ---
 old_town = Polygon([lv95.transform(x, y) for y, x in
                     [(47.35085, 7.9018), (47.35095, 7.9046), (47.3502, 7.90535), (47.3492, 7.9048), (47.3490, 7.9030), (47.3496, 7.9015)]])
-# The old town lanes are cobbled from wall to wall.
-cobbles = unary_union([f for f in sett if f is not None]).buffer(5).intersection(old_town)
-sett.append(cobbles)
 
-# Everything that looks green from the air and is not covered by something else is green too.
-r, g, b = air
-lush = np.clip((2 * g - r - b) / 24 + 0.15, 0, 1) * 255
-k = int(STEP / MASK)
-lush = np.repeat(np.repeat(lush, k, 0), k, 1).astype(np.uint8)
-lush[cover([cobbles]) > 100] = 0  # awnings and potted palms, not lawns
-m_road, m_paved, m_green = cover(road_shapes), cover(paved), np.maximum(cover(green), lush)
-m_ballast, m_sett, m_water = cover(ballast), cover(sett), cover([water])
-log("masks", m_road.shape)
-
-
-def write_image(name, bands, **options):
-    bands = np.stack(bands).astype(np.uint8)
-    driver = "PNG" if name.endswith(".png") else "JPEG"
-    path = os.path.join(OUT, name)
-    with rasterio.open(path, "w", driver=driver, width=bands.shape[2], height=bands.shape[1], count=len(bands), dtype="uint8", **options) as d:
-        d.write(bands)
-    if os.path.exists(path + ".aux.xml"):
-        os.replace(path + ".aux.xml", os.path.join(RAW, name + ".aux.xml"))
-
-
-os.makedirs(OUT, exist_ok=True)
-write_image("ground-a.png", [m_road, m_paved, m_green], zlevel=6)
-write_image("ground-b.png", [m_ballast, m_sett, m_water], zlevel=6)
-write_image("aerial.jpg", list(air), quality=85)
-
-# --- buildings -------------------------------------------------------------------
 bbox = (E0 + 4, N0 + 4, E1 - 4, N1 - 4)
 roofs = defaultdict(list)
 for attr, tri in read_layer("Roof", bbox):
@@ -417,7 +485,7 @@ for key, (attr, tris) in walls.items():
     mid = foot.representative_point()
     hit = [osm_buildings[i][0] for i in osm_tree.query(mid) if osm_buildings[i][1].contains(mid)]
     tag = hit[0] if hit else {}
-    height = float(both[..., 2].max() - ground(mid.x, mid.y))
+    height = float(both[..., 2].max() - ground(mid.x, mid.y, house_dem))
     kind, art = tag.get("building", "yes"), attr["OBJEKTART"]
     if alte.buffer(2).contains(mid):
         style = 8  # covered bridge: only its roof is used
@@ -461,6 +529,233 @@ def blocked(e, n, grid):
     return grid[i, j] > 0
 
 
+# --- streets moved into the surveyed shapes ---
+fine = from_origin(E0, N1, MASK / FINE, MASK / FINE)
+shape2 = (int((N1 - N0) / MASK * FINE), int((E1 - E0) / MASK * FINE))
+CODES = {kind: k + 1 for k, kind in enumerate(("house", "green", "yard", "rail", "parking", "pavement", "island", "road"))}
+ground_kind = rasterize([(shape, code) for kind, code in CODES.items() for shape in survey.cover[kind]], out_shape=shape2, transform=fine, fill=0, dtype="uint8")
+
+
+def kinds(e, n):
+    """What the survey calls the ground at a point (CODES, 0 for anything else)."""
+    return ground_kind[((N1 - np.asarray(n)) / MASK * FINE).astype(int).clip(0, shape2[0] - 1), ((np.asarray(e) - E0) / MASK * FINE).astype(int).clip(0, shape2[1] - 1)]
+
+
+def pinned(r):
+    """Points on bridges that the survey does not know: those are built from the plain line."""
+    hold = np.zeros(len(r["p"]), bool)
+    if r["t"].get("bridge") not in (None, "no"):
+        hold = ~np.any([shapely.contains_xy(d.full, *r["p"].T) for d in decks], axis=0)
+    return hold
+
+
+def tight(e, n):
+    """Too close to a wall for a bike."""
+    return np.any([blocked(e + a, n + b, solid) for a, b in ((0, 0), (0.45, 0), (-0.45, 0), (0, 0.45), (0, -0.45))], axis=0)
+
+
+FOOT = ("footway", "path", "cycleway", "track", "steps")
+streets = []  # every street as it is in the game: t tags, c line in OSM, p points, w width at each point, island where one lies in the middle
+for t, c, _ in ways:
+    if t.get("highway") in ROAD_WIDTH and not under(t) and t.get("area") != "yes" and not (closed(c) and t["highway"] == "pedestrian"):
+        for line in clip_lines(c):
+            streets.append(dict(t=t, c=c, p=points(line), raw=points(line), foot=t["highway"] in FOOT, yard=t["highway"] == "service", usual=width(t),
+                                oneway=t.get("oneway") == "yes" or t.get("junction") == "roundabout"))
+log("lines moved into the survey", centre(streets, kinds, CODES, pinned, tight))
+ends_at = defaultdict(int)
+for r in streets:
+    for q in r["p"].round(1).tolist():
+        ends_at[tuple(q)] += 1
+for r in streets:  # sharp corners of footways right at a wall: nobody walks into the corner
+    p = r["p"]
+    for k in range(1, len(p) - 1) if r["foot"] else ():
+        a, b = p[k] - p[k - 1], p[k + 1] - p[k]
+        if a @ b < 0.5 * np.hypot(*a) * np.hypot(*b) and ends_at[tuple(p[k].round(1).tolist())] == 1:
+            if np.any([blocked(p[k][0] + x, p[k][1] + y, solid) for x, y in ((1.1, 0), (-1.1, 0), (0, 1.1), (0, -1.1))]):
+                p[k] += 0.25 * ((p[k - 1] + p[k + 1]) / 2 - p[k])
+
+
+def finer(r):
+    """A street's line at about 1 m, with the widths there."""
+    s = np.r_[0, np.cumsum(np.hypot(*np.diff(r["p"], axis=0).T))]
+    at = np.linspace(0, s[-1], max(2, int(np.ceil(s[-1])) + 1))
+    return np.column_stack([np.interp(at, s, r["p"][:, k]) for k in (0, 1)]), np.interp(at, s, r["w"])
+
+
+water = unary_union([survey.all["water"], ponds.difference(survey.all["house"])] + [flooded(d) for d in decks]).intersection(area)
+def on_ground(r):
+    """A street without the points on a rail deck: the ground there belongs to the street below."""
+    p, w = finer(r)
+    over = [d.shape for d in decks if d.kind == "rail" and LineString(r["p"]).intersects(d.shape) and above_street(d, r)]
+    off = ~shapely.contains_xy(unary_union(over), *p.T) if over else np.ones(len(p), bool)
+    return p[off], w[off]
+
+
+dem = clear_below(at_houses(ramped(settle(level_streets(natural, water, [(r["t"], *on_ground(r), LineString(r["p"]).is_ring) for r in streets], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))
+log("streets levelled")
+bridges = []
+for kind, line, w, name in old_bridges():
+    if not any(line.intersection(d.shape).length > 0.25 * line.length for d in decks):
+        bridges.append(add_bridge(dem, kind, line, w, name))
+for b in bridges:
+    b["poly"] = b["line"].buffer(b["w"] / 2 + 0.3, cap_style="flat")
+log("bridges", len(bridges), [(b["name"], round(b["line"].length), round(float(b["h"][0]), 1), round(float(b["h"][-1]), 1))
+                             for b in bridges if b["name"]])
+
+
+def lift(pts, kind, line=None, tagged=True, over_rail=False):
+    """Heights along a line: the bridge deck where the line runs over one, terrain elsewhere."""
+    h = ground(pts[:, 0], pts[:, 1])
+    for d in decks:
+        if ((d.kind == "rail") == (kind == "rail") or over_rail) and (line is None or (line.intersects(d.shape) and d.carries(line, tagged))):
+            on = shapely.contains_xy(d.full, pts[:, 0], pts[:, 1])
+            h[on] = d.height(pts[on, 0], pts[on, 1])
+        elif kind != "rail" and (d.kind != "rail" or over_rail) and line is not None and line.intersection(d.shape).length < 2:  # a street that begins at the end of the deck
+            on = shapely.contains_xy(d.full, pts[:, 0], pts[:, 1]) & (shapely.distance(d.ends, shapely.points(pts)) < 2.7)
+            h[on] = d.height(pts[on, 0], pts[on, 1])
+    if not tagged:
+        return h
+    for b in bridges:
+        if (b["kind"] == "rail") != (kind == "rail"):
+            continue
+        inside = shapely.contains_xy(b["poly"], pts[:, 0], pts[:, 1])
+        for i in np.flatnonzero(inside):
+            s = b["line"].project(Point(pts[i])) / b["line"].length
+            h[i] = max(h[i], b["h"][0] + (b["h"][-1] - b["h"][0]) * s)
+    return h
+
+
+def local(pts, h):
+    return np.column_stack([pts[:, 0] - OE, h, ON - pts[:, 1]]).round(2)
+
+
+roads, rails = [], []
+for r in streets:
+    t, on_bridge = r["t"], r["t"].get("bridge") not in (None, "no")
+    h = lift(r["p"], "road", LineString(r["c"]), on_bridge, t["highway"] in CARS)
+    gaps = [[int(a), int(b)] for a, b in np.flatnonzero(np.diff(np.r_[0, r["island"], 0])).reshape(-1, 2)]
+    roads.append(dict(k=t["highway"], n=t.get("name", ""), w=round(float(np.percentile(r["w"], 35)), 1), o=1 if t.get("oneway") == "yes" else 0,
+                      b=int(on_bridge), l=int(t["lanes"]) if t.get("lanes", "").isdigit() else 0,
+                      c=int("lane" in (t.get("cycleway"), t.get("cycleway:both"), t.get("cycleway:right"))),
+                      p=local(r["p"], h).ravel().tolist(), wide=[round(float(w), 1) for w in r["w"]], **(dict(gaps=gaps) if gaps else {})))
+for t, c, _ in ways:
+    if t.get("railway") == "rail" and not under(t):
+        for line in clip_lines(c):
+            pts = densify(line, 6)
+            rails.append(dict(m=int(t.get("service") is None), p=local(pts, lift(pts, "rail", LineString(c))).ravel().tolist()))
+log("roads", len(roads), "rails", len(rails))
+
+
+# --- ground masks ----------------------------------------------------------------
+
+
+def cover(geoms):
+    """Antialiased coverage of the shapes, 0..255 per mask pixel."""
+    geoms = [g for g in geoms if g is not None and not g.is_empty]
+    if not geoms:
+        return np.zeros((shape2[0] // FINE, shape2[1] // FINE), np.uint8)
+    a = rasterize(geoms, out_shape=shape2, transform=fine, fill=0, default_value=1, dtype="uint8")
+    return (a.reshape(shape2[0] // FINE, FINE, shape2[1] // FINE, FINE).sum((1, 3), dtype=np.uint16) * (255 / FINE ** 2)).astype(np.uint8)
+
+
+def below(d):
+    """What lies under a deck, where the survey only sees the deck: the water between the banks, and streets."""
+    wet, road, path = flooded(d), [], []
+    for t, c, _ in ways:
+        line = LineString(c)
+        if t.get("highway") in ROAD_WIDTH and not under(t) and line.intersects(d.shape) and not d.carries(line, t.get("bridge") not in (None, "no")):
+            (road if t["highway"] in CARS + ("service",) else path).append(line.buffer(width(t) / 2).intersection(d.shape))
+    return wet, unary_union(road), d.shape.difference(wet) if road else unary_union(path)
+
+
+hard = unary_union([survey.all[k] for k in ("road", "parking", "pavement", "island", "yard", "rail")])
+paths, bare, sett, green, forest = [], [], [], [], []
+moved = defaultdict(list)  # by way: its moved lines, which are what people walk along
+for r in streets:
+    moved[id(r["c"])].append(LineString(r["p"]))
+bridge_union = unary_union([b["poly"] for b in bridges if b["line"].length > 12] + [d.full for d in decks])
+for t, c, _ in ways:
+    kind = t.get("highway")
+    ring = closed(c)
+    if kind in ROAD_WIDTH and not under(t):
+        shape = poly(c) if ring and (t.get("area") == "yes" or kind == "pedestrian") else MultiLineString(moved[id(c)] or [c]).buffer(width(t) / 2)
+        if t.get("surface") == "sett" or (kind == "pedestrian" and t.get("surface") != "asphalt"):
+            sett.append(shape)
+        elif kind in ("path", "track") or t.get("surface") in ("gravel", "fine_gravel", "compacted", "ground", "dirt", "unpaved", "pebblestone"):
+            bare.append(shape)
+        elif kind in ("footway", "steps", "cycleway", "service"):
+            paths.append(shape)
+    elif kind == "platform" or t.get("railway") == "platform" or t.get("place") == "square":
+        paths.append(poly(c) if ring else LineString(c).buffer(2))
+    elif ring and (t.get("landuse") == "forest" or t.get("natural") == "wood"):
+        forest.append(poly(c))
+        green.append(poly(c))
+    elif ring and (t.get("landuse") in ("grass", "meadow", "village_green", "allotments", "flowerbed", "farmland", "cemetery")
+                   or t.get("leisure") in ("park", "garden", "pitch", "playground") or t.get("natural") in ("scrub", "grassland")):
+        green.append(poly(c))
+forest = unary_union([f for f in forest if f is not None]) if forest else Polygon()
+# The old town lanes are cobbled from wall to wall; elsewhere the cobbles end where the survey ends the street.
+# Sideways only: past the end of a lane the asphalt of the next street begins.
+lanes = [line.buffer(width(r["t"]) / 2 + 5, cap_style="flat") for r in streets for line in moved[id(r["c"])]
+         if r["t"].get("surface") == "sett" or (r["t"]["highway"] == "pedestrian" and r["t"].get("surface") != "asphalt")]
+cobbles = unary_union([f for f in sett if f is not None] + lanes).intersection(old_town)
+asphalt = unary_union([line.buffer(max(r["usual"], float(np.median(r["w"]))) / 2 + 1, cap_style="flat") for r in streets if r["t"]["highway"] in CARS and r["t"].get("surface") != "sett" for line in moved[id(r["c"])]])
+sett = unary_union([cobbles, unary_union([f for f in sett if f is not None]).buffer(2).difference(asphalt).intersection(survey.all["road"])])
+
+# Everything that looks green from the air is green, unless the survey knows that it is paved.
+r, g, b = air
+lush = np.clip((2 * g - r - b) / 24 + 0.15, 0, 1) * 255
+k = int(STEP / MASK)
+lush = np.repeat(np.repeat(lush, k, 0), k, 1).astype(np.uint8)
+islands = []
+for shape in survey.cover["island"]:
+    x0, y0, x1, y1 = shape.bounds
+    seen = lush[int((N1 - y1) / MASK):int((N1 - y0) / MASK) + 1, int((x0 - E0) / MASK):int((x1 - E0) / MASK) + 1]
+    islands.append((shape, shape.area > 40 and seen.size > 0 and seen.mean() > 110))
+deck_union = unary_union([d.shape for d in decks])
+lower = [below(d) for d in decks]
+grass_island = unary_union([s for s, grass in islands if grass])
+# Where a street for cars leaves the surveyed ones (through a house, over a yard), it still needs asphalt.
+gap_fill = []
+for st in streets:
+    if st["t"]["highway"] in CARS and st["t"].get("surface") in (None, "asphalt", "paved"):
+        p, w = finer(st)
+        off = np.isin(kinds(*p.T), [0, CODES["house"], CODES["green"], CODES["yard"]])
+        gap_fill += [LineString(p[k:k + 2]).buffer(st["usual"] / 2) for k in np.flatnonzero(off[:-1] & off[1:])]
+        # Between banks or pavements the yard is nothing but the street: asphalt from side to side.
+        n, sides = normals(p), {}
+        for k in np.flatnonzero(kinds(*p.T) == CODES["yard"]):
+            if q := nearest(spans(section(kinds, p[k:k + 1], n[k:k + 1])[0] == CODES["yard"]), 0.5, 2.2 * st["usual"]):
+                if np.isin(kinds(*(p[k] + np.outer([q[0] - 0.4, q[1] + 0.4], n[k])).T), [CODES["green"], CODES["pavement"]]).all():
+                    sides[k] = [p[k] + n[k] * q[0], p[k] + n[k] * q[1]]
+        gap_fill += [MultiPoint(sides[k] + sides[k + 1]).convex_hull for k in sides if k + 1 in sides]
+road = unary_union([survey.all["road"], survey.all["parking"], unary_union(gap_fill).difference(unary_union([survey.all["pavement"], cobbles]))]).difference(deck_union)
+paved = unary_union([survey.all["pavement"]] + [s for s, grass in islands if not grass] + [p for p in paths if p is not None]).difference(unary_union([deck_union, road, water]))
+yard = unary_union([survey.all["yard"], survey.all["house"].buffer(0.3), *bare]).difference(deck_union)
+rail = survey.all["rail"].difference(unary_union([deck_union] + [p for p in paths if p is not None]))
+m_road, m_paved = cover([road] + [x[1] for x in lower]), cover([paved] + [x[2].difference(x[1]) for x in lower])
+m_ballast, m_sett, m_water = cover([rail]), cover([sett.difference(deck_union)]), cover([water])
+m_hard = np.maximum.reduce([cover([yard]), m_road, m_paved, m_ballast, m_sett, cover([x[0] for x in lower])])
+m_green = np.minimum(np.maximum(cover(green + [survey.all["green"], survey.all["forest"], grass_island]), np.where(cover([hard]) > 0, 0, lush)), 255 - m_hard)
+log("masks", m_road.shape)
+
+
+def write_image(name, bands, **options):
+    bands = np.stack(bands).astype(np.uint8)
+    driver = "PNG" if name.endswith(".png") else "JPEG"
+    path = os.path.join(OUT, name)
+    with rasterio.open(path, "w", driver=driver, width=bands.shape[2], height=bands.shape[1], count=len(bands), dtype="uint8", **options) as d:
+        d.write(bands)
+    if os.path.exists(path + ".aux.xml"):
+        os.replace(path + ".aux.xml", os.path.join(RAW, name + ".aux.xml"))
+
+
+os.makedirs(OUT, exist_ok=True)
+write_image("ground-a.png", [m_road, m_paved, m_green], zlevel=6)
+write_image("ground-b.png", [m_ballast, m_sett, m_water], zlevel=6)
+write_image("aerial.jpg", list(air), quality=85)
+
+# --- fronts ----------------------------------------------------------------------
 REACH = np.array([0.9, 1.7, 2.6])
 
 
@@ -513,7 +808,7 @@ def facades(job):
         side = np.array([1, -1])[:, None, None] * REACH[:, None]
         shut = blocked(cx + side * nx - ny * along, cy + side * ny + nx * along, inside).sum(2)
         out = 1 if shut[0].sum() <= shut[1].sum() else -1
-        foot = float(ground(cx + out * nx, cy + out * ny))
+        foot = float(ground(cx + out * nx, cy + out * ny, house_dem))
         # Strips that end near the ground (steps, cellar walls) say nothing about the eaves.
         high = tops[tops > foot + 2.2] if (tops > foot + 2.2).any() else tops
         shared = max(high, key=lambda t: (np.sum(np.abs(high - t) < 0.4), t))
@@ -690,26 +985,64 @@ OBJ = {("highway", "street_lamp"): "lamp", ("amenity", "bench"): "bench", ("amen
        ("highway", "bus_stop"): "bus", ("highway", "traffic_signals"): "signal"}
 all_lines = [LineString(c) for t, c, _ in ways if t.get("highway") in CARS]
 line_tree = shapely.STRtree(all_lines)
-car_width = [width(t) for t, c, _ in ways if t.get("highway") in CARS]
 
 
 def heading(xy):
     i = line_tree.nearest(Point(xy))
     s = all_lines[i].project(Point(xy))
     p, q = all_lines[i].interpolate(max(0, s - 1)), all_lines[i].interpolate(s + 1)
-    return math.atan2(-(q.y - p.y), q.x - p.x), car_width[i], all_lines[i].distance(Point(xy))
+    return math.atan2(-(q.y - p.y), q.x - p.x)
 
 
 for t, xy in nodes:
     if not area.contains(Point(xy)):
         continue
     h = float(lift(np.array([xy]), "road")[0])
-    a, w, dist = heading(xy)
+    a = heading(xy)
     for (k1, v1), kind in OBJ.items():
         if t.get(k1) == v1 and not (kind != "fountain" and blocked(xy[0], xy[1], solid)):
             objects[kind].append([round(xy[0] - OE, 2), round(h, 2), round(ON - xy[1], 2), round(a, 3)])
-    if t.get("highway") == "crossing" and t.get("crossing") != "unmarked" and dist < 2:
-        objects["zebra"].append([round(xy[0] - OE, 2), round(h, 2), round(ON - xy[1], 2), round(a, 3), round(w, 1)])
+
+# Zebras lie from kerb to kerb, in parts where an island divides them.
+driven = [r for r in streets if r["t"]["highway"] in CARS + ("service",)]
+raw_points, raw_owner = np.concatenate([r["raw"] for r in driven]), [(r, i) for r in driven for i in range(len(r["raw"]))]
+walks = [r for r in streets if r["foot"]]
+walk_points, walk_owner = np.concatenate([r["raw"] for r in walks]), [(r, i) for r in walks for i in range(len(r["raw"]))]
+stripes = []  # middle (LV95) and half width, for the kerbs
+for t, xy in nodes:
+    if t.get("highway") != "crossing" or t.get("crossing") == "unmarked" or t.get("crossing:markings") == "no" or not area.contains(Point(xy)):
+        continue
+    gap = np.hypot(*(raw_points - xy).T)
+    if gap.min() > 2:
+        continue
+    r, i = raw_owner[int(gap.argmin())]
+    if kinds(*r["p"][i]) == CODES["pavement"]:  # the pavement runs on across the mouth of the street
+        continue
+    p, half = r["p"][i], 0.7 * r["w"][i] + 0.5
+    asphalt_here = [CODES["road"], CODES["parking"] if r["t"]["highway"] == "service" else 0, CODES["yard"] if kinds(*p) == CODES["yard"] else 0]
+
+    def across(n):
+        """The asphalt in this direction, from kerb to kerb, and whether there is a pavement at both ends."""
+        row = section(kinds, p[None], n[None])[0]
+        on_road = (row > 0) & np.isin(row, asphalt_here)
+        whole = [q for q in spans(on_road if r["oneway"] else on_road | (row == CODES["island"])) if q[0] < 1 and q[1] > -1][:1]
+        return n, on_road, whole, bool(whole) and all(kinds(*(p + n * s)) == CODES["pavement"] for s in (whole[0][0] - 0.4, whole[0][1] + 0.4))
+
+    n, on_road, whole, good = across(normals(r["p"])[i])
+    if not good or max(-whole[0][0], whole[0][1]) > half:  # a mouth or a fork: there the zebra follows the footway, if that finds the kerbs
+        ways_over = [across(d / np.hypot(*d)) for f, k in (walk_owner[j] for j in np.flatnonzero(np.hypot(*(walk_points - xy).T) < 0.3))
+                     for d in np.diff(f["p"], axis=0)[max(0, k - 1):k + 1]]
+        if ways_over := [q for q in ways_over if q[3]]:
+            n, on_road, whole, good = min(ways_over, key=lambda q: q[2][0][1] - q[2][0][0])
+            half = np.inf
+    parts = [(max(a, -half), min(b, half)) for a, b in spans(on_road) if whole and a > whole[0][0] - 0.2 and b < whole[0][1] + 0.2]
+    for a, b in parts or [(-r["w"][i] / 2, r["w"][i] / 2)]:
+        m = p + n * (a + b) / 2
+        if b - a < 1.4 or any(np.hypot(*(m - q)) < 1.5 for q, _, _ in stripes):
+            continue
+        stripes.append((m, (b - a) / 2, n))
+        deck_h = float(lift(m[None], "road")[0])
+        objects["zebra"].append([round(m[0] - OE, 2), round(deck_h, 2), round(ON - m[1], 2), round(math.atan2(n[0], n[1]), 3), round(b - a, 1)])
 
 # Shop signs: snapped to the nearest outside wall; only the trade is shown, never a business name.
 TRADE = {"hairdresser": "Coiffure", "clothes": "Mode", "beauty": "Kosmetik", "kiosk": "Kiosk", "supermarket": "Lebensmittel",
@@ -746,7 +1079,7 @@ for t, xy in shops:
                 best = (score, q.x + nx * 0.25, q.y + ny * 0.25, nx, ny)
     if best and best[0] < 14:
         _, x, y, nx, ny = best
-        signs.append([trade, round(x - OE, 2), round(float(ground(x + nx, y + ny)), 2), round(ON - y, 2), round(math.atan2(nx, -ny), 3)])
+        signs.append([trade, round(x - OE, 2), round(float(ground(x + nx, y + ny, house_dem)), 2), round(ON - y, 2), round(math.atan2(nx, -ny), 3)])
 log("signs", len(signs), {k: len(v) for k, v in objects.items()})
 
 # --- finds -----------------------------------------------------------------------------
@@ -797,7 +1130,83 @@ for name, text, lat, lon in FINDS:
 castle = lv95.transform(7.91885, 47.33502)
 back = np.load(os.path.join(RAW, "backdrop.npz"))
 
+# --- kerbs -----------------------------------------------------------------------------
+def drawn(e, n):
+    """Height of a kerb: on the ground as src/ground.ts draws it, in triangles, or on the deck it belongs to."""
+    e, n = np.asarray(e, float), np.asarray(n, float)
+    x, y = (e - E0) / STEP - 0.5, (N1 - n) / STEP - 0.5
+    i, j = np.floor(y).astype(int).clip(0, rows - 2), np.floor(x).astype(int).clip(0, cols - 2)
+    fy, fx = y - i, x - j
+    a, b, c, d = dem[i, j], dem[i + 1, j], dem[i, j + 1], dem[i + 1, j + 1]
+    h = np.where(fx + fy <= 1, a + (c - a) * fx + (b - a) * fy, d + (b - d) * (1 - fx) + (c - d) * (1 - fy))
+    for deck in decks:
+        level, on = deck.height(e, n), shapely.contains_xy(deck.full, e, n)
+        inside = shapely.contains_xy(deck.shape, e, n)
+        if deck.kind == "rail":  # the survey shows the street below there, except beside a street on top
+            on &= shapely.contains_xy(on_rails, e, n)
+        on &= inside | (np.abs(ground(e, n, natural) - level) < 1.5)  # past its end only where the land is as high
+        h[on] = level[on]
+    return h
+
+
+on_rails = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 3) for r in streets if r["t"]["highway"] in CARS
+                        and any(d.kind == "rail" and LineString(r["p"]).intersects(d.shape) and above_street(d, r) for d in decks)])
+
+
+drives = unary_union([survey.all["road"], survey.all["parking"]])
+beside = drives.buffer(0.04)
+shapely.prepare(beside)
+beds = [g for g in survey.cover["green"] if g.area < 500 and beside.intersects(g)]
+beds = [g for g in beds if g.boundary.intersection(shapely.clip_by_rect(beside, *g.buffer(1).bounds)).length > 0.8 * g.length]  # planted islands
+raised = unary_union([survey.all["pavement"], survey.all["island"], *beds]).difference(cobbles)  # the lanes of the old town are level
+rims = unary_union([g for d in decks for g in d.open]).buffer(0.3)  # the edge of a deck is no kerb
+edges = borders(shapely.clip_by_rect(drives, E0 + 4, N0 + 4, E1 - 4, N1 - 4), raised)
+edges = [np.array(g.coords) for c in edges for q in [LineString(c).difference(rims)] for g in getattr(q, "geoms", [q]) if g.length > 0.8]
+low = [(Point(m + n * s * half), 2.1) for m, half, n in stripes for s in (-1, 1)]
+edge_tree = shapely.STRtree([LineString(c) for c in edges])
+for r in streets:
+    line, kind = LineString(r["p"]), r["t"]["highway"]
+    reach = 1.2 if kind in FOOT else min(r["w"].min() if kind == "service" else float(np.median(r["w"])), 7) / 2 + 0.6
+    for i in edge_tree.query(line, predicate="intersects"):
+        low += [(Point(q), reach) for q in shapely.get_coordinates(line.intersection(edge_tree.geometries[i]))]
+kerb = [k for k in kerbs(edges, low, drawn) if k[:, 3].max() > 0.02]
+steep = [np.abs(np.diff(k[:, 2])) > 0.25 + 0.5 * np.hypot(*np.diff(k[:, :2], axis=0).T) for k in kerb]  # up a wall: there is none
+kerb = [q for k, s in zip(kerb, steep) for q in np.split(k, np.flatnonzero(s) + 1) if len(q) > 1]
+kerb_out = np.concatenate([np.column_stack([(k[:, 0] - OE) * 32, (ON - k[:, 1]) * 32, (k[:, 2] - BASE) * 100, k[:, 3] * 1000 + 1000 * (np.arange(len(k)) == 0)]) for k in kerb])
+log("kerbs", len(kerb), "lines", round(sum(np.hypot(*np.diff(k[:, :2], axis=0).T).sum() for k in kerb) / 1000, 1), "km", len(kerb_out), "points", len(stripes), "zebras")
+
 # --- write -----------------------------------------------------------------------------
+TOPS = [(SETT, sett), (ROAD, unary_union([survey.all["road"], survey.all["parking"]])), (PAVED, survey.all["pavement"]), (ISLAND, survey.all["island"]),
+        (BALLAST, survey.all["rail"]), (YARD, area)]
+
+
+def flat(p):
+    return np.column_stack([np.asarray(p)[:, 0] - OE, ON - np.asarray(p)[:, 1]]).round(2).ravel().tolist()
+
+
+deck_out = []
+barriers = unary_union(survey.objects["Mauer"])
+for d in decks:
+    rest, top = d.full, []
+    roofed = unary_union([p[3] for p in prepared if p[4] == 8]).buffer(0.3) if d.kind == "alte" else Polygon()
+    rest = rest.difference(roofed)  # planks there, drawn by src/street.ts
+    for kind, shape in TOPS:
+        part = rest.intersection(shape)
+        rest = rest.difference(shape)
+        if kind == ROAD and not d.cars:
+            kind = PAVED
+        tri = strips(part, d)
+        if len(tri):
+            top.append([kind, flat(tri.reshape(-1, 2))])
+    spans = len({round(((p.centroid.x - d.origin[0]) * d.dir[0] + (p.centroid.y - d.origin[1]) * d.dir[1]) / 6) for p in d.piers}) + 1
+    edge = unary_union(d.open).buffer(0.8) if d.open else Polygon()
+    rim = barriers.intersection(edge).area / max(1, sum(g.length for g in d.open))
+    deck_out.append(dict(
+        k=d.kind, n=d.name, o=[round(float(d.origin[0] - OE), 2), round(float(ON - d.origin[1]), 2), round(float(d.dir[0]), 5), round(float(-d.dir[1]), 5)],
+        s=round(float(d.s0), 2), step=d.STEP, x=round(d.across, 5), h=[round(float(h), 3) for h in d.h], ring=flat(d.full.exterior.coords[:-1]), top=top,
+        open=[flat(g.coords) for g in d.open], land=[flat(g.coords) for g in d.land], rim=round(float(np.clip(rim, 0.25, 1)), 2),
+        thick=round(float(np.clip((d.hi - d.lo) / spans / 22, 0.45, 1.4)), 2), piers=[flat(p.exterior.coords[:-1]) for p in d.piers],
+        roof=[round(float(f((np.array(roofed.exterior.coords) - d.origin) @ d.dir)), 2) for f in (np.min, np.max)] if d.kind == "alte" else None))
 bridge_out = [dict(k=b["kind"], n=b["name"], w=round(b["w"], 2), p=local(b["pts"], b["h"]).ravel().tolist()) for b in bridges]
 arrays = {
     "dem": ((dem - BASE) * 100).round().astype("<u2"),
@@ -806,6 +1215,7 @@ arrays = {
     "wallId": (wall_ids | (wall_info[:, 4].astype(int) << 15)).astype("<u2"),
     "roofPos": q3(roof_pos), "roofId": roof_ids.astype("<u2"),
     "trees": tree_out,
+    "kerb": kerb_out.round().clip(-32767, 32767).astype("<i2"),  # x and z in 1/32 m, height in cm above BASE, lift in mm; 1000 more starts a new line
     "backHeight": back["height"].round().astype("<u2"), "backColor": np.moveaxis(back["color"], 0, 2),
 }
 blob, table = bytearray(), {}
@@ -819,7 +1229,7 @@ with open(os.path.join(OUT, "city.bin"), "wb") as f:
 world = dict(
     x0=E0 - OE, z0=ON - N1, cols=cols, rows=rows, step=STEP, base=BASE, mask=MASK, maskCols=solid.shape[1], maskRows=solid.shape[0],
     back=dict(x0=2628000 - OE, z0=ON - 1251000, n=int(back["height"].shape[0]), step=40),
-    arrays=table, buildings=meta, roads=roads, rails=rails, bridges=bridge_out, objects=objects, signs=signs, finds=finds,
+    arrays=table, buildings=meta, roads=roads, rails=rails, bridges=bridge_out, decks=deck_out, objects=objects, signs=signs, finds=finds,
     castle=[round(castle[0] - OE), round(ON - castle[1])])
 with open(os.path.join(OUT, "city.json"), "w") as f:
     json.dump(world, f, separators=(",", ":"), ensure_ascii=False)

@@ -202,7 +202,7 @@ export class People {
     const r = this.rnd;
     for (let tries = 0; this.groups.length < 26 && tries < 4000; tries++) {
       const road = squares[Math.floor(r() * squares.length)], i = Math.floor(r() * (road.p.length / 3 - 1)) * 3, k = r(), p = road.p;
-      const dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = hypot(dx, dz) || 1, side = (r() < 0.5 ? -1 : 1) * max(0.8, road.w / 2 - 1.1);
+      const dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = hypot(dx, dz) || 1, side = (r() < 0.5 ? -1 : 1) * max(0.8, road.wide[i / 3] / 2 - 1.1);
       const x = p[i] + dx * k - dz / l * side, z = p[i + 2] + dz * k + dx / l * side, y = p[i + 1] + (p[i + 4] - p[i + 1]) * k;
       if ([-1.1, 0, 1.1].some(a => [-1.1, 0, 1.1].some(b => this.world.blocked(x + a, z + b))) || this.groups.some(g => hypot(g.x - x, g.z - z) < 14)) continue;
       if (this.groups.length < 14 && hypot(x + 90, z - 20) > 190) continue; // the old town is the liveliest part

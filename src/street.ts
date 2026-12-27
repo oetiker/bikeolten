@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Strips, box, model, piece, tube } from './kit';
-import type { World } from './world';
+import { away } from './ground';
+import type { Deck, Road, World } from './world';
 
 const paint = (hex: number) => new THREE.Color(hex);
 
@@ -46,10 +47,14 @@ export class Street {
       const c = (a: number, b: number) => at(cx + dx * a - dz * b, cz + dz * a + dx * b, y);
       s.quad(c(0, half), c(len, half), c(len, -half), c(0, -half), color);
     };
+    /** Width of a street at the point of its line nearest to (x, z). */
+    const local = (r: Road, x: number, z: number) => { let best = Infinity, w = r.w; r.wide.forEach((v, i) => { const d = Math.hypot(r.p[i * 3] - x, r.p[i * 3 + 2] - z); if (d < best) { best = d; w = v; } }); return w; };
     for (const r of world.data.roads) {
       if (!['primary', 'secondary', 'tertiary'].includes(r.k)) continue;
-      if (!r.o && r.l !== 1) for (const q of walk(r.p, 6, 1)) dash(q, 0, 3, 0.075, white);
-      if (r.c) for (const side of [-1, 1]) for (const q of walk(r.p, 2.4, 1)) dash(q, side * (r.w / 2 - 1.5), 1.2, 0.06, yellow);
+      // No middle line across traffic islands.
+      const holes = (r.gaps ?? []).map(([a, b]) => { const part = r.p.slice(Math.max(0, a - 1) * 3, (b + 1) * 3), [x, , z] = part, [u, , v] = part.slice(-3); return [(x + u) / 2, (z + v) / 2, Math.hypot(u - x, v - z) / 2 + 1.5]; });
+      if (!r.o && r.l !== 1) for (const q of walk(r.p, 6, 1)) if (!holes.some(([x, z, d]) => Math.hypot(q[0] + q[3] * 1.5 - x, q[2] + q[4] * 1.5 - z) < d)) dash(q, 0, 3, 0.075, white);
+      if (r.c) for (const side of [-1, 1]) for (const q of walk(r.p, 2.4, 1)) if (!holes.some(([x, z, d]) => Math.hypot(q[0] - x, q[2] - z) < d)) dash(q, side * (local(r, q[0], q[2]) / 2 - 1.5), 1.2, 0.06, yellow);
     }
     for (const [x, y, z, a, w] of world.data.objects.zebra ?? []) {
       const dx = Math.cos(a), dz = Math.sin(a);
@@ -74,34 +79,99 @@ export class Street {
     this.mesh(wire.build(), false, { side: THREE.DoubleSide });
   }
 
+  /** Handrail, two bars and posts; `off` metres to the right of the line, `foot` above it. */
+  private railing(s: Strips, p: number[], off: number, foot = 0) {
+    const iron = paint(0x59646a);
+    s.ribbon(p, 0.04, off, foot + 1.08, iron, 0.06);
+    for (const h of [0.75, 0.42, 0.1]) s.ribbon(p, 0.015, off, foot + h, iron, 0.03);
+    for (const [x, y, z, dx, dz] of walk(p, 2, 0.05)) s.box(x - dz * off, y + foot, y + foot + 1.05, z + dx * off, dx, dz, 0.03, 0.03, iron);
+  }
+
+  /** Small footbridges and steps that the survey does not have. */
   private bridges(world: World) {
     const s = new Strips();
     for (const b of world.data.bridges) {
-      const old = b.k === 'alte', rail = b.k === 'rail', road = ['primary', 'secondary', 'tertiary', 'residential', 'living_street'].includes(b.k);
-      const deck = paint(old ? 0x8a6a48 : rail ? 0x6d6862 : road ? 0x4b4c50 : 0x8d8b86), side = paint(old ? 0x6b4a2f : 0x9a9790);
       const total = walk(b.p, 1).length;
-      s.ribbon(b.p, b.w / 2, 0, -0.02, deck, old ? 0.5 : 0.7);
-      if (old) {
-        // Planks, parapets and the timber frame that carries the historic roof.
-        for (const [x, y, z, dx, dz] of walk(b.p, 0.5)) s.box(x, y - 0.02, y + 0.004, z, dx, dz, 0.02, b.w / 2, paint(0x5b4029));
-        for (const e of [-1, 1]) {
-          for (const [x, y, z, dx, dz] of walk(b.p, 0.42)) s.box(x - dz * e * (b.w / 2 - 0.15), y, y + 1.12, z + dx * e * (b.w / 2 - 0.15), dx, dz, 0.18, 0.03, side);
-          for (const [x, y, z, dx, dz] of walk(b.p, 3.6, 4)) if (world.deck(x + dx * 3, z + dz * 3) !== null)
-            s.box(x - dz * e * (b.w / 2 - 0.3), y, y + 3.1, z + dx * e * (b.w / 2 - 0.3), dx, dz, 0.13, 0.13, side);
-        }
-      } else for (const e of [-1, 1]) {
-        const off = e * (b.w / 2 - 0.12);
-        if (road) s.ribbon(b.p, 0.85, e * (b.w / 2 - 0.85), 0.03, paint(0xa19f99));
-        s.ribbon(b.p, 0.04, off, 1.08, paint(0x59646a), 0.06);
-        s.ribbon(b.p, 0.02, off, 0.6, paint(0x59646a), 0.03);
-        for (const [x, y, z, dx, dz] of walk(b.p, 2)) s.box(x - dz * off, y, y + 1.05, z + dx * off, dx, dz, 0.03, 0.03, paint(0x59646a));
-      }
+      s.ribbon(b.p, b.w / 2, 0, -0.02, paint(0x8d8b86), 0.4);
+      for (const e of [-1, 1]) this.railing(s, b.p, e * (b.w / 2 - 0.12));
       for (const [x, y, z, dx, dz] of walk(b.p, total > 40 ? total / Math.round(total / 24) : 1e6, total / Math.max(2, Math.round(total / 24)))) {
         const t = world.terrain(x, z);
         if (y - t > 2.5) s.box(x, t - 2, y - 0.4, z, dx, dz, 0.9, b.w / 2 - 0.4, paint(0x9c978c));
       }
     }
+    for (const d of world.data.decks) this.body(world, d, s);
     this.mesh(s.build(), true, { side: THREE.DoubleSide });
+  }
+
+  /** Everything of a surveyed bridge except its street, which src/ground.ts draws. */
+  private body(world: World, d: Deck, s: Strips) {
+    const concrete = paint(0x9a9790), shade = paint(0x827f79), stone = paint(0x9c978c), timber = paint(0x6b4a2f);
+    const top = (x: number, z: number, y = 0) => [x, world.level(d, x, z) + y, z];
+    // Edges in steps of at most 2 m, because the deck is curved.
+    const line = (p: number[]) => {
+      const out: number[] = [];
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const n = Math.max(1, Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 2));
+        for (let k = i ? 1 : 0; k <= n; k++) out.push(...top(p[i] + (p[i + 2] - p[i]) * k / n, p[i + 1] + (p[i + 3] - p[i + 1]) * k / n));
+      }
+      return out;
+    };
+    const along = (x: number, z: number) => (x - d.o[0]) * d.o[2] + (z - d.o[1]) * d.o[3];
+    const inside = (x: number, z: number) => d.roof !== null && along(x, z) > d.roof[0] && along(x, z) < d.roof[1];
+    for (const [, t] of d.top) for (let i = 0; i < t.length; i += 6) {
+      const [a, b, c] = [0, 2, 4].map(k => top(t[i + k], t[i + k + 1], -d.thick));
+      s.quad(a, c, b, b, shade);
+    }
+    const ring = [...d.ring, d.ring[0], d.ring[1]];
+    for (let i = 0; i + 3 < ring.length; i += 2) {
+      const [ax, az, bx, bz] = ring.slice(i, i + 4);
+      if (d.open.some(l => away(l, (ax + bx) / 2, (az + bz) / 2) < 0.3)) continue;
+      // On land the side stays well below the street, or the coarse terrain would show it as a line.
+      const y = (x: number, z: number) => world.terrain(x, z) > world.level(d, x, z) - 0.15 ? -0.2 : -0.02;
+      s.quad(top(ax, az, y(ax, az)), top(bx, bz, y(bx, bz)), top(bx, bz, -d.thick), top(ax, az, -d.thick), concrete);
+    }
+    // The planks of the Alte Brücke lie 2.6 m over the bank, and the boarding goes with them.
+    const longer = (l: number[]) => [0, l.length - 2].flatMap((i, k) => { const u = along(l[i], l[i + 1]), way = Math.sign(u) * 2.4, more = [l[i] + d.o[2] * way, l[i + 1] + d.o[3] * way]; return inside(l[i], l[i + 1]) ? k ? [...l, ...more] : [...more] : k ? l : []; });
+    for (const l of d.open) {
+      const p = line(d.roof ? longer(l) : l), old = (i: number) => inside(p[i], p[i + 2]);
+      for (let i = 0, j; i + 3 < p.length; i = j) { // runs with and without the old timber
+        for (j = i + 3; j + 3 < p.length && old(j) === old(i); j += 3);
+        const q = p.slice(i, j + 3);
+        if (!old(i)) { s.ribbon(q, d.rim / 2, -d.rim / 2, 0.12, concrete, d.thick + 0.12); this.railing(s, q, -d.rim / 2, 0.12); continue; }
+        s.ribbon(q, 0.1, -0.1, 0, timber, d.thick);
+        for (const [x, y, z, dx, dz] of walk(q, 0.42)) s.box(x + dz * 0.15, y, y + 1.12, z - dx * 0.15, dx, dz, 0.18, 0.03, timber);
+        for (const [x, y, z, dx, dz] of walk(q, 3.6, 2)) s.box(x + dz * 0.3, y, y + 3.1, z - dx * 0.3, dx, dz, 0.13, 0.13, timber);
+      }
+    }
+    if (d.roof) {
+      // The planks of the Alte Brücke, from edge to edge.
+      const across = (u: number) => {
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i + 3 < ring.length; i += 2) {
+          const a = along(ring[i], ring[i + 1]) - u, b = along(ring[i + 2], ring[i + 3]) - u;
+          if (a > 0 === b > 0) continue;
+          const k = a / (a - b), v = (ring[i + 1] + (ring[i + 3] - ring[i + 1]) * k - d.o[1]) * d.o[2] - (ring[i] + (ring[i + 2] - ring[i]) * k - d.o[0]) * d.o[3];
+          lo = Math.min(lo, v); hi = Math.max(hi, v);
+        }
+        return [lo, hi].map(v => [d.o[0] + d.o[2] * u - d.o[3] * v, d.o[1] + d.o[3] * u + d.o[2] * v]);
+      };
+      const wood = paint(0x8a6a48), gap = paint(0x5b4029), n = Math.round((d.roof[1] - d.roof[0]) / 0.5), step = (d.roof[1] - d.roof[0]) / n;
+      for (let i = 0; i < n; i++) {
+        const u = d.roof[0] + i * step;
+        if (![u + 0.001, u + step].every(q => isFinite(across(q)[0][0]))) continue; // the roof reaches further than the deck
+        const cut = ([a, b]: number[][], y: number) => [top(a[0], a[1], y), top(b[0], b[1], y)];
+        const [a, b] = cut(across(u + 0.001), 0), [p, q] = cut(across(u + 0.04), 0), [e, f] = cut(across(u + step), 0);
+        s.quad(a, b, q, p, gap); s.quad(p, q, f, e, wood);
+        const low = ([x, y, z]: number[]) => [x, y - d.thick, z];
+        s.quad(low(a), low(e), low(f), low(b), timber);
+      }
+    }
+    for (const p of d.piers) {
+      const xz = Array.from({ length: p.length / 2 }, (_, i) => new THREE.Vector2(p[i * 2], p[i * 2 + 1]));
+      const foot = Math.min(...xz.map(v => world.terrain(v.x, v.y))) - 1.5, high = (v: THREE.Vector2) => top(v.x, v.y, 0.05 - d.thick), deep = (v: THREE.Vector2) => [v.x, foot, v.y];
+      xz.forEach((v, i) => { const w = xz[(i + 1) % xz.length]; s.quad(high(v), high(w), deep(w), deep(v), stone); });
+      for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(xz, [])) s.quad(high(xz[a]), high(xz[b]), high(xz[c]), high(xz[c]), stone);
+    }
   }
 
   private instances(g: THREE.BufferGeometry, places: number[][], shadow: boolean, material?: THREE.Material) {

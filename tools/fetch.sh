@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the open geodata for the Olten starter area (about 47 MB).
+# Fetch the open geodata for the Olten starter area (about 91 MB).
 # Each download gets its own directory; existing files are kept.
 set -euo pipefail
 raw="$(cd "$(dirname "$0")/.." && pwd)/data/raw"
@@ -20,4 +20,15 @@ for e in 2634 2635; do for n in 1243 1244 1245; do
   get "terrain-$t" "$base/ch.swisstopo.swissalti3d/swissalti3d_2025_$t/swissalti3d_2025_${t}_2_2056_5728.tif" & pids+=($!)
   get "image-$t" "$base/ch.swisstopo.swissimage-dop10/swissimage-dop10_2024_$t/swissimage-dop10_2024_${t}_2_2056.tif" & pids+=($!)
 done; done
+# Heights of the bridge decks: the surface model, east of the Aare only
+for t in 2635-1243 2635-1244; do
+  get "surface-$t" "$base/ch.swisstopo.swisssurface3d-raster/swisssurface3d-raster_2023_$t/swisssurface3d-raster_2023_${t}_0.5_2056_5728.tif" & pids+=($!)
+done
+# Shapes of streets, pavements and bridges: official survey of the canton of Solothurn, Olten (2581) and Trimbach (2500)
+for c in 2581 2500; do
+  get "survey-$c" "https://files.geo.so.ch/ch.so.agi.av.mopublic/aktuell/$c.ch.so.agi.av.mopublic.gpkg.zip" & pids+=($!)
+done
 for p in "${pids[@]}"; do wait "$p"; done
+for c in 2581 2500; do
+  ls "$raw/survey-$c"/*.gpkg >/dev/null 2>&1 || unzip -q -d "$raw/survey-$c" "$raw/survey-$c/$c.ch.so.agi.av.mopublic.gpkg.zip"
+done

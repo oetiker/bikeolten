@@ -12,7 +12,7 @@ class Follower {
   i = 0; dir = 1; t = 0;
   constructor(public road: Road, private net: Net) {}
   /** Advance and return position and direction. */
-  step(d: number): { x: number; y: number; z: number; dx: number; dz: number } {
+  step(d: number): { x: number; y: number; z: number; dx: number; dz: number; w: number } {
     for (let guard = 0; guard < 20; guard++) {
       const p = this.road.p, a = this.i * 3, b = (this.i + this.dir) * 3;
       if (b < 0 || b >= p.length) { this.net.next(this); continue; }
@@ -20,12 +20,12 @@ class Follower {
       if (this.t + d < len) {
         this.t += d;
         const k = this.t / len;
-        return { x: p[a] + dx * k, y: p[a + 1] + (p[b + 1] - p[a + 1]) * k, z: p[a + 2] + dz * k, dx: dx / len, dz: dz / len };
+        return { x: p[a] + dx * k, y: p[a + 1] + (p[b + 1] - p[a + 1]) * k, z: p[a + 2] + dz * k, dx: dx / len, dz: dz / len, w: this.road.wide[a / 3] * (1 - k) + this.road.wide[b / 3] * k };
       }
       d -= len - this.t; this.t = 0; this.i += this.dir;
     }
     const p = this.road.p, a = Math.min(Math.max(0, this.i * 3), p.length - 3);
-    return { x: p[a], y: p[a + 1], z: p[a + 2], dx: 0, dz: 1 };
+    return { x: p[a], y: p[a + 1], z: p[a + 2], dx: 0, dz: 1, w: this.road.w };
   }
 }
 
@@ -67,6 +67,7 @@ class Fleet {
 }
 
 interface Car { f: Follower; speed: number; x: number; z: number; dx: number; dz: number }
+/** `side` is a share of the width of the way, -0.5 to 0.5. */
 interface Walker { f: Follower; pace: number; side: number }
 
 const GREETINGS = ['Grüezi!', 'Hoi!', 'Schöns Velo!', 'Uff d Siite!', 'Salü!', 'Gueti Fahrt!', 'Achtung, Velo!', 'Hesch Liecht?', 'Sali zäme!'];
@@ -103,7 +104,7 @@ export class Life {
     for (let i = 0; i < 260; i++) {
       const road = lively[Math.floor(rnd() * lively.length)], f = new Follower(road, foot);
       f.i = Math.floor(rnd() * (road.p.length / 3 - 1)); f.dir = rnd() < 0.5 ? 1 : -1;
-      this.walkers.push({ f, pace: 0.9 + rnd() * 0.7, side: (rnd() - 0.5) * Math.max(0.6, road.w - 2) }); rnd();
+      this.walkers.push({ f, pace: 0.9 + rnd() * 0.7, side: rnd() - 0.5 }); rnd();
     }
     this.people = new People(world, this.walkers.map(w => w.pace), lively.filter(r => r.k !== 'footway' && r.w > 4)); this.group.add(this.people.group);
     this.cyclists = new Cyclists(world, this.people.all); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
@@ -189,14 +190,14 @@ export class Life {
       this.cars.forEach((o, j) => { if (o !== c && o.dx * c.dx + o.dz * c.dz > 0.2 && ahead(o.x, o.z, 9 + long + this.traffic.extra(j))) target = Math.min(target, o.speed * 0.6); });
       target = Math.min(target, this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long));
       c.speed += THREE.MathUtils.clamp(target - c.speed, -12 * dt, 3 * dt);
-      const p = c.f.step(c.speed * dt), lane = c.f.road.o ? 0 : Math.min(2.6, c.f.road.w / 4 + 0.1), k = Math.min(1, dt * 5);
+      const p = c.f.step(c.speed * dt), lane = c.f.road.o ? 0 : Math.min(2.6, p.w / 4 + 0.1), k = Math.min(1, dt * 5);
       // Turn by the angle: blending the direction itself shrinks it to nothing in a U-turn, and the tests below,
       // which measure along it, would then hit riders anywhere in town.
       const h = Math.atan2(c.dx, c.dz); let turn = Math.atan2(p.dx, p.dz) - h; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       c.dx = Math.sin(h + turn * k); c.dz = Math.cos(h + turn * k);
       const tx = p.x - p.dz * lane, tz = p.z + p.dx * lane;
       if (Math.hypot(tx - c.x, tz - c.z) > 12) { c.x = tx; c.z = tz; } else { c.x += (tx - c.x) * k; c.z += (tz - c.z) * k; }
-      this.traffic.set(i, c.x, p.y + 0.02, c.z, Math.atan2(c.dx, c.dz), -Math.atan((this.world.surface(c.x + c.dx * 1.5, c.z + c.dz * 1.5, p.y) - this.world.surface(c.x - c.dx * 1.5, c.z - c.dz * 1.5, p.y)) / 3), c.speed, dt);
+      this.traffic.set(i, c.x, this.world.surface(c.x, c.z, p.y + 0.5) + 0.02, c.z, Math.atan2(c.dx, c.dz), -Math.atan((this.world.surface(c.x + c.dx * 1.5, c.z + c.dz * 1.5, p.y) - this.world.surface(c.x - c.dx * 1.5, c.z - c.dz * 1.5, p.y)) / 3), c.speed, dt);
       const rx = rider.x - c.x, rz = rider.z - c.z;
       if (Math.abs(rx * c.dx + rz * c.dz) < 2.6 + long && Math.abs(rx * c.dz - rz * c.dx) < 1.15 + long * 0.13 && Math.abs(rider.y - p.y) < 1.4) hit = true;
     });
@@ -205,7 +206,7 @@ export class Life {
     this.walkers.forEach((walker, i) => {
       const w = this.people.all[i], near = Math.hypot(w.x - rider.x, w.z - rider.z);
       const p = walker.f.step(walker.pace * dt), k = Math.min(1, dt * 3);
-      let side = walker.side;
+      let side = walker.side * Math.max(0.6, p.w - 2);
       if (near < 3.2) side += Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9;
       const tx = p.x - p.dz * side, tz = p.z + p.dx * side, free = !this.world.blocked(tx, tz);
       const gx = free ? tx : p.x, gz = free ? tz : p.z;

@@ -10,13 +10,24 @@ Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 The generated city (`public/world/`) is ready to use. To rebuild it from the open geodata:
 
     uv venv .venv && uv pip install --python .venv/bin/python numpy shapely pyproj pyogrio rasterio
-    tools/fetch.sh                                  # swisstopo files, about 47 MB
+    tools/fetch.sh                                  # swisstopo and survey files, about 91 MB
     .venv/bin/python tools/fetch_backdrop.py        # hills around the town
     .venv/bin/python tools/build_world.py
 
 `tools/build_textures.py` packs the surface textures into `public/textures/` (2.2 MB); its header lists the four files to download.
 
 `data/raw/osm/*.json` comes from hand-run Overpass queries and is not refetched by the scripts.
+
+## Streets and bridges
+
+The shapes of carriageways, pavements, traffic islands and bridges come from the official survey, names, directions and connections from
+OpenStreetMap. `build_world.py` puts the two together:
+
+- `tools/survey.py` loads the survey and makes a deck of every bridge: outline, height profile, edges that end on land or in the air.
+- `tools/centre.py` moves every OpenStreetMap line to the middle of the surveyed street, at most 4 m, and measures the width at each point.
+- `tools/kerbs.py` finds the kerbs, lowered where a zebra or a line crosses. They are for the eye only, the bike rolls over them.
+- The houses keep the ground they were built on (`house_ground()`), so that streets can move without moving a front.
+- `RAMPS` in `build_world.py` lists bridges whose end the terrain model blurs, with the height read by hand.
 
 ## Real façades
 
@@ -51,8 +62,9 @@ In the console of the development server:
 
 ## Data
 
-- Buildings, terrain, aerial images: © swisstopo
-- Streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
+- Buildings, terrain, heights of bridges, aerial images: © swisstopo
+- Shapes of streets, pavements and bridges: [Amtliche Vermessung Kanton Solothurn](https://geo.so.ch), Amt für Geoinformation, as of December 2026, open use
+- Names and lines of streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
 - Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
 - Invented: all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.

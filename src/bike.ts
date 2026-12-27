@@ -79,7 +79,7 @@ export class Bike {
     if (!this.airborne && h - y > 0.45) return false; // quay walls and steep banks
     if (this.airborne && h - y > 0.3) return false;
     // Railings: nobody rides off a bridge sideways.
-    if (!this.airborne && y - h > 0.9 && this.world.deck(this.position.x, this.position.z, y + 1) !== null) return false;
+    if (!this.airborne && y - h > 0.5 && this.world.deck(this.position.x, this.position.z, y + 1) !== null) return false;
     return this.world.inside(x, z, 14);
   }
 

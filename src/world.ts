@@ -1,6 +1,21 @@
 /** Loads the generated city files and answers questions about them. */
-export interface Road { k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[] }
+export interface Road {
+  k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
+  /** Width at every point of `p`; `w` is the usual one. */
+  wide: number[];
+  /** Runs of points [from, to) where a traffic island lies in the middle. */
+  gaps?: [number, number][];
+}
 export interface Bridge { k: string; n: string; w: number; p: number[] }
+/**
+ * A surveyed bridge deck. Heights follow the profile `h` along the direction `o` = [x, z, dx, dz] from `s` in equal steps, `x` is the
+ * slope across. `ring` is the outline with 2.6 m over the land at the ends, `top` its surfaces as triangles [kind, x, z, ...] (kinds in
+ * src/ground.ts); `open` are the edges with nothing beside them, seen from above with the deck on the left.
+ */
+export interface Deck {
+  k: 'road' | 'rail' | 'alte'; n: string; o: [number, number, number, number]; s: number; step: number; h: number[]; x: number;
+  ring: number[]; top: [kind: number, triangles: number[]][]; open: number[][]; land: number[][]; rim: number; thick: number; piers: number[][]; roof: [number, number] | null;
+}
 export type Find = [name: string, text: string, x: number, y: number, z: number];
 /** A front as seen in street photos; colours are 0xRRGGBB or -1 for none, ground is 0 windows, 1 shop, 2 arches. */
 export type Look = [storeys: number, bay: number, window: number, ground: number, shutter: number, frame: number, base: number, detail?: Detail];
@@ -24,7 +39,7 @@ export interface CityData {
   back: { x0: number; z0: number; n: number; step: number };
   arrays: Record<string, [offset: number, size: number, type: 'u1' | 'u2' | 'i2']>;
   buildings: [wall: number, roof: number, style: number, front: number, look?: Look][];
-  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[];
+  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[];
   objects: Record<string, number[][]>;
   signs: [string, number, number, number, number][];
   finds: Find[]; castle: [number, number];
@@ -34,11 +49,20 @@ interface DeckSegment { ax: number; az: number; ay: number; dx: number; dz: numb
 
 const BIN = 24;
 
+/** Whether a point lies in a closed outline [x, z, ...]. */
+function within(p: number[], x: number, z: number): boolean {
+  let hit = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2)
+    if (p[i + 1] > z !== p[j + 1] > z && x < (p[j] - p[i]) * (z - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) hit = !hit;
+  return hit;
+}
+
 export class World {
   readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number;
   private dem: Uint16Array;
   private solid: Uint8Array;
   private decks = new Map<string, DeckSegment[]>();
+  private plates = new Map<string, Deck[]>();
   private water: Uint8ClampedArray;
   private names = new Map<string, [number, number, string][]>();
 
@@ -52,7 +76,9 @@ export class World {
     ctx.drawImage(maskB, 0, 0, canvas.width, canvas.height);
     this.water = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     for (const b of data.bridges) if (b.k !== 'rail') this.addDeck(b);
-    for (const r of [...data.roads, ...data.bridges]) if (r.n) for (let i = 0; i < r.p.length; i += 6) {
+    for (const d of data.decks) this.addPlate(d);
+    const named = data.decks.filter(d => d.k === 'alte').map(d => ({ n: d.n, p: d.h.flatMap((h, i) => [d.o[0] + d.o[2] * (d.s + i * d.step), h, d.o[1] + d.o[3] * (d.s + i * d.step)]) }));
+    for (const r of [...data.roads, ...data.bridges, ...named]) if (r.n) for (let i = 0; i < r.p.length; i += 6) {
       const key = this.bin(r.p[i], r.p[i + 2]);
       let list = this.names.get(key);
       if (!list) this.names.set(key, list = []);
@@ -120,6 +146,20 @@ export class World {
     }
   }
 
+  private addPlate(d: Deck) {
+    const xs = d.ring.filter((_, i) => !(i & 1)), zs = d.ring.filter((_, i) => i & 1), cell = (v: number) => Math.floor(v / BIN);
+    for (let i = cell(Math.min(...xs)); i <= cell(Math.max(...xs)); i++) for (let j = cell(Math.min(...zs)); j <= cell(Math.max(...zs)); j++) {
+      const key = i + ',' + j; (this.plates.get(key) ?? this.plates.set(key, []).get(key)!).push(d);
+    }
+  }
+
+  /** Height of a deck's surface at a point, also beside it. */
+  level(d: Deck, x: number, z: number): number {
+    const rx = x - d.o[0], rz = z - d.o[1], u = (rx * d.o[2] + rz * d.o[3] - d.s) / d.step;
+    const i = Math.max(0, Math.min(d.h.length - 2, Math.floor(u))), f = Math.max(0, Math.min(1, u - i));
+    return d.h[i] + (d.h[i + 1] - d.h[i]) * f - d.x * (rz * d.o[2] - rx * d.o[3]);
+  }
+
   /** Height of the highest bridge deck at a point that is not above `limit`, or null. */
   deck(x: number, z: number, limit = Infinity): number | null {
     const list = this.decks.get(this.bin(x, z));
@@ -129,6 +169,10 @@ export class World {
       if (along < -0.6 || along > s.len + 0.6 || Math.abs(rx * s.dz - rz * s.dx) > s.half) continue;
       const h = s.ay + s.dy * along;
       if (h <= limit && (best === null || h > best)) best = h;
+    }
+    for (const d of this.plates.get(this.bin(x, z)) ?? []) {
+      const h = this.level(d, x, z);
+      if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
     return best;
   }

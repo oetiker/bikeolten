@@ -32,7 +32,7 @@ export class Ways {
       for (let i = 0; i < n; i++) {
         const x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2];
         if (i && !this.open(r.p[i * 3 - 3], r.p[i * 3 - 2], r.p[i * 3 - 1], x, y, z)) last = -1;
-        const here = node(x, y, z); if (last >= 0) link(last, here, kind, r.w, !r.o); last = here;
+        const here = node(x, y, z); if (last >= 0) link(last, here, kind, Math.min(r.wide[i - 1], r.wide[i]), !r.o); last = here;
         if (!i || i === n - 1) ends.push([here, kind, r.w]);
       }
     }
