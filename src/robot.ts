@@ -12,7 +12,7 @@ export async function robot(world: World, budget = 50): Promise<{ streets: numbe
   let what = '', streets = 0, metres = 0, pause = performance.now(), finished = true;
   bike.onEvent = e => { if (e === 'splash') what = 'splash'; };
   const back = (p: number[]) => { const q: number[] = []; for (let i = p.length - 3; i >= 0; i -= 3) q.push(p[i], p[i + 1], p[i + 2]); return q; };
-  for (const r of world.data.roads.flatMap(r => r.t ? [r, { ...r, p: back(r.p) }] : [r])) { // tunnels both ways
+  for (const r of world.near.flatMap(r => r.t ? [r, { ...r, p: back(r.p) }] : [r])) { // tunnels both ways
     if (r.k === 'steps') continue;
     if (performance.now() - start > budget * 1000) { finished = false; break; }
     const n = r.p.length / 3, a = [0, 1, 2].map(i => r.p[i]);
@@ -40,14 +40,14 @@ export async function robot(world: World, budget = 50): Promise<{ streets: numbe
 
 /** Flood-fills from a point over everything rideable and lists the finds that cannot be reached. */
 export function unreachable(world: World, x0: number, z0: number): string[] {
-  const w = Math.floor(world.maxX - world.minX), h = Math.floor(world.maxZ - world.minZ), height = new Float32Array(w * h).fill(NaN);
-  const at = (i: number) => [world.minX + (i % w) + 0.5, world.minZ + Math.floor(i / w) + 0.5];
-  const first = Math.floor(z0 - world.minZ) * w + Math.floor(x0 - world.minX), queue = [first];
+  const [minX, minZ, maxX, maxZ] = world.data.core, w = Math.floor(maxX - minX), h = Math.floor(maxZ - minZ), height = new Float32Array(w * h).fill(NaN);
+  const at = (i: number) => [minX + (i % w) + 0.5, minZ + Math.floor(i / w) + 0.5];
+  const first = Math.floor(z0 - minZ) * w + Math.floor(x0 - minX), queue = [first];
   height[first] = world.surface(x0, z0);
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q];
     for (const j of [i - 1, i + 1, i - w, i + w]) {
-      if (j < 0 || j >= w * h || !Number.isNaN(height[j])) continue;
+      if (j < 0 || j >= w * h || Math.abs(i % w - j % w) > 1 || !Number.isNaN(height[j])) continue;
       const [x, z] = at(j);
       if (!world.inside(x, z, 14) || world.blocked(x, z, height[i])) continue;
       const y = world.surface(x, z, height[i]);
@@ -55,9 +55,9 @@ export function unreachable(world: World, x0: number, z0: number): string[] {
       height[j] = y; queue.push(j);
     }
   }
-  return world.data.finds.filter(([, , x, y, z]) => {
+  return world.data.finds.filter(([, , x, , z]) => x > minX && x < maxX && z > minZ && z < maxZ).filter(([, , x, y, z]) => {
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
-      const v = height[Math.floor(z + dz - world.minZ) * w + Math.floor(x + dx - world.minX)];
+      const v = height[Math.floor(z + dz - minZ) * w + Math.floor(x + dx - minX)];
       if (Math.hypot(dx, dz) < 3 && Math.abs(v - y) < 4) return false;
     }
     return true;

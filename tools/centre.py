@@ -90,9 +90,10 @@ def measure(line, kinds, codes):
     return middle, ok
 
 
-def centre(lines, kinds, codes, pinned, blocked):
+def centre(lines, kinds, codes, pinned, blocked, known=None):
     """Shift all lines at once. Each line has p, foot, yard, oneway, usual (width); p is replaced, w and island are added.
-    Points that would end up inside a house (blocked) stay where they were, and the others follow them."""
+    Points that would end up inside a house (blocked) stay where they were, and the others follow them.
+    `known`: shifts that are fixed beforehand, by the point (rounded to 0.1 m)."""
     index, ids = {}, []
     for line in lines:
         ids.append(np.array([index.setdefault((round(x, 1), round(y, 1)), len(index)) for x, y in line["p"]]))
@@ -112,6 +113,11 @@ def centre(lines, kinds, codes, pinned, blocked):
         a.append(at[:-1]), b.append(at[1:]), stiff.append((CALM / long) ** 2 * np.minimum(1, long / 4))
         before.append((middle, ok))
     a, b, stiff = np.concatenate(a), np.concatenate(b), np.concatenate(stiff)[:, None]
+
+    fixed = np.array([index[q] for q in known or {} if q in index], int)
+    shifts = np.array([v for q, v in (known or {}).items() if q in index]).reshape(-1, 2)
+    A[fixed] = np.eye(2) * 500
+    rhs[fixed] = 500 * shifts
 
     def times(x):
         y, d = np.einsum("ijk,ik->ij", A, x), stiff * (x[a] - x[b])
@@ -143,12 +149,13 @@ def centre(lines, kinds, codes, pinned, blocked):
         way = q[a][:, None] * (1 - k) + q[b][:, None] * k
         bad = blocked(way[..., 0], way[..., 1]).any(1)
         new = np.unique(np.r_[a[bad], b[bad]])
-        new = new[~held[new]]
+        new = np.setdiff1d(new[~held[new]], fixed)
         if not len(new):
             break
         held[new] = True
         A[new] += np.eye(2) * 500
         rhs[new] = 0
+    x[fixed] = shifts
     left = []
     for line, at, (middle, ok) in zip(lines, ids, before):
         side = normals(line["p"])

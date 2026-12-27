@@ -1,4 +1,6 @@
-/** Loads the generated city files and answers questions about them. */
+/** The town: what is global from town.bin, and the squares that are loaded. Answers questions about both; places without a square are answered coarsely. */
+import { TILE, type Tile } from './tile';
+import type { Arrays, TownFile } from './tile-worker';
 import { Bores, type Tunnel } from './tunnels';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
@@ -36,21 +38,61 @@ export interface Detail {
   of?: number;
   parts?: [metres: number, wall: number, look: Look][];
 }
+export type Box = [minX: number, minZ: number, maxX: number, maxZ: number];
 export interface CityData {
-  x0: number; z0: number; cols: number; rows: number; step: number; base: number;
-  mask: number; maskCols: number; maskRows: number;
+  base: number; step: number; mask: number;
+  /** All of the world, and the part that is loaded before the start and stays. */
+  box: Box; core: Box;
+  tiles: [i: number, j: number][]; houses: number;
+  far: { x0: number; z0: number; cols: number; rows: number; step: number };
   back: { x0: number; z0: number; n: number; step: number };
-  arrays: Record<string, [offset: number, size: number, type: 'u1' | 'u2' | 'i2']>;
-  buildings: [wall: number, roof: number, style: number, front: number, look?: Look][];
   roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[]; tunnels?: Tunnel[];
-  objects: Record<string, number[][]>;
-  signs: [string, number, number, number, number][];
   finds: Find[]; castle: [number, number];
 }
 
 interface DeckSegment { ax: number; az: number; ay: number; dx: number; dz: number; dy: number; len: number; half: number }
 
-const BIN = 24;
+/** Samples of the heights in a row of a tile, and of the collision bits. */
+const GRID = TILE / 2 + 3, BITS = TILE * 2;
+const BIN = 24, WIDE = 32;
+
+/** A grid of numbers over the world with a margin; points outside belong to no cell. */
+class Cells {
+  readonly cols: number; readonly count: number; private x: number; private z: number; private rows: number;
+  constructor(box: Box, readonly size: number) {
+    this.x = Math.floor(box[0] / size) - 4; this.z = Math.floor(box[1] / size) - 4;
+    this.cols = Math.floor(box[2] / size) + 5 - this.x; this.rows = Math.floor(box[3] / size) + 5 - this.z; this.count = this.cols * this.rows;
+  }
+  /** Number of the cell `di`, `dj` cells beside a point, or -1. */
+  at(x: number, z: number, di = 0, dj = 0): number {
+    const i = Math.floor(x / this.size) - this.x + di, j = Math.floor(z / this.size) - this.z + dj;
+    return i >= 0 && j >= 0 && i < this.cols && j < this.rows ? j * this.cols + i : -1;
+  }
+}
+
+/** Points sorted into cells: those of cell c are list[first[c]] to list[first[c + 1] - 1], in the order they came. */
+class Sorted {
+  readonly first: Int32Array; readonly list: Int32Array;
+  constructor(count: number, cell: number[]) {
+    this.first = new Int32Array(count + 1); for (const c of cell) if (c >= 0) this.first[c + 1]++;
+    for (let i = 0; i < count; i++) this.first[i + 1] += this.first[i];
+    const next = this.first.slice(); this.list = new Int32Array(this.first[count]);
+    cell.forEach((c, i) => { if (c >= 0) this.list[next[c]++] = i; });
+  }
+}
+
+/** The streets within a rectangle; those that leave it are cut. */
+function crop(roads: Road[], [x0, z0, x1, z1]: Box): Road[] {
+  return roads.flatMap(r => {
+    const n = r.p.length / 3, out: Road[] = [], on = (i: number) => i < n && r.p[i * 3] >= x0 && r.p[i * 3] <= x1 && r.p[i * 3 + 2] >= z0 && r.p[i * 3 + 2] <= z1;
+    for (let i = 0; i < n; i++) if (on(i)) {
+      const a = i; while (on(i + 1)) i++;
+      if (!a && i === n - 1) return [r];
+      if (i > a) out.push({ ...r, p: r.p.slice(a * 3, i * 3 + 3), wide: r.wide.slice(a, i + 1), gaps: r.gaps?.map(([f, t]) => [Math.max(f, a) - a, Math.min(t, i + 1) - a] as [number, number]).filter(([f, t]) => t > f) });
+    }
+    return out;
+  });
+}
 
 /** Whether a point lies in a closed outline [x, z, ...]. */
 function within(p: number[], x: number, z: number): boolean {
@@ -60,83 +102,90 @@ function within(p: number[], x: number, z: number): boolean {
   return hit;
 }
 
+/** A value between the samples of a grid; beyond its edge the last one counts. */
+function between(h: ArrayLike<number>, cols: number, rows: number, u: number, v: number): number {
+  const c = Math.floor(u), r = Math.floor(v), fx = u - c, fz = v - r, a = Math.min(cols - 1, Math.max(0, c)), b = Math.min(cols - 1, Math.max(0, c + 1)), t = Math.min(rows - 1, Math.max(0, r)) * cols, l = Math.min(rows - 1, Math.max(0, r + 1)) * cols;
+  return (h[t + a] * (1 - fx) + h[t + b] * fx) * (1 - fz) + (h[l + a] * (1 - fx) + h[l + b] * fx) * fz;
+}
+
 export class World {
   readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number;
-  private dem: Uint16Array;
-  private solid: Uint8Array;
-  private decks = new Map<string, DeckSegment[]>();
-  private plates = new Map<string, Deck[]>();
-  private water: Uint8ClampedArray;
-  private names = new Map<string, [number, number, string, number][]>();
+  readonly data: CityData;
+  /** Streets of the core: life keeps to them. */
+  readonly near: Road[];
   readonly bores: Bores;
+  /** Coarse picture from the air, 8 m a pixel, over the grid of `data.far`. */
+  readonly farAerial: ImageBitmap | null;
+  /** All tiles that are unpacked, in the order they came. */
+  readonly loaded = new Set<Tile>();
+  private arrays: Arrays; private farHeight: Uint16Array; private backHeight: Uint16Array;
+  // Tiles by place: looked up thousands of times a frame.
+  private gi: number; private gj: number; private gw: number; private gh: number; private grid: (Tile | undefined)[]; private known: Uint8Array;
+  private bins: Cells; private decks: (DeckSegment[] | undefined)[]; private plates: (Deck[] | undefined)[];
+  private names: Sorted; private named: { x: Float64Array; y: Float64Array; z: Float64Array; n: string[] };
+  private wide: Cells; private points: Sorted; private pointRoad: Int32Array; private pointAt: Int32Array;
 
-  private constructor(readonly data: CityData, private blob: ArrayBuffer, readonly maskA: ImageBitmap, readonly maskB: ImageBitmap, readonly aerial: ImageBitmap) {
-    this.dem = this.array('dem') as Uint16Array;
-    this.solid = this.array('solid') as Uint8Array;
-    this.minX = data.x0; this.maxX = data.x0 + data.cols * data.step;
-    this.minZ = data.z0; this.maxZ = data.z0 + data.rows * data.step;
-    const canvas = new OffscreenCanvas(data.maskCols / 2, data.maskRows / 2);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(maskB, 0, 0, canvas.width, canvas.height);
-    this.water = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  constructor(town: TownFile) {
+    const data = this.data = town.head as CityData; this.arrays = town.arrays; this.farAerial = town.aerial;
+    this.farHeight = this.array('farHeight') as Uint16Array; this.backHeight = this.array('backHeight') as Uint16Array;
+    [this.minX, this.minZ, this.maxX, this.maxZ] = data.box;
+    const is = data.tiles.map(t => t[0]), js = data.tiles.map(t => t[1]);
+    this.gi = Math.min(...is); this.gj = Math.min(...js); this.gw = Math.max(...is) + 1 - this.gi; this.gh = Math.max(...js) + 1 - this.gj;
+    this.grid = new Array<Tile | undefined>(this.gw * this.gh).fill(undefined); this.known = new Uint8Array(this.gw * this.gh);
+    for (const [i, j] of data.tiles) this.known[(j - this.gj) * this.gw + i - this.gi] = 1;
+    const [a0, b0, a1, b1] = data.core; this.near = crop(data.roads, [a0 - 2, b0 - 2, a1 + 2, b1 + 2]); // the lines of the first version end up to 1.9 m beyond its edge
     this.bores = new Bores(data.tunnels ?? [], this.minX, this.minZ, this.maxX, this.maxZ, (x, z) => this.terrain(x, z));
+    this.bins = new Cells(data.box, BIN); this.decks = new Array(this.bins.count).fill(undefined); this.plates = new Array(this.bins.count).fill(undefined);
     for (const b of data.bridges) if (b.k !== 'rail') this.addDeck(b);
     for (const d of data.decks) this.addPlate(d);
-    const named = data.decks.filter(d => d.k === 'alte').map(d => ({ n: d.n, p: d.h.flatMap((h, i) => [d.o[0] + d.o[2] * (d.s + i * d.step), h, d.o[1] + d.o[3] * (d.s + i * d.step)]) }));
-    for (const r of [...data.roads, ...data.bridges, ...named]) if (r.n) for (let i = 0; i < r.p.length; i += 6) {
-      const key = this.bin(r.p[i], r.p[i + 2]);
-      let list = this.names.get(key);
-      if (!list) this.names.set(key, list = []);
-      list.push([r.p[i], r.p[i + 2], r.n, r.p[i + 1]]);
-    }
+    const alte = data.decks.filter(d => d.k === 'alte').map(d => ({ n: d.n, p: d.h.flatMap((h, i) => [d.o[0] + d.o[2] * (d.s + i * d.step), h, d.o[1] + d.o[3] * (d.s + i * d.step)]) }));
+    const x: number[] = [], y: number[] = [], z: number[] = [], n: string[] = [];
+    for (const r of [...data.roads, ...data.bridges, ...alte]) if (r.n) for (let i = 0; i < r.p.length; i += 6) { x.push(r.p[i]); y.push(r.p[i + 1]); z.push(r.p[i + 2]); n.push(r.n); }
+    this.named = { x: Float64Array.from(x), y: Float64Array.from(y), z: Float64Array.from(z), n };
+    this.names = new Sorted(this.bins.count, x.map((v, i) => this.bins.at(v, z[i])));
+    // Points where one can be put on the street; the last one of a line has no direction.
+    const road: number[] = [], at: number[] = [], cell: number[] = []; this.wide = new Cells(data.box, WIDE);
+    data.roads.forEach((r, k) => { if (r.k !== 'steps') for (let i = 0; i + 5 < r.p.length; i += 3) if (this.inside(r.p[i], r.p[i + 2], 30)) { road.push(k); at.push(i); cell.push(this.wide.at(r.p[i], r.p[i + 2])); } });
+    this.pointRoad = Int32Array.from(road); this.pointAt = Int32Array.from(at); this.points = new Sorted(this.wide.count, cell);
   }
 
-  static async load(progress: (share: number) => void): Promise<World> {
-    const root = import.meta.env.BASE_URL + 'world/';
-    let done = 0;
-    const get = async (name: string) => {
-      const r = await fetch(root + name);
-      if (!r.ok) throw new Error(`${name}: ${r.status}`);
-      return r;
-    };
-    const step = <T>(p: Promise<T>) => p.then(v => { progress(++done / 5); return v; });
-    const image = async (name: string) =>
-      createImageBitmap(await (await get(name)).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-    const unpack = async () => {
-      const buffer = await (await get('city.bin')).arrayBuffer();
-      const head = new Uint8Array(buffer, 0, 2);
-      if (head[0] !== 0x1f || head[1] !== 0x8b) return buffer; // a server already unpacked it
-      return new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    };
-    const [data, blob, a, b, aerial] = await Promise.all([
-      step(get('city.json').then(r => r.json() as Promise<CityData>)), step(unpack()),
-      step(image('ground-a.png')), step(image('ground-b.png')), step(image('aerial.jpg')),
-    ]);
-    return new World(data, blob, a, b, aerial);
-  }
+  /** An array of town.bin. */
+  array(name: string) { return this.arrays[name]; }
 
-  array(name: string): Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | Int16Array<ArrayBuffer> {
-    const [offset, size, type] = this.data.arrays[name];
-    if (type === 'u1') return new Uint8Array(this.blob, offset, size);
-    return type === 'u2' ? new Uint16Array(this.blob, offset, size) : new Int16Array(this.blob, offset, size);
+  private place(x: number, z: number): number {
+    const i = Math.floor(x / TILE) - this.gi, j = Math.floor(z / TILE) - this.gj;
+    return i >= 0 && j >= 0 && i < this.gw && j < this.gh ? j * this.gw + i : -1;
   }
+  /** The unpacked tile at a point. */
+  tile(x: number, z: number): Tile | undefined { const k = this.place(x, z); return k < 0 ? undefined : this.grid[k]; }
+  /** Whether the world has a tile there, loaded or not. */
+  exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
+  /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
+  ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); }
+  drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
-  sample(col: number, row: number): number {
-    const { cols, rows, base } = this.data;
-    const c = Math.min(cols - 1, Math.max(0, col)), r = Math.min(rows - 1, Math.max(0, row));
-    return base + this.dem[r * cols + c] / 100;
+  /** Between the samples of a tile, also a little beside it: the grid has a rim. */
+  private fine(t: Tile, x: number, z: number): number {
+    const u = (x - t.x0) / 2 - 0.5, v = (z - t.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), fx = u - c, fz = v - r, k = (r + 1) * GRID + c + 1, h = t.height, base = this.data.base;
+    return ((base + h[k] / 100) * (1 - fx) + (base + h[k + 1] / 100) * fx) * (1 - fz) + ((base + h[k + GRID] / 100) * (1 - fx) + (base + h[k + GRID + 1] / 100) * fx) * fz;
   }
 
   terrain(x: number, z: number): number {
     const pad = this.bores.ground(x, z); if (pad !== null) return pad;
-    const { step, x0, z0 } = this.data;
-    const u = (x - x0) / step - 0.5, v = (z - z0) / step - 0.5;
-    const c = Math.floor(u), r = Math.floor(v), fx = u - c, fz = v - r;
-    return (this.sample(c, r) * (1 - fx) + this.sample(c + 1, r) * fx) * (1 - fz)
-      + (this.sample(c, r + 1) * (1 - fx) + this.sample(c + 1, r + 1) * fx) * fz;
+    const t = this.tile(x, z); if (t) return this.fine(t, x, z);
+    // The rim of a neighbour reaches one metre before and three behind its square.
+    const a = x - Math.floor(x / TILE) * TILE, b = z - Math.floor(z / TILE) * TILE, dx = a < 3 ? -4 : a >= TILE - 1 ? 2 : 0, dz = b < 3 ? -4 : b >= TILE - 1 ? 2 : 0;
+    if (dx || dz) { const n = (dx ? this.tile(x + dx, z) : undefined) ?? (dz ? this.tile(x, z + dz) : undefined) ?? (dx && dz ? this.tile(x + dx, z + dz) : undefined); if (n) return this.fine(n, x, z); }
+    return this.coarse(x, z);
   }
 
-  private bin(x: number, z: number) { return Math.floor(x / BIN) + ',' + Math.floor(z / BIN); }
+  /** The coarse surface; outside of it the hills. */
+  coarse(x: number, z: number): number {
+    const { x0, z0, cols, rows, step } = this.data.far, u = (x - x0) / step - 0.5, v = (z - z0) / step - 0.5;
+    if (u >= -0.5 && v >= -0.5 && u <= cols - 0.5 && v <= rows - 0.5) return this.data.base + between(this.farHeight, cols, rows, u, v) / 100;
+    const b = this.data.back; return between(this.backHeight, b.n, b.n, (x - b.x0) / b.step - 0.5, (z - b.z0) / b.step - 0.5);
+  }
 
   private addDeck(b: Bridge) {
     for (let i = 0; i + 5 < b.p.length; i += 3) {
@@ -145,17 +194,17 @@ export class World {
       if (len < 0.01) continue;
       const seg = { ax, az, ay, dx: (bx - ax) / len, dz: (bz - az) / len, dy: (by - ay) / len, len, half: b.w / 2 };
       const reach = seg.half + 1;
-      const keys = new Set<string>();
+      const keys = new Set<number>();
       for (let x = Math.min(ax, bx) - reach; x < Math.max(ax, bx) + reach + BIN; x += BIN)
-        for (let z = Math.min(az, bz) - reach; z < Math.max(az, bz) + reach + BIN; z += BIN) keys.add(this.bin(x, z));
-      for (const key of keys) (this.decks.get(key) ?? this.decks.set(key, []).get(key)!).push(seg);
+        for (let z = Math.min(az, bz) - reach; z < Math.max(az, bz) + reach + BIN; z += BIN) keys.add(this.bins.at(x, z));
+      for (const key of keys) if (key >= 0) (this.decks[key] ??= []).push(seg);
     }
   }
 
   private addPlate(d: Deck) {
     const xs = d.ring.filter((_, i) => !(i & 1)), zs = d.ring.filter((_, i) => i & 1), cell = (v: number) => Math.floor(v / BIN);
     for (let i = cell(Math.min(...xs)); i <= cell(Math.max(...xs)); i++) for (let j = cell(Math.min(...zs)); j <= cell(Math.max(...zs)); j++) {
-      const key = i + ',' + j; (this.plates.get(key) ?? this.plates.set(key, []).get(key)!).push(d);
+      const key = this.bins.at((i + 0.5) * BIN, (j + 0.5) * BIN); if (key >= 0) (this.plates[key] ??= []).push(d);
     }
   }
 
@@ -168,7 +217,7 @@ export class World {
 
   /** Height of the highest bridge deck at a point that is not above `limit`, or null. */
   deck(x: number, z: number, limit = Infinity): number | null {
-    const list = this.decks.get(this.bin(x, z));
+    const key = this.bins.at(x, z), list = this.decks[key], plates = this.plates[key];
     let best: number | null = null;
     if (list) for (const s of list) {
       const rx = x - s.ax, rz = z - s.az, along = rx * s.dx + rz * s.dz;
@@ -176,7 +225,7 @@ export class World {
       const h = s.ay + s.dy * along;
       if (h <= limit && (best === null || h > best)) best = h;
     }
-    for (const d of this.plates.get(this.bin(x, z)) ?? []) {
+    if (plates) for (const d of plates) {
       const h = this.level(d, x, z);
       if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
@@ -194,49 +243,49 @@ export class World {
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
     const wall = this.bores.wall(x, z, y); if (wall !== null) return wall;
-    const { mask, maskCols, maskRows, x0, z0 } = this.data;
-    const c = Math.floor((x - x0) / mask), r = Math.floor((z - z0) / mask);
-    if (c < 0 || r < 0 || c >= maskCols || r >= maskRows) return true;
-    return (this.solid[r * Math.ceil(maskCols / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
+    const t = this.tile(x, z); if (!t) return true;
+    const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
+    return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
   }
 
-  inWater(x: number, z: number): boolean {
-    const w = this.data.maskCols / 2;
-    const c = Math.floor((x - this.data.x0)), r = Math.floor((z - this.data.z0));
-    return c >= 0 && r >= 0 && c < w && r < this.data.maskRows / 2 && this.water[(r * w + c) * 4 + 2] > 140;
-  }
-
+  inWater(x: number, z: number): boolean { return (this.wet(x, z) & 1) === 1; }
   /** Whether the ground is paved with cobbles there. */
-  cobbled(x: number, z: number): boolean {
-    const w = this.data.maskCols / 2, c = Math.floor(x - this.data.x0), r = Math.floor(z - this.data.z0);
-    return c >= 0 && r >= 0 && c < w && r < this.data.maskRows / 2 && this.water[(r * w + c) * 4 + 1] > 128;
-  }
+  cobbled(x: number, z: number): boolean { return (this.wet(x, z) & 2) === 2; }
+  private wet(x: number, z: number): number { const t = this.tile(x, z); return t ? t.wet[Math.floor(z - t.z0) * TILE + Math.floor(x - t.x0)] : 0; }
+  /** Whether the picture of the ground shows asphalt there. */
+  asphalt(x: number, z: number): boolean { const t = this.tile(x, z); return t !== undefined && t.road[Math.floor((z - t.z0) * 2) * BITS + Math.floor((x - t.x0) * 2)] === 1; }
 
   street(x: number, z: number, y?: number): string {
-    let best = 18, name = '';
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
-      for (const [px, pz, n, py] of this.names.get(this.bin(x + i * BIN, z + j * BIN)) ?? []) {
-        if (y !== undefined && Math.abs(py - y) > 5) continue; // above or below a tunnel
-        const d = Math.hypot(px - x, pz - z);
-        if (d < best) { best = d; name = n; }
+    const { names, named } = this; let best = 18, name = '';
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = this.bins.at(x, z, i, j); if (c < 0) continue;
+      for (let q = names.first[c]; q < names.first[c + 1]; q++) {
+        const k = names.list[q]; if (y !== undefined && Math.abs(named.y[k] - y) > 5) continue; // above or below a tunnel
+        const d = Math.hypot(named.x[k] - x, named.z[k] - z);
+        if (d < best) { best = d; name = named.n[k]; }
       }
+    }
     return name;
   }
 
   /** Nearest rideable road point, with the direction of the road there; a road in a tunnel only for a height y down there. */
   nearestRoad(x: number, z: number, y?: number): { x: number; y: number; z: number; heading: number } {
-    let best = Infinity, hit = { x, y: this.terrain(x, z), z, heading: 0 };
-    for (const r of this.data.roads) {
-      if (r.k === 'steps' || (r.t && y === undefined)) continue;
-      for (let i = 0; i + 5 < r.p.length; i += 3) {
-        const px = r.p[i], pz = r.p[i + 2], d = (px - x) ** 2 + (pz - z) ** 2;
-        if (d < best && (y === undefined || Math.abs(r.p[i + 1] - y) < 4) && this.inside(px, pz, 30) && !this.blocked(px, pz, r.p[i + 1]) && !(this.inWater(px, pz) && this.deck(px, pz, r.p[i + 1] + 0.5) === null)) {
-          best = d;
-          hit = { x: px, y: r.p[i + 1], z: pz, heading: Math.atan2(r.p[i + 3] - px, r.p[i + 5] - pz) };
-        }
+    const { points, pointRoad, pointAt, wide } = this, { roads } = this.data; let best = Infinity, hit = -1;
+    const look = (di: number, dj: number) => {
+      const c = wide.at(x, z, di, dj); if (c < 0) return;
+      for (let q = points.first[c]; q < points.first[c + 1]; q++) {
+        const k = points.list[q], r = roads[pointRoad[k]], i = pointAt[k]; if (r.t && y === undefined) continue;
+        const px = r.p[i], py = r.p[i + 1], pz = r.p[i + 2], d = (px - x) ** 2 + (pz - z) ** 2;
+        // Of two at the same distance the first one in the list of streets counts.
+        if ((d < best || (d === best && k < hit)) && (y === undefined || Math.abs(py - y) < 4) && !this.blocked(px, pz, py) && !(this.inWater(px, pz) && this.deck(px, pz, py + 0.5) === null)) { best = d; hit = k; }
       }
-    }
-    return hit;
+    };
+    // Rings of cells around the point, until nothing nearer can come.
+    const rings = Math.ceil(Math.max(Math.abs(x - this.minX), Math.abs(x - this.maxX), Math.abs(z - this.minZ), Math.abs(z - this.maxZ)) / WIDE) + 1;
+    for (let n = 0; n <= rings && ((n - 1) * WIDE) ** 2 * Math.sign(n - 1) <= best; n++) for (let i = -n; i <= n; i++) if (Math.abs(i) === n) for (let j = -n; j <= n; j++) look(i, j); else { look(i, -n); look(i, n); }
+    if (hit < 0) return { x, y: this.terrain(x, z), z, heading: 0 };
+    const { p } = roads[pointRoad[hit]], i = pointAt[hit];
+    return { x: p[i], y: p[i + 1], z: p[i + 2], heading: Math.atan2(p[i + 3] - p[i], p[i + 5] - p[i + 2]) };
   }
 
   inside(x: number, z: number, margin: number): boolean {

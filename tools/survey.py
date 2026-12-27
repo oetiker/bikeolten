@@ -21,7 +21,8 @@ KINDS = {"Strasse_Weg": "road", "Parkplatz": "parking", "Trottoir": "pavement", 
          "Boeschungsbauwerk": "yard", "uebrige_vegetationslose": "bare", "Geroell_Sand": "yard",
          "fliessendes Gewaesser": "water", "Wasserbecken": "water", "Gebaeude": "house",
          "Gartenanlage": "green", "uebrige_humusierte": "green", "geschlossener_Wald": "forest", "Hecke": "green", "Parkanlage_humusiert": "green",
-         "Sportanlage_humusiert": "green", "Acker_Wiese": "green"}
+         "Sportanlage_humusiert": "green", "Acker_Wiese": "green", "Friedhof": "green", "Parkanlage_bestockt": "green", "Obstkultur": "green",
+         "uebrige_Intensivkultur": "green", "Reben": "green", "uebrige_bestockte": "forest", "stehendes Gewaesser": "water", "Fels": "bare", "Steinbruch": "bare", "Deponie": "bare"}
 
 
 def layer(raw, name, bbox):
@@ -30,6 +31,15 @@ def layer(raw, name, bbox):
         path = os.path.join(raw, folder, next(f for f in os.listdir(os.path.join(raw, folder)) if f.endswith(".gpkg")))
         meta, _, shapes, fields = pyogrio.raw.read(path, layer=name, bbox=bbox, columns=["art_txt"])
         yield from zip(fields[list(meta["fields"]).index("art_txt")], shapely.from_wkb(shapes))
+
+
+def border(raw):
+    """Outline of all surveyed communes together."""
+    shapes = []
+    for folder in sorted(f for f in os.listdir(raw) if f.startswith("survey-") and os.path.isdir(os.path.join(raw, f))):
+        path = os.path.join(raw, folder, next(f for f in os.listdir(os.path.join(raw, folder)) if f.endswith(".gpkg")))
+        shapes += list(shapely.from_wkb(pyogrio.raw.read(path, layer="gemeindegrenze", columns=[])[2]))
+    return unary_union(shapes)
 
 
 class Survey:

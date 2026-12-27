@@ -10,7 +10,7 @@ export interface Leak { x: number; z: number; pixels: number; from: [number, num
 export async function leaks(world: World, scene: THREE.Scene, renderer: THREE.WebGLRenderer, reach = 330, budget = 40): Promise<{ views: number; finished: boolean; share: number; leaks: Leak[] }> {
   const W = 320, H = 240, target = new THREE.WebGLRenderTarget(W, H), camera = new THREE.PerspectiveCamera(80, W / H, 0.2, 400), pixels = new Uint8Array(W * H * 4);
   // Position of the wall in red and green (metres from the middle), blue marks an inside.
-  const inside = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  const inside = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 p; void main(){ p = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 p; void main(){ gl_FragColor = gl_FrontFacing ? vec4(0.) : vec4(fract((p.xz + 512.) / 1024.), 1., 1.); }` });
   const plain = new THREE.MeshBasicMaterial({ color: 0, side: THREE.DoubleSide }), old = new Map<THREE.Mesh, [THREE.Material | THREE.Material[], boolean]>();
   scene.traverse(o => {
@@ -21,7 +21,7 @@ export async function leaks(world: World, scene: THREE.Scene, renderer: THREE.We
   });
   const found = new Map<string, Leak>(), start = performance.now(), auto = renderer.shadowMap.autoUpdate; let views = 0, marked = 0, finished = true;
   renderer.shadowMap.autoUpdate = false;
-  scan: for (const r of world.data.roads) for (let i = 0; i < r.p.length; i += 9) {
+  scan: for (const r of world.near) for (let i = 0; i < r.p.length; i += 9) {
     const x = r.p[i], z = r.p[i + 2];
     if (r.k === 'steps' || Math.hypot(x + 110, z - 30) > reach || world.blocked(x, z)) continue;
     if (performance.now() - start > budget * 1000) { finished = false; break scan; }

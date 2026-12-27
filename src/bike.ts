@@ -7,7 +7,7 @@ import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, 
 import type { World } from './world';
 
 export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean }
-export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge';
+export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge' | 'wait';
 
 const GRAVITY = 12;
 
@@ -106,12 +106,14 @@ export class Bike {
 
     const step = this.speed * dt, nx = p.x + Math.sin(this.heading) * step, nz = p.z + Math.cos(this.heading) * step;
     if (this.free(nx, nz)) { p.x = nx; p.z = nz; this.stuck = Math.max(0, this.stuck - dt); }
-    else {
+    else if (!w.ready(nx + s * 0.6, nz + k * 0.6) || !w.ready(nx - s * 0.5, nz - k * 0.5)) { // the town goes on there, but it is still on its way
+      this.speed *= Math.exp(-9 * dt); this.onEvent('wait', 1);
+    } else {
       const slideX = this.free(nx, p.z), slideZ = this.free(p.x, nz);
       if (Math.abs(this.speed) > 4) this.onEvent('crash', this.speed);
       if (slideX) p.x = nx; else if (slideZ) p.z = nz;
       this.speed *= slideX || slideZ ? Math.exp(-4 * dt) : -0.25;
-      if (!w.inside(nx, nz, 15)) this.onEvent('edge', 1);
+      if (!w.inside(nx, nz, 15) || !w.exists(nx + s * 0.6, nz + k * 0.6)) this.onEvent('edge', 1);
       if (Math.abs(this.speed) > 0.5 || this.pedalling) this.stuck += dt * 2;
     }
 

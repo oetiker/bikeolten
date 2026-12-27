@@ -4,11 +4,19 @@
  * all measures come from the wall faces of the generated city and from the entry's `Look`.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLASS, SKY, light } from './glass';
 import { occlude } from './kit';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
+import type { House } from './tile';
 import type { Look, World } from './world';
+
+/** The houses of some tiles in one set of arrays, measured from ORIGIN and with their numbers in the whole town (`buildings` has gaps). */
+export interface Town {
+  buildings: House[]; signs: [trade: string, x: number, y: number, z: number, angle: number][];
+  wallPos: Int32Array; wallInfo: Uint16Array; wallId: Uint16Array; roofPos: Int32Array; roofId: Uint16Array;
+}
 
 const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth }
 type V3 = [number, number, number];
@@ -201,8 +209,8 @@ export class Facades {
   private readonly cutting = { whole: new Polygon(), spare: [[new Polygon(), new Polygon()], [new Polygon(), new Polygon()]] };
   private readonly sight = { ray: new THREE.Ray(), hit: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), path: new THREE.Box3() };
 
-  constructor(private world: World) {
-    const list = world.data.buildings;
+  constructor(private world: World, private town: Town) {
+    const list = town.buildings;
     list.forEach((b, i) => { if (b[4]?.[7]) this.ids.add(i); });
     if (!this.ids.size) return;
     const faces = this.faces(), solid = solidMaterial(), glass = glassMaterial();
@@ -217,19 +225,23 @@ export class Facades {
       done.push([this.m.build(), this.p]);
     }
     this.lettering(); // also tells the shops what they sell, so it comes before the panes are built
+    const panes: THREE.BufferGeometry[] = [];
     for (const [m, p] of done) {
-      const solidMesh = new THREE.Mesh(m, solid), glassMesh = new THREE.Mesh(p.build(), glass);
-      solidMesh.castShadow = solidMesh.receiveShadow = glassMesh.receiveShadow = true;
+      const solidMesh = new THREE.Mesh(m, solid);
+      solidMesh.castShadow = solidMesh.receiveShadow = true;
       occlude(solidMesh);
-      this.group.add(solidMesh, glassMesh);
+      this.group.add(solidMesh);
+      panes.push(p.build());
     }
+    // All the glass is a few thousand triangles: one draw call for the whole old town instead of one per house.
+    const glassMesh = new THREE.Mesh(mergeGeometries(panes), glass); glassMesh.receiveShadow = true; this.group.add(glassMesh);
   }
 
   // --- reading the walls ----------------------------------------------------------------
 
   /** Regroups the wall triangles into faces with a frame of their own, and keeps all walls nearby for sight checks. */
   private faces(): Face[] {
-    const { world } = this, pos = world.array('wallPos'), info = world.array('wallInfo'), wallId = world.array('wallId'), base = world.data.base;
+    const { world } = this, { wallPos: pos, wallInfo: info, wallId } = this.town, base = world.data.base;
     const groups = new Map<string, number[]>(), reach = new THREE.Box3(), v = new THREE.Vector3();
     const point = (i: number): V3 => [pos[i * 3] * 0.05, base + pos[i * 3 + 1] * 0.05, pos[i * 3 + 2] * 0.05];
     let last = -1, text = '';
@@ -295,7 +307,7 @@ export class Facades {
    * closed outline crosses it an odd number of times.
    */
   private outside(id: number, skip: string, cx: number, cz: number, dx: number, dz: number, width: number, foot: number, H: number): number {
-    const list = this.world.data.buildings, house = (i: number) => list[i][4]?.[7]?.of ?? i, home = house(id);
+    const list = this.town.buildings, house = (i: number) => list[i][4]?.[7]?.of ?? i, home = house(id);
     const ray = new THREE.Ray(), hit = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     const walls = [...this.walls].filter(([key, wall]) => key !== skip && house(wall.id) === home).map(([, wall]) => wall);
     let votes = 0;
@@ -354,7 +366,7 @@ export class Facades {
   // --- one front ------------------------------------------------------------------------
 
   private front(face: Face) {
-    const entry = this.world.data.buildings[face.id], look = entry[4]!, { f, w, H } = face, m = this.m;
+    const entry = this.town.buildings[face.id], look = entry[4]!, { f, w, H } = face, m = this.m;
     const holes: Hole[] = [], lines = { s: [] as number[], v: [] as number[] };
     // The corners of a wall lie on few lines, so the height for the last places asked for is kept.
     const asked = [NaN, NaN], heights = [0, 0]; let turn = 0;
@@ -654,7 +666,7 @@ export class Facades {
 
   /** Open lower edges of the roofs: that is where gutters hang. */
   private findEaves() {
-    const { world } = this, pos = world.array('roofPos'), id = world.array('roofId'), base = world.data.base;
+    const { roofPos: pos, roofId: id } = this.town, base = this.world.data.base;
     const edges = new Map<string, { a: number; b: number; c: number; count: number; id: number }>();
     const name = (i: number) => `${pos[i * 3]},${pos[i * 3 + 1]},${pos[i * 3 + 2]}`;
     for (let i = 0; i < id.length; i += 3) if (this.ids.has(id[i])) for (let k = 0; k < 3; k++) {
@@ -689,7 +701,7 @@ export class Facades {
 
   /** Fascia boards, gutters and the rafter ends below the roof. */
   private edges(id: number) {
-    const m = this.m, soffit = this.world.data.buildings[id][4]?.[7]?.soffit ?? 0xd8d0be;
+    const m = this.m, soffit = this.town.buildings[id][4]?.[7]?.soffit ?? 0xd8d0be;
     for (const { a, b, out, slope, id: owner } of this.eaves) {
       if (owner !== id) continue;
       const along = b.clone().sub(a), length = along.length(), level = Math.abs(along.y) / length < 0.12, dir = along.clone().divideScalar(length);
@@ -726,8 +738,8 @@ export class Facades {
 
   /** Signs on these fronts move onto the fascia or a wrought-iron arm; the rest stay with the street. */
   private lettering() {
-    const all = this.world.data.signs, taken: Sign[] = [];
-    this.world.data.signs = all.filter(([trade, x, , z, a]) => {
+    const all = this.town.signs, taken: Sign[] = [];
+    this.town.signs = all.filter(([trade, x, , z, a]) => {
       let best: Sign | null = null, near = 5;
       for (const q of this.signs) {
         if (q.trade) continue;

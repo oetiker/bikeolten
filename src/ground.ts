@@ -1,25 +1,29 @@
 import * as THREE from 'three';
+import { Far } from './far';
 import { textures } from './textures';
-import { patchFaces } from './tunnels';
+import { TILE, type Layer, type Tile } from './tile';
+import { show } from './tiles';
+import { cut, patchFaces, type Point } from './tunnels';
 import type { World } from './world';
 
-const CELLS = 40;
+/** Cells of 2 m in a patch, in a tile, and samples in a row of a tile's heights (with one of rim before and two behind). */
+const CELLS = 64, SIDE = TILE / 2, GRID = SIDE + 3;
+/** Up to here a patch is drawn in full detail, measured to its middle. */
+const NEAR = 290;
+const MASK = 2 * TILE + 16; // pixels of the masks, 8 of them rim on every side
 
 const NOISE = /* glsl */`
 float hash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+// Far from the middle of the town the numbers above get too large for their fractions: there whole numbers are stirred.
+float hash(vec2 p, float limit){ if (max(abs(p.x), abs(p.y)) < limit) return hash(p);
+  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u); uint n = (q.x ^ q.y) * 1597334673u; return float(n >> 8) / 16777216.; }
+float noise(vec2 p, float limit){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i, limit), hash(i + vec2(1, 0), limit), f.x), mix(hash(i + vec2(0, 1), limit), hash(i + vec2(1, 1), limit), f.x), f.y); }
 `;
 
-function texture(image: ImageBitmap, srgb: boolean): THREE.Texture {
-  const t = new THREE.Texture(image);
-  t.flipY = false;
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.anisotropy = 8;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.needsUpdate = true;
-  return t;
-}
+function finish(t: THREE.Texture): THREE.Texture { t.flipY = false; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
 
 /** Distance from a point to a polyline [x, z, ...]. */
 export function away(p: number[], x: number, z: number): number {
@@ -31,123 +35,180 @@ export function away(p: number[], x: number, z: number): number {
   return best;
 }
 
-export class Ground {
+/** What is drawn for one tile. */
+interface Square { tile: Tile; paint: Paint | null; patches: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number }[]; deck: THREE.Mesh | null; rough: boolean;
+  /** The whole tile in the coarse level. */
+  all: THREE.Mesh | null }
+/** Textures and materials of one tile; used again for another one, so that the shaders are not looked up every time. */
+interface Paint { masks: Record<'maskA' | 'maskB' | 'aerial', { value: THREE.Texture | null }>; ground: THREE.Material; deck: THREE.Material }
+/** Triangles in one tile, measured from its middle. */
+interface Faces { pos: number[]; nor: number[]; kind: number[] }
+
+export class Ground implements Layer {
   readonly group = new THREE.Group();
   readonly time = { value: 0 };
-  private chunks: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number }[] = [];
+  readonly far: Far;
+  private squares = new Map<Tile, Square>(); private idle: Paint[] = [];
+  /** Indices of a whole patch, for both levels of detail; shared by all of them. */
+  private whole = new Map<number, THREE.BufferAttribute>();
+  private pads = new Map<string, Faces>();
 
-  constructor(world: World) {
-    const { cols, rows, step, x0, z0 } = world.data;
-    const [material, deck] = this.materials(world);
-    for (let r = 0; r < rows - 1; r += CELLS) for (let c = 0; c < cols - 1; c += CELLS) {
-      const w = Math.min(CELLS, cols - 1 - c), h = Math.min(CELLS, rows - 1 - r);
-      const make = (skip: number) => {
-        const mesh = new THREE.Mesh(this.patch(world, c, r, w, h, skip), material);
-        mesh.receiveShadow = true;
-        mesh.matrixAutoUpdate = false;
-        this.group.add(mesh);
-        return mesh;
-      };
-      this.chunks.push({ near: make(1), far: make(5), x: x0 + (c + w / 2) * step, z: z0 + (r + h / 2) * step });
-    }
-    this.group.add(this.decks(world, deck), this.hills(world), ...this.pads(world, deck));
+  constructor(private world: World, private renderer: THREE.WebGLRenderer) {
+    this.far = new Far(world); this.group.add(this.hills(world), this.far.group); this.cutPads();
   }
 
-  private patch(world: World, c0: number, r0: number, w: number, h: number, skip: number): THREE.BufferGeometry {
-    const { step, x0, z0 } = world.data;
-    const us: number[] = [], vs: number[] = [];
+  *attach(tile: Tile): Generator<void> {
+    const { world, renderer } = this, paint = this.idle.pop() ?? this.paint(), q: Square = { tile, paint, patches: [], deck: null, rough: false, all: null }; this.squares.set(tile, q);
+    // One picture per step; the memory they came in is not needed any more.
+    for (const [name, key] of [['maskA', 'maskA'], ['maskB', 'maskB']] as const) {
+      const t = finish(new THREE.DataTexture(tile[key], MASK, MASK)); renderer.initTexture(t); paint.masks[name].value = t; (t.image as { data: unknown }).data = null; tile[key] = null; yield;
+    }
+    const t = finish(new THREE.Texture(tile.aerial)); t.colorSpace = THREE.SRGBColorSpace; renderer.initTexture(t); paint.masks.aerial.value = t; tile.aerial?.close(); tile.aerial = null; yield;
+    // Samples of this tile that belong to the world.
+    const lo = (min: number, corner: number) => Math.max(0, Math.ceil((min - corner) / 2)), hi = (max: number, corner: number) => Math.min(SIDE, Math.floor((max - corner) / 2) - 1);
+    const c0 = lo(world.minX, tile.x0), c1 = hi(world.maxX, tile.x0), r0 = lo(world.minZ, tile.z0), r1 = hi(world.maxZ, tile.z0);
+    for (let r = 0; r < SIDE; r += CELLS) for (let c = 0; c < SIDE; c += CELLS) {
+      const a = Math.max(c, c0), b = Math.max(r, r0), w = Math.min(c + CELLS, c1) - a, h = Math.min(r + CELLS, r1) - b; if (w <= 0 || h <= 0) continue;
+      const make = (skip: number) => this.mesh(tile, this.patch(tile, a, b, w, h, skip), paint.ground);
+      q.patches.push({ near: make(1), far: make(4), x: tile.x0 + (a + w / 2) * 2, z: tile.z0 + (b + h / 2) * 2 }); yield;
+    }
+    if (q.patches.length) q.all = this.mesh(tile, this.patch(tile, c0, r0, c1 - c0, r1 - r0, 4), paint.ground);
+    this.surfaces(q); this.far.cover(tile, true);
+    // Neighbours whose decks end on ground that is known only now.
+    for (const o of this.squares.values()) if (o.rough && Math.abs(o.tile.i - tile.i) <= 1 && Math.abs(o.tile.j - tile.j) <= 1) { yield; this.surfaces(o); }
+  }
+
+  detach(tile: Tile) {
+    const q = this.squares.get(tile); if (!q) return;
+    this.squares.delete(tile); this.far.cover(tile, false);
+    for (const m of [...q.patches.flatMap(p => [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : [])]) this.free(m);
+    for (const m of Object.values(q.paint!.masks)) { m.value?.dispose(); m.value = null; }
+    this.idle.push(q.paint!);
+  }
+
+  private mesh(tile: Tile, g: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
+    const mesh = new THREE.Mesh(g, material); mesh.position.set(tile.cx, 0, tile.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true;
+    show(mesh); this.group.add(mesh); return mesh;
+  }
+  private free(m: THREE.Mesh) { this.group.remove(m); if ([...this.whole.values()].includes(m.geometry.index!)) m.geometry.setIndex(null); m.geometry.dispose(); }
+
+  private patch(tile: Tile, c0: number, r0: number, w: number, h: number, skip: number): THREE.BufferGeometry {
+    const { world } = this, { base } = world.data, us: number[] = [], vs: number[] = [];
     for (let i = 0; i < w; i += skip) us.push(i);
     for (let i = 0; i < h; i += skip) vs.push(i);
     us.push(w); vs.push(h);
     // One extra ring, pulled down, hides cracks between levels of detail.
     us.unshift(0); us.push(w); vs.unshift(0); vs.push(h);
-    const n = us.length, m = vs.length, index: number[] = [], more: number[] = [], lean: number[] = []; let pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3);
-    const v = new THREE.Vector3();
+    const n = us.length, m = vs.length, more: number[] = [], lean: number[] = [], H = tile.height; let pos = new Float32Array(n * m * 3), nor = new Float32Array(n * m * 3);
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
-      const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3;
+      const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3, at = (r + 1) * GRID + c + 1;
       const skirt = i === 0 || j === 0 || i === n - 1 || j === m - 1;
-      pos[k] = x0 + (c + 0.5) * step;
-      pos[k + 1] = world.sample(c, r) - (skirt ? 4 : 0);
-      pos[k + 2] = z0 + (r + 0.5) * step;
-      v.set(world.sample(c - 1, r) - world.sample(c + 1, r), 2 * step, world.sample(c, r - 1) - world.sample(c, r + 1)).normalize().toArray(nor, k);
-      if (i && j) for (const t of [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]]) {
-        const left = world.data.tunnels ? world.bores.trim(t.map(q => [pos[q * 3], pos[q * 3 + 2]])) : null;
+      pos[k] = (c + 0.5) * 2 - TILE / 2;
+      pos[k + 1] = base + H[at] / 100 - (skirt ? 4 : 0);
+      pos[k + 2] = (r + 0.5) * 2 - TILE / 2;
+      const x = (H[at - 1] - H[at + 1]) / 100, z = (H[at - GRID] - H[at + GRID]) / 100, l = Math.hypot(x, 4, z);
+      nor[k] = x / l; nor[k + 1] = 4 / l; nor[k + 2] = z / l;
+    }
+    const corners = (j: number, i: number) => [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]];
+    const g = new THREE.BufferGeometry(), x0 = tile.x0 + c0 * 2 + 1, z0 = tile.z0 + r0 * 2 + 1;
+    if (world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
+      const index: number[] = [], { cx, cz } = tile;
+      for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) {
+        const left = world.bores.trim(t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz]));
         if (!left) { index.push(...t); continue; }
         // Cut exactly at the outline of a tunnel portal: new corners keep height and slope of this triangle.
-        const [a, b, c] = t.map(q => q * 3), bx = pos[b] - pos[a], bz = pos[b + 2] - pos[a + 2], cx = pos[c] - pos[a], cz = pos[c + 2] - pos[a + 2], det = bx * cz - bz * cx;
+        const [a, b, c] = t.map(q => q * 3), bx = pos[b] - pos[a], bz = pos[b + 2] - pos[a + 2], ex = pos[c] - pos[a], ez = pos[c + 2] - pos[a + 2], det = bx * ez - bz * ex;
         for (const p of left) {
-          const at = p.map(([x, z]) => { const g = ((x - pos[a]) * cz - (z - pos[a + 2]) * cx) / det, h = (bx * (z - pos[a + 2]) - bz * (x - pos[a])) / det, mix = (f: Float32Array, e: number) => f[a + e] * (1 - g - h) + f[b + e] * g + f[c + e] * h;
+          const at = p.map(([X, Z]) => { const x = X - cx, z = Z - cz, g = ((x - pos[a]) * ez - (z - pos[a + 2]) * ex) / det, h = (bx * (z - pos[a + 2]) - bz * (x - pos[a])) / det, mix = (f: Float32Array, e: number) => f[a + e] * (1 - g - h) + f[b + e] * g + f[c + e] * h;
             more.push(x, mix(pos, 1), z); lean.push(mix(nor, 0), mix(nor, 1), mix(nor, 2)); return n * m + more.length / 3 - 1; });
           for (let k = 1; k + 1 < at.length; k++) index.push(at[0], at[k], at[k + 1]);
         }
       }
+      if (more.length) { pos = new Float32Array([...pos, ...more]); nor = new Float32Array([...nor, ...lean]); }
+      g.setIndex(index);
+    } else {
+      const key = n * 1000 + m; let index = this.whole.get(key);
+      if (!index) { const list: number[] = []; for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) list.push(...t); this.whole.set(key, index = new THREE.BufferAttribute(new Uint16Array(list), 1)); }
+      g.setIndex(index);
     }
-    if (more.length) { pos = new Float32Array([...pos, ...more]); nor = new Float32Array([...nor, ...lean]); }
-    const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    g.setIndex(index);
     return g;
   }
 
-  /** The streets on the bridges: same shader as the ground, but each triangle knows its surface, because the masks show what lies below. */
-  private decks(world: World, material: THREE.Material): THREE.Mesh {
-    const pos: number[] = [], nor: number[] = [], kinds: number[] = [], n = new THREE.Vector3();
+  /** Cuts a triangle at the borders of the tiles and calls back with the convex pieces; heights stay in its plane. */
+  private share(v: number[][], piece: (i: number, j: number, corners: number[][]) => void) {
+    const [a, b, c] = v, min = (k: number) => Math.floor(Math.min(a[k], b[k], c[k]) / TILE), max = (k: number) => Math.floor(Math.max(a[k], b[k], c[k]) / TILE), i0 = min(0), i1 = max(0), j0 = min(2), j1 = max(2);
+    if (i0 === i1 && j0 === j1) { piece(i0, j0, v); return; }
+    const ux = b[0] - a[0], uz = b[2] - a[2], wx = c[0] - a[0], wz = c[2] - a[2], det = ux * wz - uz * wx;
+    if (Math.abs(det) < 1e-9) { piece(Math.floor((a[0] + b[0] + c[0]) / 3 / TILE), Math.floor((a[2] + b[2] + c[2]) / 3 / TILE), v); return; } // an upright flap
+    const high = (x: number, z: number) => { const s = ((x - a[0]) * wz - (z - a[2]) * wx) / det, t = (ux * (z - a[2]) - uz * (x - a[0])) / det; return a[1] + (b[1] - a[1]) * s + (c[1] - a[1]) * t; };
+    let rest: Point[] = v.map(p => [p[0], p[2]]);
+    for (let i = i0; i <= i1; i++) {
+      const [left, right] = cut(rest, 1, 0, (i + 1) * TILE); let column = left; rest = right;
+      for (let j = j0; j <= j1; j++) { const [top, below] = cut(column, 0, 1, (j + 1) * TILE); column = below; if (top.length) piece(i, j, top.map(([x, z]) => [x, high(x, z), z])); }
+    }
+  }
+
+  /** The surfaces of bridges and in front of tunnels within a tile: same shader as the ground, but each triangle knows its surface, because the masks show what lies below. */
+  private surfaces(q: Square) {
+    const { world } = this, { tile } = q, own = this.pads.get(tile.i + ',' + tile.j), f: Faces = { pos: [...own?.pos ?? []], nor: [...own?.nor ?? []], kind: [...own?.kind ?? []] }, n = new THREE.Vector3();
+    q.rough = false;
+    const x1 = tile.x0 + TILE, z1 = tile.z0 + TILE;
     for (const d of world.data.decks) {
+      let a = Infinity, b = Infinity, c = -Infinity, e = -Infinity; for (let i = 0; i < d.ring.length; i += 2) { a = Math.min(a, d.ring[i]); c = Math.max(c, d.ring[i]); b = Math.min(b, d.ring[i + 1]); e = Math.max(e, d.ring[i + 1]); }
+      if (a > x1 || c < tile.x0 || b > z1 || e < tile.z0) continue;
       const [, , dx, dz] = d.o, ring = [...d.ring, d.ring[0], d.ring[1]];
       const rim = (x: number, z: number) => away(ring, x, z) < 0.05 && !d.open.some(l => away(l, x, z) < 0.3);
       // On land the terrain is kept 3 cm lower; the last edge of the deck goes down to it, so that no step shows.
-      const height = (x: number, z: number, end: boolean) => { const y = world.level(d, x, z); return end ? Math.min(y, Math.max(y - 0.08, world.terrain(x, z) + 0.004)) : y; };
+      const height = (x: number, z: number, end: boolean) => { const y = world.level(d, x, z); if (end && !world.ready(x, z)) q.rough = true; return end ? Math.min(y, Math.max(y - 0.08, world.terrain(x, z) + 0.004)) : y; };
       for (const [kind, t] of d.top) for (let i = 0; i < t.length; i += 6) {
+        if (Math.min(t[i], t[i + 2], t[i + 4]) > x1 || Math.max(t[i], t[i + 2], t[i + 4]) < tile.x0 || Math.min(t[i + 1], t[i + 3], t[i + 5]) > z1 || Math.max(t[i + 1], t[i + 3], t[i + 5]) < tile.z0) continue;
         const mx = (t[i] + t[i + 2] + t[i + 4]) / 3, mz = (t[i + 1] + t[i + 3] + t[i + 5]) / 3;
         const along = (world.level(d, mx + dx * 0.05, mz + dz * 0.05) - world.level(d, mx - dx * 0.05, mz - dz * 0.05)) * 10;
         n.set(-along * dx - d.x * dz, 1, -along * dz + d.x * dx).normalize();
-        const add = (v: number[]) => { pos.push(...v); nor.push(n.x, n.y, n.z); kinds.push(kind); };
+        const add = (...v: number[][]) => this.share(v, (i, j, p) => { if (i === tile.i && j === tile.j) this.fan(f, tile.cx, tile.cz, p, n, kind); });
         const c = [0, 2, 4].map(k => { const x = t[i + k], z = t[i + k + 1], end = rim(x, z); return { x, z, end, v: [x, height(x, z, end), z] }; });
-        for (const q of c) add(q.v);
+        add(c[0].v, c[1].v, c[2].v);
         // Between two of its points the edge can still hang over the ground: a flap of the same surface closes the gap.
         c.forEach((p, k) => {
           const q = c[(k + 1) % 3];
           if (!p.end || !q.end || !rim((p.x + q.x) / 2, (p.z + q.z) / 2)) return;
           const [e, f] = [p.v, q.v].map(v => [v[0], v[1] - 0.2, v[2]]);
-          for (const v of [p.v, e, q.v, q.v, e, f]) add(v);
+          add(p.v, e, q.v); add(q.v, e, f);
         });
       }
     }
+    if (q.deck) { this.free(q.deck); q.deck = null; }
+    if (!f.pos.length) return;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 1));
-    const mesh = new THREE.Mesh(g, material);
-    mesh.receiveShadow = true; mesh.matrixAutoUpdate = false;
-    return mesh;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(f.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(f.nor, 3)); g.setAttribute('kind', new THREE.Float32BufferAttribute(f.kind, 1));
+    q.deck = this.mesh(tile, g, q.paint!.deck);
   }
 
-  /** The ground in front of tunnel portals and on top of the free box, with the shader of the decks. */
-  private pads(world: World, material: THREE.Material): THREE.Mesh[] {
-    return (world.data.tunnels ?? []).flatMap(t => [...t.pads, ...(t.roof ? [t.roof] : [])]).map(p => {
-      const pos: number[] = [], kinds: number[] = [];
-      patchFaces(p, (kind, c) => { for (const q of c) { pos.push(...q); kinds.push(kind); } });
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 1)); g.computeVertexNormals();
-      const mesh = new THREE.Mesh(g, material); mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; return mesh;
+  private fan(f: Faces, cx: number, cz: number, p: number[][], n: THREE.Vector3, kind: number) {
+    for (let k = 1; k + 1 < p.length; k++) for (const v of [p[0], p[k], p[k + 1]]) { f.pos.push(v[0] - cx, v[1], v[2] - cz); f.nor.push(n.x, n.y, n.z); f.kind.push(kind); }
+  }
+
+  /** The ground in front of tunnel portals and on top of the free box, for all tiles at once. */
+  private cutPads() {
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (const t of this.world.data.tunnels ?? []) for (const p of [...t.pads, ...(t.roof ? [t.roof] : [])]) patchFaces(p, (kind, c) => {
+      const n = b.set(c[2][0] - c[1][0], c[2][1] - c[1][1], c[2][2] - c[1][2]).cross(a.set(c[0][0] - c[1][0], c[0][1] - c[1][1], c[0][2] - c[1][2])).normalize();
+      this.share(c, (i, j, piece) => { const key = i + ',' + j, f = this.pads.get(key) ?? this.pads.set(key, { pos: [], nor: [], kind: [] }).get(key)!; this.fan(f, (i + 0.5) * TILE, (j + 0.5) * TILE, piece, n, kind); });
     });
   }
 
   /** The material of the terrain and that of the bridge decks. */
-  private materials(world: World): THREE.Material[] {
-    const { x0, z0, cols, rows, step } = world.data;
-    const uniforms = {
-      maskA: { value: texture(world.maskA, false) }, maskB: { value: texture(world.maskB, false) },
-      aerial: { value: texture(world.aerial, true) }, time: this.time,
-      frame: { value: new THREE.Vector4(x0, z0, 1 / (cols * step), 1 / (rows * step)) },
-    };
-    return [false, true].map(deck => {
+  private paint(): Paint {
+    const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
+    const [ground, deck] = [false, true].map(deck => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     if (deck) m.defines = { ...m.defines, DECK: '' };
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uniforms, textures);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN;\n#ifdef DECK\nattribute float kind; flat varying float vKind;\n#endif')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position; vN = normal;\n#ifdef DECK\nvKind = kind;\n#endif');
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC;\n#ifdef DECK\nattribute float kind; flat varying float vKind;\n#endif')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position.xz; vC = modelMatrix[3].xz; vW = vec3(position.x + vC.x, position.y, position.z + vC.y); vN = normal;\n#ifdef DECK\nvKind = kind;\n#endif');
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
           #ifdef DECK
@@ -155,7 +216,7 @@ export class Ground {
           #endif
           // Edge of a surface: half covered is the border, blurred over one pixel; far away the coverage itself is right.
           vec3 edge(vec3 v){ vec3 e = clamp(fwidth(v) * .7, .02, .5); return smoothstep(.5 - e, .5 + e, v); }
-          varying vec3 vW, vN; uniform sampler2D maskA, maskB, aerial; uniform vec4 frame; uniform float time; ${NOISE}
+          varying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC; uniform sampler2D maskA, maskB, aerial; uniform float time; ${NOISE}
           // The masks have pixels of half a metre; plain filtering turns their slanted borders into waves, a cubic spline keeps them straight.
           vec3 spline(sampler2D map, vec2 uv, vec2 dx, vec2 dy){
             vec2 size = vec2(textureSize(map, 0)), q = uv * size - .5, i = floor(q), f = q - i, g = 1. - f;
@@ -166,26 +227,27 @@ export class Ground {
           uniform sampler2D cobbleColor, cobbleMap, asphaltMap; vec3 lean = vec3(0.); float rough = 1.;
           float wet = 0.; vec2 ripple = vec2(0.);`)
         .replace('#include <color_fragment>', /* glsl */`
-          vec2 p = vW.xz, uvw = (p - frame.xy) * frame.zw;
-          vec3 a = vec3(0.), b = vec3(0.), photo = texture2D(aerial, uvw).rgb;
-          vec2 dpx = dFdx(p), dpy = dFdy(p); // inside a branch the size of a pixel has to be given
-          float px = length(fwidth(p));
+          // Sizes are measured from the middle of the tile: 4 km out the steps of world coordinates are too coarse for it. Both pictures have a rim.
+          vec2 p = vL + vC, uvw = vL / 264. + .5; const vec2 frame = vec2(1. / 264.);
+          vec3 a = vec3(0.), b = vec3(0.), photo = texture2D(aerial, vL / 272. + .5).rgb;
+          vec2 dpx = dFdx(vL), dpy = dFdy(vL); // inside a branch the size of a pixel has to be given
+          float px = length(fwidth(vL));
           #ifdef DECK
           // Kinds: 0 road, 1 pavement, 2 island, 3 rail bed, 4 cobbles, 5 yard, 6 grass, 7 as the masks say (the ground in front of tunnel portals).
           a = vec3(vKind < .5, vKind > .5 && vKind < 2.5, vKind > 5.5); b = vec3(vKind > 2.5 && vKind < 3.5, vKind > 3.5 && vKind < 4.5, 0.);
           if (vKind > 6.5) {
-            vec2 du = dpx * frame.zw, dv = dpy * frame.zw; vec3 c = textureGrad(maskB, uvw, du, dv).rgb; a = px < .6 ? spline(maskA, uvw, du, dv) : textureGrad(maskA, uvw, du, dv).rgb;
+            vec2 du = dpx * frame, dv = dpy * frame; vec3 c = textureGrad(maskB, uvw, du, dv).rgb; a = px < .6 ? spline(maskA, uvw, du, dv) : textureGrad(maskA, uvw, du, dv).rgb;
             vec3 sharp = edge(vec3(a.r, a.g + a.r + c.g, 0.)); b = vec3(edge(c).rg, 0.); a = vec3(sharp.rg, smoothstep(.36, .64, a.b)); }
           #else
           // Paving reaches below the street and the cobbles, or the bare ground would show in the joint. Only green has a soft edge.
-          vec2 du = dpx * frame.zw, dv = dpy * frame.zw;
+          vec2 du = dpx * frame, dv = dpy * frame;
           if (px < .6) { a = spline(maskA, uvw, du, dv); b = spline(maskB, uvw, du, dv); }
           else { a = textureGrad(maskA, uvw, du, dv).rgb; b = textureGrad(maskB, uvw, du, dv).rgb; }
           float lawn = smoothstep(.36, .64, a.b), shore = smoothstep(.36, .5, b.b);
           vec3 sharp = edge(vec3(a.r, a.g + a.r + b.g, 0.)); b = edge(b); a = vec3(sharp.rg, lawn);
           #endif
           float fine = 1. - smoothstep(.04, .3, px), mid = 1. - smoothstep(.3, 2.5, px);
-          float n1 = noise(p * 14.) - .5, n2 = noise(p * 1.7) - .5, n3 = noise(p * .13) - .5;
+          float n1 = noise(p * 14., 14336.) - .5, n2 = noise(p * 1.7, 1741.) - .5, n3 = noise(p * .13) - .5;
           vec3 col = mix(vec3(.34, .33, .31), photo * 1.15, .55) * (1. + n1 * .22 * fine + n2 * .12 * mid);
           vec3 grass = mix(vec3(.10, .19, .045), photo * vec3(.95, 1.15, .7), .35);
           grass *= 1. + n1 * .7 * fine + n2 * .35 * mid + n3 * .4;
@@ -207,12 +269,11 @@ export class Ground {
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
           vec2 course = vec2((p.x + p.y) * .9, vW.y) / vec2(.9, .42); course.x += step(1., mod(course.y, 2.)) * .5;
           vec2 ashlar = abs(fract(course) - .5);
-          col = mix(col, vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course)) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine), wall);
+          col = mix(col, vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course), 2048.) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine), wall);
           #ifndef DECK
           wet = shore * (1. - wall);
           #endif
-          if (wet > 0.) ripple = vec2(noise(p * .9 + time * vec2(.5, .8)) - noise(p * .9 + vec2(.35, 0.) + time * vec2(.5, .8)),
-                          noise(p * .9 + time * vec2(.5, .8)) - noise(p * .9 + vec2(0., .35) + time * vec2(.5, .8)));
+          if (wet > 0.) { vec2 w = p * .9 + time * vec2(.5, .8); float w0 = noise(w, 4096.); ripple = vec2(w0 - noise(w + vec2(.35, 0.), 4096.), w0 - noise(w + vec2(0., .35), 4096.)); }
           col = mix(col, vec3(.035, .10, .085) * (1. + n3 * .5), wet);
           diffuseColor.rgb = col;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(rough, .09, wet);')
@@ -222,6 +283,7 @@ export class Ground {
     };
     return m;
     });
+    return { masks, ground, deck };
   }
 
   /** The hills around the town, coarse and coloured from the air. */
@@ -248,9 +310,11 @@ export class Ground {
 
   update(camera: THREE.Vector3, dt: number) {
     this.time.value += dt;
-    for (const c of this.chunks) {
-      const near = Math.hypot(c.x - camera.x, c.z - camera.z) < 260;
-      c.near.visible = near; c.far.visible = !near;
+    for (const q of this.squares.values()) {
+      let some = false;
+      for (const c of q.patches) { const near = Math.hypot(c.x - camera.x, c.z - camera.z) < NEAR; c.near.visible = near; c.far.visible = !near; some ||= near; }
+      // A tile that is far as a whole is drawn at once: with a town of tiles the number of draw calls decides the frame time.
+      if (q.all) { q.all.visible = !some; if (!some) for (const c of q.patches) c.far.visible = false; }
     }
   }
 }

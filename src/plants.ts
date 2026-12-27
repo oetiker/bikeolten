@@ -239,10 +239,10 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
       ${PLACE}
-      varying vec3 vN, vW, vTint, vLamp; varying float vShade, vFar;
+      varying vec3 vN, vW, vEye, vTint, vLamp; varying float vShade, vFar;
       void main(){
         vec3 w = place(1.); vec4 mvPosition = viewMatrix * vec4(w, 1.); gl_Position = projectionMatrix * mvPosition;
-        vW = w; vFar = -mvPosition.z; vShade = fract(info.w) * 2.;
+        vW = w; vEye = w - cameraPosition; vFar = -mvPosition.z; vShade = fract(info.w) * 2.;
         mat3 turn = mat3(instanceMatrix); vN = normalize(turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]))));
         bool wood = vLayer > 5.5;
         // Every card has its own shade of green, some a little yellower.
@@ -263,7 +263,8 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
       #include <lights_pars_begin>
       #include <fog_pars_fragment>
       uniform sampler2DArray leaves; uniform vec3 wallSun, wallSoft, skyDir;
-      varying vec2 vUv_; flat varying float vLayer; varying vec3 vN, vW, vTint, vLamp; varying float vShade, vFar;
+      varying vec2 vUv_; flat varying float vLayer; varying vec3 vN, vW, vEye, vTint, vLamp; // vEye: from the camera, for differences between pixels
+      varying float vShade, vFar;
       #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
         uniform sampler2DShadow sunShadowMap[NUM_SUN_LIGHT_SHADOWS]; uniform mat4 sunShadowMatrix[NUM_SUN_LIGHT_SHADOWS * 2]; uniform vec4 sunShadowCascade[NUM_SUN_LIGHT_SHADOWS * 2];
         // Two reads instead of the usual five or ten: leaves are too small for a soft edge to matter.
@@ -279,11 +280,11 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
         float sunlit(vec3 n){ return 1.; }
       #endif
       void main(){
-        vec4 t = texture(leaves, vec3(vUv_, vLayer)); vec3 V = normalize(cameraPosition - vW), N = normalize(vN);
+        vec4 t = texture(leaves, vec3(vUv_, vLayer)); vec3 V = -normalize(vEye), N = normalize(vN);
         bool card = vLayer < 3.5, wood = vLayer > 5.5; float a = 1.;
         // Smaller mip levels blur the gaps into the leaves; raising alpha keeps the crown as dense as it is close by.
         vec2 e = vec2(length(dFdx(vUv_)), length(dFdy(vUv_))) * 512.; float lod = max(0., log2(max(e.x, e.y)));
-        vec3 g = cross(dFdx(vW), dFdy(vW)); float edge = abs(dot(g, V)) / max(length(g), 1e-9);
+        vec3 g = cross(dFdx(vEye), dFdy(vEye)); float edge = abs(dot(g, V)) / max(length(g), 1e-9);
         float raw = t.a * (1. + lod * .2) * (card ? smoothstep(.1, .42, edge) : 1.), soft = max(fwidth(raw), .02);
         if (card) { a = saturate((raw - .45) / soft + .5); if (a < .05) discard; }
         vec3 col = t.rgb * vTint, L = skyDir; float s = sunlit(N), nl = dot(N, L), up = .62 + .38 * N.y; vec3 c;

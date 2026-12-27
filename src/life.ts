@@ -98,7 +98,7 @@ export class Life {
   readonly trainWindows = new THREE.MeshStandardMaterial({ color: 0x15191d, roughness: 0.15, emissive: 0xffd9a0, emissiveIntensity: 0 });
 
   constructor(private world: World) {
-    const rnd = this.rnd, roads = world.data.roads;
+    const rnd = this.rnd, roads = world.near;
     const drive = new Net(roads.filter(r => ['primary', 'secondary', 'tertiary', 'unclassified', 'residential'].includes(r.k)), rnd, true);
     const main = drive.roads.filter(r => r.p.length > 18);
     const starts: [Road, number, Net][] = [];
@@ -126,8 +126,9 @@ export class Life {
     const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this.swans = new Fleet(model(piece(new THREE.SphereGeometry(0.3, 12, 8).scale(0.75, 0.6, 1.35), 0xf6f5ef, 0, 0.12), piece(tube(0.045, 0.06, 0.55), 0xf6f5ef, 0, 0.45, 0.36, 0.2),
       piece(new THREE.SphereGeometry(0.08, 8, 6), 0xf6f5ef, 0, 0.74, 0.45), piece(new THREE.ConeGeometry(0.03, 0.13, 6), 0xe07a1f, 0, 0.72, 0.56, Math.PI / 2)), 26, null, cloth);
+    const [minX, minZ, maxX, maxZ] = world.data.core;
     for (let tries = 0; this.swim.length < 26 && tries < 60000; tries++) {
-      const x = world.minX + rnd() * (world.maxX - world.minX), z = world.minZ + rnd() * (world.maxZ - world.minZ);
+      const x = minX + rnd() * (maxX - minX), z = minZ + rnd() * (maxZ - minZ);
       if ([-7, 0, 7].every(a => [-7, 0, 7].every(b => world.inWater(x + a, z + b)))) this.swim.push({ x, z, a: rnd() * 6 });
     }
     this.group.add(this.swans.mesh);

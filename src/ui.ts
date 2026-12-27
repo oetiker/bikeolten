@@ -1,21 +1,25 @@
 import * as THREE from 'three';
+import { TILE, type Tile } from './tile';
 import type { World } from './world';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const LAND = '#e6e4d4';
 const STORE = 'velo-olten-funde';
 const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'],
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
 
 export class Ui {
   readonly found = new Set<string>();
-  private atlas: HTMLCanvasElement;
+  /** The map; places that were not loaded yet show only their streets. */
+  private atlas: HTMLCanvasElement; private scale: number;
   private toastTimer = 0;
   private bubbles: { el: HTMLElement; at: THREE.Vector3; left: number }[] = [];
   private mini = $<HTMLCanvasElement>('mini').getContext('2d')!;
 
   constructor(private world: World) {
     try { for (const n of JSON.parse(localStorage.getItem(STORE) ?? '[]')) this.found.add(String(n)); } catch { /* a broken entry just means starting over */ }
-    this.atlas = this.drawMap();
+    this.scale = Math.max(world.maxX - world.minX, world.maxZ - world.minZ) > 2500 ? 1 / 3 : 1;
+    this.atlas = this.drawMap(); for (const t of world.loaded) this.paint(t);
     const keys = $('keys');
     for (const [k, t] of KEYS) { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); keys.append(d); }
     for (const b of document.querySelectorAll<HTMLElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close();
@@ -24,21 +28,25 @@ export class Ui {
 
   private drawMap(): HTMLCanvasElement {
     const w = this.world, c = document.createElement('canvas');
-    c.width = w.maxX - w.minX; c.height = w.maxZ - w.minZ;
+    c.width = Math.ceil((w.maxX - w.minX) * this.scale); c.height = Math.ceil((w.maxZ - w.minZ) * this.scale);
     const g = c.getContext('2d')!;
-    const img = new ImageData(c.width, c.height); // filled here: reading back from the canvas would wait for the graphics card
-    for (let z = 0; z < c.height; z++) for (let x = 0; x < c.width; x++) {
-      const k = (z * c.width + x) * 4, wx = w.minX + x + 0.5, wz = w.minZ + z + 0.5;
-      const color = w.inWater(wx, wz) ? [120, 176, 200] : w.blocked(wx, wz) ? [188, 172, 150] : [230, 228, 212];
-      img.data[k] = color[0]; img.data[k + 1] = color[1]; img.data[k + 2] = color[2]; img.data[k + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    g.translate(-w.minX, -w.minZ); g.lineCap = g.lineJoin = 'round';
+    g.scale(this.scale, this.scale); g.translate(-w.minX, -w.minZ); g.lineCap = g.lineJoin = 'round';
     const line = (p: number[], width: number, color: string) => { g.beginPath(); for (let i = 0; i < p.length; i += 3) g.lineTo(p[i], p[i + 2]); g.lineWidth = width; g.strokeStyle = color; g.stroke(); };
     for (const r of w.data.rails) line(r.p, 1.5, '#8a8580');
     for (const r of w.data.roads) if (r.t) { g.lineCap = 'butt'; g.setLineDash([5, 4]); line(r.p, r.w * 0.7, '#6f7880'); g.setLineDash([]); g.lineCap = 'round'; } // tunnels grey and dashed
     else line(r.p, Math.max(2, r.w), ['primary', 'secondary'].includes(r.k) ? '#f3cf7a' : r.k === 'pedestrian' ? '#f3d9cf' : '#fff');
     return c;
+  }
+
+  /** Puts water and houses of a tile below the streets of the map. */
+  paint(t: Tile) {
+    const w = this.world, size = TILE * this.scale, img = new ImageData(TILE, TILE), data = new Uint32Array(img.data.buffer), c = document.createElement('canvas'), g = this.atlas.getContext('2d')!;
+    for (let z = 0; z < TILE; z++) for (let x = 0; x < TILE; x++) {
+      const k = z * TILE + x, solid = t.solid[(2 * z + 1) * TILE / 4 + (2 * x + 1 >> 3)] >> (2 * x + 1 & 7) & 1;
+      data[k] = t.wet[k] & 1 ? 0xffc8b078 : solid ? 0xff96acbc : 0xffd4e4e6;
+    }
+    c.width = c.height = TILE; c.getContext('2d')!.putImageData(img, 0, 0);
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-over'; g.drawImage(c, (t.x0 - w.minX) * this.scale, (t.z0 - w.minZ) * this.scale, size, size); g.restore();
   }
 
   private marks(g: CanvasRenderingContext2D, size: number) {
@@ -77,9 +85,10 @@ export class Ui {
   openMap(p: THREE.Vector3, jump: (x: number, z: number) => void) {
     const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map');
     c.width = this.atlas.width; c.height = this.atlas.height;
-    g.drawImage(this.atlas, 0, 0); g.translate(-w.minX, -w.minZ); this.marks(g, 11);
-    g.beginPath(); g.arc(p.x, p.z, 13, 0, 7); g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
-    c.onclick = e => { const r = c.getBoundingClientRect(); d.close(); jump(w.minX + (e.clientX - r.left) / r.width * c.width, w.minZ + (e.clientY - r.top) / r.height * c.height); };
+    const k = c.width / 1640 / this.scale; // marks stay as large as on the map of the old town
+    g.fillStyle = LAND; g.fillRect(0, 0, c.width, c.height); g.drawImage(this.atlas, 0, 0); g.scale(this.scale, this.scale); g.translate(-w.minX, -w.minZ); this.marks(g, 11 * k);
+    g.beginPath(); g.arc(p.x, p.z, 13 * k, 0, 7); g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4 * k; g.strokeStyle = '#fff'; g.stroke();
+    c.onclick = e => { const r = c.getBoundingClientRect(); d.close(); jump(w.minX + (e.clientX - r.left) / r.width * c.width / this.scale, w.minZ + (e.clientY - r.top) / r.height * c.height / this.scale); };
     d.showModal();
   }
 
@@ -97,7 +106,7 @@ export class Ui {
     const g = this.mini, k = 1.15;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#dfe3d6'; g.fillRect(0, 0, 360, 360);
     g.translate(180, 180); g.scale(k, k); g.rotate(heading + Math.PI); g.translate(-p.x, -p.z);
-    g.drawImage(this.atlas, this.world.minX, this.world.minZ); this.marks(g, 9);
+    g.fillStyle = LAND; g.fillRect(this.world.minX, this.world.minZ, this.world.maxX - this.world.minX, this.world.maxZ - this.world.minZ); g.drawImage(this.atlas, this.world.minX, this.world.minZ, this.atlas.width / this.scale, this.atlas.height / this.scale); this.marks(g, 9);
     g.setTransform(1, 0, 0, 1, 180, 180); g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath();
     g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
     const v = new THREE.Vector3();

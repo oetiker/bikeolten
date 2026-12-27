@@ -16,10 +16,11 @@ import { Post } from './post';
 import { HOURS, Sky, type Hour } from './sky';
 import { Street } from './street';
 import { loadTextures } from './textures';
+import { TILE } from './tile';
+import { Tiles, loadWorld } from './tiles';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
 import { Ui } from './ui';
-import { World } from './world';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
@@ -27,21 +28,26 @@ const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing t
 async function main() {
   const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search);
   const bar = $('bar').firstElementChild as HTMLElement;
+  // Development: another world, for example ?world=dev/whole/world.
+  const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
   // The graphics card wakes up while the files are on their way.
-  const loading = Promise.all([World.load(s => { bar.style.width = s * 80 + '%'; }), loadTextures()]);
+  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 80 + '%'; }), loadTextures()]);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const [world] = await loading;
+  const [{ world, fetcher }] = await loading;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
   let ratio = Math.min(devicePixelRatio, 2);
   const post = new Post(renderer);
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
 
-  const sky = new Sky(scene, renderer), ground = new Ground(world), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
+  const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world), input = new Input(canvas);
+  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature]); tiles.onLoad = t => ui.paint(t);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group);
+
+  buildings.facades([...world.loaded]); tiles.finish();
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });
@@ -74,9 +80,18 @@ async function main() {
   };
   quality(params.has('q') ? THREE.MathUtils.clamp(Number(params.get('q')), 0, 2) : 2);
 
-  const put = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
-  let snap = true;
-  put(Number(params.get('x') ?? START.x), Number(params.get('z') ?? START.z));
+  let snap = true, away = false;
+  const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
+  const put = (x: number, z: number, y?: number) => {
+    if (away) return;
+    if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - bike.position.x, z - bike.position.z) < 200)) { place(x, z, y); return; }
+    // A jump to a part of the town that has to be fetched first: the picture fades until it is there.
+    away = true; document.body.classList.add('away'); ui.toast('Olten wird nachgeladen', 'Einen Moment, bitte.', 8);
+    void tiles.visit(x, z).then(there => { if (there) place(x, z, y); else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
+  };
+  const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
+  if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
+  place(first.x, first.z);
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
   if (params.has('h')) bike.heading = Number(params.get('h'));
 
@@ -109,6 +124,7 @@ async function main() {
     if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
     else if (e === 'crash') sound.bump(strength);
     else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1)} Sekunden in der Luft`, 1.8); }
+    else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Olten wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
     else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden.', 2.5); }
   };
   life.onGreet = (text, at) => ui.bubble(text, at);
@@ -138,12 +154,12 @@ async function main() {
   const frame = (dt: number) => {
     t += dt; edge -= dt; bumped -= dt;
     const open = document.querySelector('dialog[open]') !== null;
-    if (playing && !open) {
+    if (playing && !open && !away) {
       bike.update(dt, input.read());
       if (bike.isStuck) { ui.toast('Festgefahren?', 'Mit R geht es zurück auf die Strasse.', 2); bike.speed = 0; }
       for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - bike.position.x, f[4] - bike.position.z) < 3.4 && Math.abs(f[3] - bike.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
     }
-    if (!open && life.update(dt, bike.position) && bumped <= 0 && playing) {
+    if (!open && !away && life.update(dt, bike.position) && bumped <= 0 && playing) {
       bumped = 1.5; sound.bump(5); bike.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
     }
     for (const { f, g } of finds) { g.visible = !ui.found.has(f[0]); g.children[0].rotation.y = t * 1.4; g.children[0].position.y = 0.35 + Math.sin(t * 2) * 0.12; }
@@ -166,9 +182,12 @@ async function main() {
     matter.cave.value.set(gloom, lampLight); bike.light.intensity = Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
     tunnels.update(camera.position, bike, bike.light.intensity / 60);
     if (headlamp) {
-      const near = (world.data.objects.lamp ?? []).map(l => [Math.hypot(l[0] - bike.position.x, l[2] - bike.position.z), l] as const).sort((x, y) => x[0] - y[0]);
+      const { x, z } = bike.position, near: (readonly [number, number[]])[] = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const l of world.tile(x + a * TILE, z + b * TILE)?.objects.lamp ?? []) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
+      near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
+    if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
     contact.update(bike, world);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
@@ -190,7 +209,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren';
-  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async () => (await import('./robot')).robot(world), leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async () => (await import('./robot')).robot(world), leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h]); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[]) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to)] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

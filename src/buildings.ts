@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { Facades } from './facade';
+import { Facades, type Town } from './facade';
 import { GLASS, SKY, light } from './glass';
-import { occlude } from './kit';
+import { Pace, occlude } from './kit';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
+import type { Layer, Tile } from './tile';
+import { show } from './tiles';
 import type { World } from './world';
 
 const SHUTTERS = [0x4f6b52, 0x6b3b2c, 0x7c8a8f, 0x3f5666, 0x8a6b46, 0x5b6f4a];
@@ -18,44 +20,73 @@ vec3 unpack(int c){ return pow(vec3(c >> 11 & 31, c >> 5 & 63, c & 31) / vec3(31
 float rect(vec2 p, vec2 half_, float w){ vec2 d = abs(p) - half_; return edge(max(d.x, d.y), w); }
 `;
 
-export class Buildings {
+export class Buildings implements Layer {
   readonly group = new THREE.Group();
+  private meshes = new Map<Tile, THREE.Mesh[]>();
+  /** Town numbers of the houses that src/facade.ts draws. */
+  private detailed: ReadonlySet<number> = new Set();
+  private walls = this.wallMaterial(); private roofs = this.roofMaterial();
+  /** Rectangles around the tunnels, where cellars must not hang into the tube. */
+  private bored: number[][];
 
-  constructor(world: World) {
-    const list = world.data.buildings, detailed = new Facades(world);
-    this.group.add(detailed.group);
-    const all = world.array('wallId'), keep = new Uint32Array(all.length), plain = Uint8Array.from(list, (_, i) => detailed.ids.has(i) ? 0 : 1); let n = 0;
+  constructor(private world: World) {
+    this.bored = world.bores.all.map(t => { const x = t.p.filter((_, i) => i % 3 === 0), z = t.p.filter((_, i) => i % 3 === 2); return [Math.min(...x) - 24, Math.min(...z) - 24, Math.max(...x) + 24, Math.max(...z) + 24]; });
+  }
+
+  /**
+   * Builds the fronts with real geometry, once and before the first `attach`: they look at the walls across tile borders, so they need
+   * all their tiles together. Takes the signs that hang on them out of the tiles.
+   */
+  facades(tiles: Tile[]) {
+    const own = tiles.filter(t => t.buildings.some(b => b[4]?.[7])), some = tiles.filter(t => own.some(o => Math.abs(o.i - t.i) < 2 && Math.abs(o.j - t.j) < 2));
+    const town = merge(some), all = town.signs, fronts = new Facades(this.world, town), left = new Set(town.signs);
+    if (left.size < all.length) for (const t of some) t.signs = t.signs.filter(s => left.has(s));
+    this.detailed = fronts.ids; this.group.add(fronts.group);
+  }
+
+  *attach(tile: Tile): Generator<void> {
+    const { buildings: list, houseId, wallId: all, roofId } = tile, pace = new Pace(), { base } = this.world.data; this.meshes.set(tile, []);
+    const plain = Uint8Array.from(houseId, id => this.detailed.has(id) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
     for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff]) keep[n++] = i;
-    const pick = <T extends Uint16Array | Int16Array | Uint8Array>(a: T, size: number) => {
-      const out = new (a.constructor as new (n: number) => T)(n * size);
-      for (let to = 0; to < n; to++) for (let k = 0, from = keep[to] * size; k < size; k++) out[to * size + k] = a[from + k];
-      return out;
-    };
-    const wallId = pick(all, 1);
-    const color = new Uint8Array(n * 4), extra = new Uint8Array(n * 4), looks = new Uint16Array(n * 4);
-    /** Corners of one wall or roof follow each other and share their colours: takes over those of the corner before. */
-    const again = (i: number, ...to: (Uint8Array | Uint16Array)[]) => { for (const a of to) for (let k = i * 4; k < i * 4 + 4; k++) a[k] = a[k - 4]; };
-    for (let i = 0; i < n; i++) {
-      if (i && wallId[i] === wallId[i - 1]) { again(i, color, extra, looks); continue; }
-      const id = wallId[i] & 0x7fff, [c, , style, front, look] = list[id], s = look && look[4] >= 0 ? look[4] : SHUTTERS[id % SHUTTERS.length];
-      color.set([c >> 16, c >> 8 & 255, c & 255, style], i * 4);
-      extra.set([s >> 16, s >> 8 & 255, s & 255, front | wallId[i] >> 15 << 1 | (id * 37 & 63) << 2], i * 4);
-      if (look) looks.set([look[0] | (look[4] >= 0 ? 8 : 0) | look[3] << 4, Math.round(look[1] * 20) << 8 | Math.round(look[2] * 50), pack(look[5]), pack(look[6])], i * 4);
+    if (n) {
+      const at = new Int16Array(n * 3), face = new Uint16Array(n * 4), side = new Int16Array(n * 2), color = new Uint8Array(n * 4), extra = new Uint8Array(n * 4), looks = new Uint16Array(n * 4);
+      /** Corners of one wall follow each other and share their colours: takes over those of the corner before. */
+      const again = (i: number, ...to: (Uint8Array | Uint16Array)[]) => { for (const a of to) for (let k = i * 4; k < i * 4 + 4; k++) a[k] = a[k - 4]; };
+      for (let i = 0; i < n; i++) {
+        const from = keep[i], wall = all[from];
+        for (let k = 0; k < 3; k++) at[i * 3 + k] = tile.wallPos[from * 3 + k];
+        for (let k = 0; k < 4; k++) face[i * 4 + k] = tile.wallInfo[from * 4 + k];
+        if (!(i & 1023)) yield* pace.rest();
+        if (i && wall === all[keep[i - 1]]) { again(i, color, extra, looks); continue; }
+        // Colours follow the number in the whole town, so they do not depend on the tiles.
+        const [c, , style, front, look] = list[wall & 0x7fff], id = houseId[wall & 0x7fff], s = look && look[4] >= 0 ? look[4] : SHUTTERS[id % SHUTTERS.length];
+        color.set([c >> 16, c >> 8 & 255, c & 255, style], i * 4);
+        extra.set([s >> 16, s >> 8 & 255, s & 255, front | wall >> 15 << 1 | (id * 37 & 63) << 2], i * 4);
+        if (look) looks.set([look[0] | (look[4] >= 0 ? 8 : 0) | look[3] << 4, Math.round(look[1] * 20) << 8 | Math.round(look[2] * 50), pack(look[5]), pack(look[6])], i * 4);
+      }
+      yield* pace.rest();
+      this.lift(at, tile);
+      yield* pace.rest();
+      // Horizontal direction across each wall, twice the area long before it is cut to 1.
+      for (let i = 0; i < n; i += 3) {
+        const p = i * 3, ax = at[p + 3] - at[p], ay = at[p + 4] - at[p + 1], az = at[p + 5] - at[p + 2], bx = at[p + 6] - at[p], by = at[p + 7] - at[p + 1], bz = at[p + 8] - at[p + 2];
+        const x = ay * bz - az * by, z = ax * by - ay * bx, l = Math.hypot(x, z) || 1, nx = Math.round(x / l * 32767), nz = Math.round(z / l * 32767);
+        for (let k = i * 2; k < i * 2 + 6; k += 2) { side[k] = nx; side[k + 1] = nz; }
+      }
+      yield* pace.rest();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('face', new THREE.BufferAttribute(face, 4)); g.setAttribute('side', new THREE.BufferAttribute(side, 2, true));
+      g.setAttribute('paint', new THREE.BufferAttribute(color, 4)); g.setAttribute('trim', new THREE.BufferAttribute(extra, 4)); g.setAttribute('look', new THREE.BufferAttribute(looks, 4));
+      this.add(tile, g, this.walls, base);
+      yield;
     }
-    const walls = new THREE.BufferGeometry();
-    const at = pick(world.array('wallPos'), 3); world.bores.lift(at, 0.05, world.data.base, (x, z) => world.terrain(x, z));
-    walls.setAttribute('position', new THREE.BufferAttribute(at, 3));
-    walls.setAttribute('face', new THREE.BufferAttribute(pick(world.array('wallInfo'), 4), 4));
-    walls.setAttribute('paint', new THREE.BufferAttribute(color, 4));
-    walls.setAttribute('trim', new THREE.BufferAttribute(extra, 4));
-    walls.setAttribute('look', new THREE.BufferAttribute(looks, 4));
-    this.add(walls, this.wallMaterial(world.data.base), world.data.base);
 
-    const roofId = world.array('roofId'), m = roofId.length, tint = new Uint8Array(m * 4), under = new Uint8Array(m * 4);
-    const hsl = { h: 0, s: 0, l: 0 }, c = new THREE.Color();
+    const m = roofId.length; if (!m) return;
+    const tint = new Uint8Array(m * 4), under = new Uint8Array(m * 4), hsl = { h: 0, s: 0, l: 0 }, c = new THREE.Color(), late = new Pace();
     for (let i = 0; i < m; i++) {
-      if (i && roofId[i] === roofId[i - 1]) { again(i, tint, under); continue; }
-      const [, roof, style, , look] = list[roofId[i]], soffit = look?.[7]?.soffit ?? [0xb9ab92, 0x8b7256, 0xcfc8b8, 0x9a8468][roofId[i] * 7 % 4];
+      if (!(i & 1023)) yield* late.rest();
+      if (i && roofId[i] === roofId[i - 1]) { for (let k = i * 4; k < i * 4 + 4; k++) { tint[k] = tint[k - 4]; under[k] = under[k - 4]; } continue; }
+      const [, roof, style, , look] = list[roofId[i]], soffit = look?.[7]?.soffit ?? [0xb9ab92, 0x8b7256, 0xcfc8b8, 0x9a8468][houseId[roofId[i]] * 7 % 4];
       under.set([soffit >> 16, soffit >> 8 & 255, soffit & 255, 0], i * 4);
       c.setHex(roof).getHSL(hsl, THREE.SRGBColorSpace);
       // Aerial colours are washed out by haze; bring the tiles back.
@@ -63,36 +94,50 @@ export class Buildings {
       const hex = c.getHex(THREE.SRGBColorSpace);
       tint.set([hex >> 16, hex >> 8 & 255, hex & 255, style], i * 4);
     }
-    const roofs = new THREE.BufferGeometry();
-    roofs.setAttribute('position', new THREE.BufferAttribute(world.array('roofPos'), 3));
-    roofs.setAttribute('paint', new THREE.BufferAttribute(tint, 4));
-    roofs.setAttribute('under', new THREE.BufferAttribute(under, 4));
-    const { tile, plane } = roofPlanes(world.array('roofPos'), roofId);
-    roofs.setAttribute('tile', new THREE.BufferAttribute(tile, 2)); roofs.setAttribute('plane', new THREE.BufferAttribute(plane, 3, true));
-    this.add(roofs, this.roofMaterial(world.data.base), world.data.base);
+    const planes = yield* roofPlanes(tile.roofPos, roofId, late);
+    yield* late.rest();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(tile.roofPos, 3)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
+    g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(planes.plane, 3, true));
+    this.add(tile, g, this.roofs, base);
   }
 
-  private add(g: THREE.BufferGeometry, material: THREE.Material, base: number) {
-    const mesh = new THREE.Mesh(g, material);
-    mesh.scale.setScalar(0.05);
-    mesh.position.y = base;
-    mesh.frustumCulled = false;
+  detach(tile: Tile) {
+    for (const mesh of this.meshes.get(tile) ?? []) { this.group.remove(mesh); mesh.geometry.dispose(); }
+    this.meshes.delete(tile);
+  }
+
+  /** `Bores.lift` for corners measured from the middle of a tile. */
+  private lift(at: Int16Array, tile: Tile) {
+    const ox = tile.cx * 20, oz = tile.cz * 20; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < at.length; i += 3) { const x = at[i], z = at[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    if (!this.bored.some(b => (x1 + ox) * 0.05 >= b[0] && (x0 + ox) * 0.05 <= b[2] && (z1 + oz) * 0.05 >= b[1] && (z0 + oz) * 0.05 <= b[3])) return;
+    const town = Int32Array.from(at, (v, i) => v + (i % 3 === 0 ? ox : i % 3 === 2 ? oz : 0));
+    this.world.bores.lift(town, 0.05, this.world.data.base, (x, z) => this.world.terrain(x, z));
+    for (let i = 1; i < at.length; i += 3) at[i] = town[i];
+  }
+
+  private add(tile: Tile, g: THREE.BufferGeometry, material: THREE.Material, base: number) {
+    const mesh = new THREE.Mesh(g, material), p = g.getAttribute('position').array, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { const v = p[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    g.boundingSphere = new THREE.Box3(new THREE.Vector3(...lo), new THREE.Vector3(...hi)).getBoundingSphere(new THREE.Sphere());
+    mesh.scale.setScalar(0.05); mesh.position.set(tile.cx, base, tile.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
     mesh.castShadow = mesh.receiveShadow = true;
     occlude(mesh);
-    this.group.add(mesh);
+    this.meshes.get(tile)!.push(mesh); this.group.add(mesh); show(mesh);
   }
 
-  private wallMaterial(base: number): THREE.Material {
+  private wallMaterial(): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, light, textures, { grainMap: { value: grain() } });
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-          attribute vec4 face, paint, trim, look; flat varying ivec4 vLook; varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; varying vec3 vW, vEye;`)
+          attribute vec4 face, paint, trim, look; attribute vec2 side; flat varying vec2 vSide; flat varying ivec4 vLook; varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; varying vec3 vW, vEye;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vFace = face * .01; vPaint = paint.rgb / 255.; vTrim = trim.rgb / 255.; vKind = ivec2(paint.a + .5, trim.a + .5); vY = position.y * .05; vLook = ivec4(look + .5); vW = (modelMatrix * vec4(position, 1.)).xyz; vEye = vW - cameraPosition;`);
+          vFace = face * .01; vPaint = paint.rgb / 255.; vTrim = trim.rgb / 255.; vKind = ivec2(paint.a + .5, trim.a + .5); vY = position.y * .05; vLook = ivec4(look + .5); vW = (modelMatrix * vec4(position, 1.)).xyz; vEye = position * .05 + (modelMatrix[3].xyz - cameraPosition); vSide = side;`);
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; flat varying ivec4 vLook; varying vec3 vW, vEye; ${FACADE} ${SKY} ${GLASS} ${SURFACE}
+          varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; flat varying ivec4 vLook; flat varying vec2 vSide; varying vec3 vW, vEye; ${FACADE} ${SKY} ${GLASS} ${SURFACE}
           float glass = 0.; vec3 glow = vec3(0.); Pane view; vec2 bend = vec2(0.); vec3 wn; vec2 onW;`)
         .replace('#include <color_fragment>', /* glsl */`
           int style = vKind.x; bool front = (vKind.y & 1) == 1, party = (vKind.y & 2) == 2; float seed = float(vKind.y >> 2);
@@ -100,9 +145,10 @@ export class Buildings {
           vec3 paint = pow(vPaint, vec3(2.2)), trim = pow(vTrim, vec3(2.2));
           float aa = max(length(fwidth(vec2(u, v))) * .7, .004), far = smoothstep(.25, 1.1, aa);
           // The winding of the walls is not reliable: the side that faces the camera is the outside.
-          // Measured from the camera: differences of world coordinates are too coarse and make reflections flicker.
-          wn = cross(dFdx(vEye), dFdy(vEye)); wn = normalize(vec3(wn.x, 0., wn.z) + 1e-6); if (dot(wn, vEye) > 0.) wn = -wn;
-          onW = onWall(vW, wn); float px = max(length(fwidth(onW)), 1e-4);
+          // Its direction comes with the corners: found from differences between pixels it would shake, and with it, kilometres from ORIGIN, the
+          // place on the wall. Such differences are also taken from vEye, measured from the camera, because world coordinates are too coarse.
+          wn = normalize(vec3(vSide.x, 0., vSide.y) + 1e-6); if (dot(wn, vEye) > 0.) wn = -wn;
+          onW = onWall(vW, wn); float px = max(length(fwidth(onWall(vEye, wn))), 1e-4);
           vec3 col = plaster(paint, onW, v, H - v, px); bend = (texture2D(grainMap, onW / 1.1).rg - .5) * .3 * (1. - smoothstep(.004, .03, px)) + trowel(onW) * 1.1;
           if (style == 1 || style == 0) col = mix(col, paint * .62, edge(v - .55, aa));
           if (style == 5 || style == 6) {
@@ -158,7 +204,7 @@ export class Buildings {
             }
             col = mix(col, real ? unpack(vLook.z) : style == 1 ? vec3(.46, .42, .36) : vec3(.7, .69, .66), frame);
             vec3 pane_ = trim * .6; vec3 eye = vEye;
-            float body = arch ? size.y + size.x * .5 : size.y, up = arch ? size.x * .5 : 0.; vec2 q2 = vec2(at.x * (dot(vec2(wn.z, -wn.x), vec2(dFdx(vW.x), dFdx(vW.z)) * dFdx(u) + vec2(dFdy(vW.x), dFdy(vW.z)) * dFdy(u)) < 0. ? -1. : 1.), at.y - up);
+            float body = arch ? size.y + size.x * .5 : size.y, up = arch ? size.x * .5 : 0.; vec2 q2 = vec2(at.x * (dot(vec2(wn.z, -wn.x), vec2(dFdx(vEye.x), dFdx(vEye.z)) * dFdx(u) + vec2(dFdy(vEye.x), dFdy(vEye.z)) * dFdy(u)) < 0. ? -1. : 1.), at.y - up);
             if (!door && shown && hole > 0.) {
               view = pane(vec3(dot(eye, vec3(wn.z, 0., -wn.x)), eye.y, -dot(eye, wn)), q2, vec2(size.x, body), vec4(max(bw, 2. * size.x + .3), max(ch, 2. * body + .3), 3. + 2. * r, shop || arch ? body + .1 : .85 + body), seed * 3.1 + cell.x * 2.7 + cell.y * 7.3, shop || arch ? 1. + step(.75, r) : 0., vW, wn, 11., vW.y - v);
               pane_ = view.veil * view.cover * .8;
@@ -188,17 +234,16 @@ export class Buildings {
           #include <opaque_fragment>`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow;');
     };
-    void base;
     return m;
   }
 
-  private roofMaterial(base: number): THREE.Material {
+  private roofMaterial(): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, textures);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 paint, under; attribute vec3 plane; attribute vec2 tile; varying vec3 vPaint, vP, vUnder; varying vec2 vTile; flat varying vec3 vPlane;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint.rgb / 255.; vUnder = under.rgb / 255.; vP = position * .05; vTile = tile; vPlane = plane;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPaint, vP, vUnder; varying vec2 vTile; flat varying vec3 vPlane; uniform sampler2D tileMap, asphaltMap; vec3 lean = vec3(0.); float rough = .9; ${FACADE}`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 paint, under; attribute vec3 plane; attribute vec2 tile; varying vec3 vPaint, vEye, vUnder; varying vec2 vTile; flat varying vec3 vPlane;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint.rgb / 255.; vUnder = under.rgb / 255.; vEye = position * .05 + (modelMatrix[3].xyz - cameraPosition); vTile = tile; vPlane = plane;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPaint, vEye, vUnder; varying vec2 vTile; flat varying vec3 vPlane; uniform sampler2D tileMap, asphaltMap; vec3 lean = vec3(0.); float rough = .9; ${FACADE}`)
         .replace('#include <color_fragment>', /* glsl */`
           vec3 n = normalize(vPlane); float steep = length(n.xz);
           vec3 col = pow(vPaint, vec3(2.2));
@@ -208,7 +253,7 @@ export class Buildings {
             vec3 T = normalize(vec3(n.z, 0., -n.x)); lean = ((k.r - .5) * T + (k.g - .5) * cross(n, T)) * 1.7; rough = .8;
           } else col *= mix(1., texture2D(asphaltMap, vTile / 1.6).b * texture2D(asphaltMap, vTile / 9.).b * 4., .5); // gravel
           // Seen from below: the boarded underside of the eaves with its rafters.
-          if (dot(cameraPosition - vec3(0., ${base.toFixed(1)}, 0.) - vP, n) < 0. && n.y > .15) {
+          if (dot(vEye, n) > 0. && n.y > .15) {
             vec2 b = vTile; lean = vec3(0.); rough = .9;
             float seen = 1. - smoothstep(.02, .12, fwidth(b.y)), board = abs(fract(b.y / .19) - .5) * 2., beam = abs(fract(b.x / .8) - .5) * .8;
             col = pow(vUnder, vec3(2.2)) * (.72 + .14 * h1(vec2(floor(b.y / .19), 3.))) * (1. - .4 * smoothstep(.9, .97, board) * seen);
@@ -226,7 +271,7 @@ export class Buildings {
  * Directions of the roof planes and positions on them in metres: along the eaves and up the slope. Triangles of a building
  * that face almost the same way share one direction, or the rows of tiles would break along every triangle.
  */
-function roofPlanes(pos: ArrayLike<number>, id: ArrayLike<number>) {
+function* roofPlanes(pos: ArrayLike<number>, id: ArrayLike<number>, pace: Pace): Generator<void, { tile: Float32Array<ArrayBuffer>; plane: Int16Array<ArrayBuffer> }> {
   const n = id.length, tile = new Float32Array(n * 2), plane = new Int16Array(n * 3);
   let house = -1, ox = 0, oy = 0, oz = 0, first = 0, groups: { x: number; y: number; z: number; list: number[] }[] = [];
   const flush = () => {
@@ -241,7 +286,7 @@ function roofPlanes(pos: ArrayLike<number>, id: ArrayLike<number>) {
     groups = [];
   };
   for (let i = 0; i < n; i += 3) {
-    if (id[i] !== house) { flush(); house = id[i]; first = i * 3; ox = pos[first]; oy = pos[first + 1]; oz = pos[first + 2]; }
+    if (id[i] !== house) { yield* pace.rest(); flush(); house = id[i]; first = i * 3; ox = pos[first]; oy = pos[first + 1]; oz = pos[first + 2]; }
     const d = (a: number, k: number) => pos[(i + a) * 3 + k] - pos[i * 3 + k];
     let x = d(1, 1) * d(2, 2) - d(1, 2) * d(2, 1), y = d(1, 2) * d(2, 0) - d(1, 0) * d(2, 2), z = d(1, 0) * d(2, 1) - d(1, 1) * d(2, 0);
     if (y < 0) { x = -x; y = -y; z = -z; }
@@ -250,4 +295,21 @@ function roofPlanes(pos: ArrayLike<number>, id: ArrayLike<number>) {
   }
   flush();
   return { tile, plane };
+}
+
+/** The houses of some tiles as src/facade.ts reads them. */
+function merge(tiles: Tile[]): Town {
+  const count = (of: (t: Tile) => ArrayLike<number>) => tiles.reduce((n, t) => n + of(t).length, 0), walls = count(t => t.wallId), roofs = count(t => t.roofId);
+  const town: Town = { buildings: [], signs: tiles.flatMap(t => t.signs), wallPos: new Int32Array(walls * 3), wallInfo: new Uint16Array(walls * 4), wallId: new Uint16Array(walls), roofPos: new Int32Array(roofs * 3), roofId: new Uint16Array(roofs) };
+  let w = 0, r = 0;
+  for (const t of tiles) {
+    const move = [t.cx * 20, 0, t.cz * 20], { houseId, wallPos, wallId, roofPos, roofId } = t;
+    t.buildings.forEach((b, k) => { town.buildings[houseId[k]] = b; });
+    for (let i = 0; i < wallPos.length; i++) town.wallPos[w * 3 + i] = wallPos[i] + move[i % 3];
+    for (let i = 0; i < roofPos.length; i++) town.roofPos[r * 3 + i] = roofPos[i] + move[i % 3];
+    town.wallInfo.set(t.wallInfo, w * 4);
+    for (const id of wallId) town.wallId[w++] = houseId[id & 0x7fff] | id & 0x8000;
+    for (const id of roofId) town.roofId[r++] = houseId[id];
+  }
+  return town;
 }

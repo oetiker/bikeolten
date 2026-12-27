@@ -105,7 +105,7 @@ export class Cyclists {
 
   /** Some stand at the edge of a street: alone with a phone, or two who chat. */
   private park(standing: Spot[]) {
-    const { world } = this, r = this.rnd, roads = world.data.roads.filter(q => ['pedestrian', 'living_street', 'residential', 'cycleway'].includes(q.k) && q.p.length > 9), kinds = [BIKE.city, BIKE.trekking, BIKE.electric, BIKE.city, BIKE.racing, BIKE.city, BIKE.cargo, BIKE.trekking];
+    const { world } = this, r = this.rnd, roads = world.near.filter(q => ['pedestrian', 'living_street', 'residential', 'cycleway'].includes(q.k) && q.p.length > 9), kinds = [BIKE.city, BIKE.trekking, BIKE.electric, BIKE.city, BIKE.racing, BIKE.city, BIKE.cargo, BIKE.trekking];
     let count = 0;
     for (let tries = 0; count < 9 && tries < 6000; tries++) {
       const road = roads[floor(r() * roads.length)], p = road.p, i = floor(r() * (p.length / 3 - 1)) * 3, k = r(), dx0 = p[i + 3] - p[i], dz0 = p[i + 5] - p[i + 2], l = hypot(dx0, dz0) || 1, flip = r() < 0.5 ? 1 : -1, dx = dx0 / l * flip, dz = dz0 / l * flip, pair = count % 3 === 0;

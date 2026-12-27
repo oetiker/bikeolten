@@ -1,0 +1,55 @@
+# World files in tiles
+
+`tools/build_world.py` computes the world in one piece and `tools/tiles.py` cuts it at the very end, so that there are no seams to mend. The game loads
+`public/world/town.bin` once and `public/world/t/<i>_<j>.bin` around the rider.
+
+**Grid.** A tile is 256 x 256 m, `i = floor(x / 256)`, `j = floor(z / 256)`, x east and z south of ORIGIN as everywhere. Its corner is (256 i, 256 j), its centre
+C = (256 i + 128, 256 j + 128). The box of the world need not be a multiple of 256: outside it a tile is filled (heights from the nearest cell, solid 1, masks 0),
+nothing is drawn there and `blocked` is true.
+
+**Container** (both kinds of file): gzip of `u4 n`, `n` bytes of JSON (UTF-8, padded with spaces so that 4 + n is a multiple of 4), then the arrays, each starting at
+a multiple of 4. `head.arrays[name] = [offset after the JSON, count, 'u1' | 'u2' | 'i2']`, little endian. A web server may already have unpacked it: check 1f 8b.
+
+**town.bin**: head = the fields of the former city.json (`base`, `step`, `mask`, `back`, `roads`, `rails`, `bridges`, `decks`, `tunnels`, `finds`, `castle`; all absolute
+coordinates) without `objects`, `signs`, `buildings`, plus
+- `box: [minX, minZ, maxX, maxZ]` of the world, `core: [minX, minZ, maxX, maxZ]` the area of the first version (-856, -728, 784, 816), loaded before the start
+- `tile: 256`, `tiles: [[i, j], ...]` all that exist, `houses`: number of houses
+- `far: {x0, z0, cols, rows, step: 16}`: coarse surface over the box, samples at cell centres; array `farHeight` u2 in cm above base; `farAerial` u1, a JPEG at 8 m per pixel over the same extent
+- arrays `backHeight`, `backColor` as before.
+
+**Tile**: head = `i`, `j`, `buildings` [[wall, roof, style, front, look?], ...] of this tile, `objects` {kind: [[x, y, z, ...], ...]} and `signs` in absolute coordinates.
+| array | type | content |
+|---|---|---|
+| `height` | u2 | 131 x 131, cm above base. Sample (r, c) sits at x = 256 i + (c - 1 + 0.5) * 2, z likewise: one cell of the neighbours before, two behind. Coded: first `d = h - left neighbour`, then `d - d above`, modulo 65536; the reader sums up |
+| `masks` | u1 | 6 planes of 528 x 528 at 0.5 m, 8 pixels of rim on every side: road, paved, green (former ground-a.png), ballast, sett, water (ground-b.png) |
+| `solid` | u1 | 512 x 512 bits, 64 bytes a row, lowest bit first |
+| `aerial` | u1 | JPEG 136 x 136 at 2 m, 4 pixels of rim |
+| `houseId` | u2 | number of each house of `buildings` in the whole town. Colours and shutters depend on it, `look[7].of` refers to it |
+| `wallPos` | i2 | x, y, z in 0.05 m; x and z from C, y above base |
+| `wallInfo` | u2 | as before, 4 per corner |
+| `wallId` | u2 | index into this tile's `buildings`, bit 15 as before |
+| `roofPos`, `roofId` | i2, u2 | likewise |
+| `trees` | i2 | x, y, z in 0.05 m from C / base, height in cm (without the sign) |
+| `treeKind` | u1 | kind as in src/plants.ts, decided by the rules that were in src/nature.ts `kind()` |
+| `kerb` | i2 | x, z in 1/32 m from C, height in cm above base, lift in mm; + 1000 starts a line, + 2000 is a point of a neighbour tile that is needed for the angle only: no kerb from or to it. Lines are split at the tile border |
+
+A house belongs to the tile of the middle of its corners' bounding box, a tree, lamp or sign to the tile of its point. Order inside a tile is the order of the whole town.
+
+## In the game
+- `World` (src/world.ts) keeps its questions `terrain, deck, surface, blocked, inWater, cobbled, street, nearestRoad, inside, level` with absolute coordinates. Where no tile is
+  loaded: terrain from `far`, `blocked` true. New: `asphalt(x, z)`, `ready(x, z)`, `tile(x, z)`.
+- `Tile` (src/tile.ts) is the unpacked file: typed arrays, `cx`, `cz` (= C), `x0`, `z0` (corner).
+- `Tiles` (src/tiles.ts) fetches (src/tile-worker.ts unpacks), decides what is needed, and hands every tile to the layers:
+
+```ts
+/** A part of the picture that comes and goes with the tiles. */
+export interface Layer {
+  /** Builds the part for one tile. Yields after every piece of about 2 ms; the loader goes on in the next frame. */
+  attach(tile: Tile): Generator<void>;
+  /** Takes it away and frees the graphics memory. Also called when `attach` was not finished. */
+  detach(tile: Tile): void;
+}
+```
+- Before the start all tiles of the core are attached without pauses, while riding at most about 4 ms a frame.
+- Files that do not come: at the start each one is asked for four times (after 0.5, 1.5 and 4 s), then the start button says that Olten cannot be loaded. While riding a request is given up after 20 s
+  and asked again after 1, 3 and then every 9 s; the bike stops softly before ground that is missing. The core is loaded completely before the start, so today's area needs no line afterwards.

@@ -31,10 +31,10 @@ function within(p: number[], x: number, z: number): boolean {
   return hit;
 }
 
-type Point = [x: number, z: number];
+export type Point = [x: number, z: number];
 const area = (p: Point[]) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; };
 /** Cuts a convex shape along nx * x + nz * z = d; first what lies below d, then what lies above. */
-function cut(p: Point[], nx: number, nz: number, d: number): [Point[], Point[]] {
+export function cut(p: Point[], nx: number, nz: number, d: number): [Point[], Point[]] {
   const lo: Point[] = [], hi: Point[] = [];
   p.forEach((a, i) => {
     const b = p[(i + 1) % p.length], da = a[0] * nx + a[1] * nz - d, db = b[0] * nx + b[1] * nz - d;
@@ -71,7 +71,7 @@ export class Bores {
   }
 
   /** The tunnel near a point; nearly everywhere there is none, and one look into the grid must do. */
-  near(x: number, z: number): Tunnel | undefined { const k = this.zone[Math.floor((z - this.z0) / CELL) * this.wide + Math.floor((x - this.x0) / CELL)]; return k ? this.all[k - 1] : undefined; }
+  near(x: number, z: number): Tunnel | undefined { if (x < this.x0) return undefined; const k = this.zone[Math.floor((z - this.z0) / CELL) * this.wide + Math.floor((x - this.x0) / CELL)]; return k ? this.all[k - 1] : undefined; }
 
   /** Place along and across the tunnel nearby, also beside it and in front of it; the result is reused by the next call. */
   find(x: number, z: number): Spot | null {
@@ -169,6 +169,13 @@ export class Bores {
     const q = this.inside(x, z, y, 0.5, 3); if (!q) return NONE;
     const { t, s, v } = q, deep = Math.min(s, t.s[t.s.length - 1] - s);
     return [1 - (deep < 0 ? THREE.MathUtils.lerp(1, 0.55, 1 + deep / 3) : 0.55 * Math.exp(-deep / 7)), (deep < 0 ? 1 + deep / 3 : 1) * (0.07 + lampsAt(t, s, v, 1))];
+  }
+
+  /** Whether a rectangle of ground may have to be trimmed. */
+  touches(x0: number, z0: number, x1: number, z1: number): boolean {
+    if (this.holes.some(({ box: b }) => b[0] <= x1 && b[2] >= x0 && b[1] <= z1 && b[3] >= z0)) return true;
+    for (let x = x0; x < x1 + CELL; x += CELL) for (let z = z0; z < z1 + CELL; z += CELL) if (this.near(Math.min(x, x1), Math.min(z, z1))) return true;
+    return false;
   }
 
   /** What is left of a ground triangle beside pads and holes: null for all of it, else convex pieces. */

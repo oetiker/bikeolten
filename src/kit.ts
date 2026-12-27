@@ -28,18 +28,25 @@ export function random(seed: number): () => number {
   };
 }
 
-/** Collects quads and strips into one geometry. */
+/** Breaks in a `Layer.attach`: `yield* pace.rest()` hands over to the loader once about 2 ms are used up. */
+export class Pace {
+  private since = performance.now();
+  *rest(limit = 1.5): Generator<void> { if (performance.now() - this.since > limit) { yield; this.since = performance.now(); } }
+}
+
+/** Collects quads and strips into one geometry, with corners measured from (ox, oz): far from ORIGIN a float is too coarse. */
 export class Strips {
   private pos: number[] = [];
   private col: number[] = [];
+  constructor(private ox = 0, private oz = 0) {}
+  get empty() { return !this.pos.length; }
   quad(a: number[], b: number[], c: number[], d: number[], color: THREE.Color) {
-    this.pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-    for (let i = 0; i < 6; i++) this.col.push(color.r, color.g, color.b);
+    for (const v of [a, b, c, a, c, d]) { this.pos.push(v[0] - this.ox, v[1], v[2] - this.oz); this.col.push(color.r, color.g, color.b); }
   }
-  /** Horizontal ribbon along a polyline, shifted sideways; `drop` adds sides that far down. */
-  ribbon(p: number[], half: number, shift: number, lift: number, color: THREE.Color, drop = 0) {
+  /** Horizontal ribbon along a polyline, shifted sideways; `drop` adds sides that far down. `from`, `to`: first and last point of a part of it. */
+  ribbon(p: number[], half: number, shift: number, lift: number, color: THREE.Color, drop = 0, from = 0, to = p.length / 3 - 1) {
     const n = p.length / 3, left: number[][] = [], right: number[][] = [];
-    for (let i = 0; i < n; i++) {
+    for (let i = from; i <= to; i++) {
       const a = Math.max(0, i - 1) * 3, b = Math.min(n - 1, i + 1) * 3;
       const dx = p[b] - p[a], dz = p[b + 2] - p[a + 2], l = Math.hypot(dx, dz) || 1;
       const nx = -dz / l, nz = dx / l, y = p[i * 3 + 1] + lift;
@@ -47,7 +54,7 @@ export class Strips {
       right.push([p[i * 3] + nx * (shift + half), y, p[i * 3 + 2] + nz * (shift + half)]);
     }
     const down = (v: number[]) => [v[0], v[1] - drop, v[2]];
-    for (let i = 0; i + 1 < n; i++) {
+    for (let i = 0; i < to - from; i++) {
       this.quad(right[i], right[i + 1], left[i + 1], left[i], color);
       if (drop) {
         this.quad(left[i], left[i + 1], down(left[i + 1]), down(left[i]), color);
