@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Bike } from './bike';
 import { light } from './glass';
 import { Strips } from './kit';
+import { mouths } from './mouths';
 import { grain } from './surface';
 import { textures } from './textures';
 import type { World } from './world';
@@ -253,6 +254,7 @@ export class Tunnels {
   private sunAt = new THREE.Vector3();
 
   constructor(private world: World) {
+    this.group.add(mouths(world.data.mouths ?? [], concrete));
     const s = new Strips();
     for (const t of world.data.tunnels ?? []) { this.tube(t); this.outside(t, s); this.lid(t); }
     if (!this.tubes.length) return;

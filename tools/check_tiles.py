@@ -243,7 +243,7 @@ def compare(new, ref):
           [(t[0] / 20, t[2] / 20) for t in (gone + come)[:3]])
 
     # Kerbs: every old point is there; new ones only on a tile border and on an old line.
-    old = [q for line in ref.kerbs for q in line if len(q) == 4 or not q[4]]
+    old = [q[:4] for line in ref.kerbs for q in line if len(q) == 4 or not q[4]]  # points of tiles carry a mark
     real = [[q[:4] for q in line if not q[4]] for line in new.kerbs]
     points = {q for line in real for q in line}
     added = [q for q in points - set(old) if inside(q[0], q[1], 32)]

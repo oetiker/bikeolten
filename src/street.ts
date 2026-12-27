@@ -266,7 +266,7 @@ export class Street implements Layer {
     const ring = [...d.ring, d.ring[0], d.ring[1]];
     for (let i = 0; i + 3 < ring.length; i += 2) {
       const [ax, az, bx, bz] = ring.slice(i, i + 4);
-      if (d.open.some(l => away(l, (ax + bx) / 2, (az + bz) / 2) < 0.3)) continue;
+      if ([...d.open, ...d.seam ?? []].some(l => away(l, (ax + bx) / 2, (az + bz) / 2) < 0.3)) continue;
       // On land the side stays well below the street, or the coarse terrain would show it as a line.
       const y = (x: number, z: number) => world.terrain(x, z) > world.level(d, x, z) - 0.15 ? -0.2 : -0.02;
       s.quad(top(ax, az, y(ax, az)), top(bx, bz, y(bx, bz)), top(bx, bz, -d.thick), top(ax, az, -d.thick), concrete); yield* pace.rest();

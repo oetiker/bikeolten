@@ -75,10 +75,24 @@ export class Bike {
     this.settle(0);
   }
 
+  /** How far a point of the bike (metres forwards and to the left of its middle) is in a wall when it stands at a place: 0 free, 5 all the way to the middle. */
+  private caught(x: number, z: number, f: number, l: number): number {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), y = this.position.y;
+    let n = 0;
+    for (let k = 1; n < 5 && this.world.blocked(x + (s * f + c * l) * k, z + (c * f - s * l) * k, y); k -= 0.2) n++;
+    return n;
+  }
+
   private free(x: number, z: number): boolean {
     const s = Math.sin(this.heading), c = Math.cos(this.heading);
-    for (const [f, r] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) if (this.world.blocked(x + s * f + c * r, z + c * f - s * r, this.position.y)) return false;
+    if (this.world.blocked(x + s * 0.6, z + c * 0.6, this.position.y) || this.world.blocked(x, z, this.position.y)) return false;
+    // A turn close to a corner swings the side or the rear into the wall: from there they may roll out forwards, but never deeper.
+    for (const [f, l] of [[0, 0.28], [0, -0.28], [-0.5, 0]]) {
+      const deep = this.caught(x, z, f, l);
+      if (deep && !(this.speed > 0 && deep < 5 && deep <= this.caught(this.position.x, this.position.z, f, l))) return false;
+    }
     const y = this.position.y, h = this.world.surface(x, z, y);
+    if (h < y && this.world.blocked(x, z, h)) return false; // beside a tunnel a wall may begin just below: down there it would be in it
     if (!this.airborne && h - y > 0.45) return false; // quay walls and steep banks
     if (this.airborne && h - y > 0.3) return false;
     // Railings: nobody rides off a bridge sideways.

@@ -159,7 +159,7 @@ export class Ground implements Layer {
       let a = Infinity, b = Infinity, c = -Infinity, e = -Infinity; for (let i = 0; i < d.ring.length; i += 2) { a = Math.min(a, d.ring[i]); c = Math.max(c, d.ring[i]); b = Math.min(b, d.ring[i + 1]); e = Math.max(e, d.ring[i + 1]); }
       if (a > x1 || c < tile.x0 || b > z1 || e < tile.z0) continue;
       const [, , dx, dz] = d.o, ring = [...d.ring, d.ring[0], d.ring[1]];
-      const rim = (x: number, z: number) => away(ring, x, z) < 0.05 && !d.open.some(l => away(l, x, z) < 0.3);
+      const rim = (x: number, z: number) => away(ring, x, z) < 0.05 && ![...d.open, ...d.seam ?? []].some(l => away(l, x, z) < 0.3);
       // On land the terrain is kept 3 cm lower; the last edge of the deck goes down to it, so that no step shows.
       const height = (x: number, z: number, end: boolean) => { const y = world.level(d, x, z); if (end && !world.ready(x, z)) q.rough = true; return end ? Math.min(y, Math.max(y - 0.08, world.terrain(x, z) + 0.004)) : y; };
       for (const [kind, t] of d.top) for (let i = 0; i < t.length; i += 6) {
@@ -267,11 +267,13 @@ export class Ground implements Layer {
           }
           col = mix(col, vec3(.21, .175, .15) * (1. + n1 * .9 * fine + n2 * .2 * mid), b.r);
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
+          // No street is steeper than 60 %: where the masks paint one on a bank, it is the wall of an abutment.
+          wall = max(wall, max(a.r, a.g) * (1. - smoothstep(.72, .86, normalize(vN).y)));
           vec2 course = vec2((p.x + p.y) * .9, vW.y) / vec2(.9, .42); course.x += step(1., mod(course.y, 2.)) * .5;
           vec2 ashlar = abs(fract(course) - .5);
           col = mix(col, vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course), 2048.) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine), wall);
           #ifndef DECK
-          wet = shore * (1. - wall);
+          wet = shore * smoothstep(.8, .93, normalize(vN).y); // no water climbs the banks
           #endif
           if (wet > 0.) { vec2 w = p * .9 + time * vec2(.5, .8); float w0 = noise(w, 4096.); ripple = vec2(w0 - noise(w + vec2(.35, 0.), 4096.), w0 - noise(w + vec2(0., .35), 4096.)); }
           col = mix(col, vec3(.035, .10, .085) * (1. + n3 * .5), wet);

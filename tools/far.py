@@ -110,7 +110,7 @@ def split(shape, depth=3):
     return [(c[0], c[1], long / 2, wide / 2, np.arctan2(a[1], a[0]))]
 
 
-def boxes(roof, rng):
+def boxes(roof):
     """Boxes with roofs for one house, from its roof triangles (n, 3, 3) in metres, third value the height: rows of
     x, y, half length, half width, angle, eaves, rise of the ridge, kind (0 flat, 1 gable, 2 hip; ridge along the length, 3 gable across)."""
     e1, e2 = roof[:, 1] - roof[:, 0], roof[:, 2] - roof[:, 0]
@@ -122,7 +122,7 @@ def boxes(roof, rng):
     # Points spread over the roof.
     n = np.maximum(3, np.minimum(400, area * 2)).astype(int)
     t = np.repeat(np.arange(len(roof)), n)
-    u, v = rng.random((2, len(t)))
+    u, v = np.random.default_rng(np.abs(roof[0, 0, :2]).astype(int)).random((2, len(t)))  # every house its own
     turn = u + v > 1
     u[turn], v[turn] = 1 - u[turn], 1 - v[turn]
     pts = roof[t, 0] + (roof[t, 1] - roof[t, 0]) * u[:, None] + (roof[t, 2] - roof[t, 0]) * v[:, None]
@@ -169,7 +169,6 @@ def write_far(out):
     grid, base, (bx0, bz0, bx1, bz1) = town["far"], town["base"], town["box"]
     x0, z0 = grid["x0"], grid["z0"]
     w, h = grid["cols"] * 16 // FINE, grid["rows"] * 16 // FINE
-    rng = np.random.default_rng(7)
 
     # --- picture from the air, the green and the rest from the tiles
     photo = np.zeros((h, w, 3), np.float32)
@@ -228,7 +227,7 @@ def write_far(out):
             entry = head["buildings"][b]
             if entry[2] == 8:  # the covered bridge
                 continue
-            for q in boxes(pos[ids == b][:, :, [0, 2, 1]], rng):
+            for q in boxes(pos[ids == b][:, :, [0, 2, 1]]):
                 rows.append((*q, entry[0], entry[1], entry[2]))
     own = len(rows)
 
@@ -260,7 +259,7 @@ def write_far(out):
         if area.contains(shapely.Point(mid)):
             continue
         tri = np.stack([tri[..., 0] - OE, ON - tri[..., 1], tri[..., 2]], -1)
-        for q in boxes(tri, rng):
+        for q in boxes(tri):
             if q[2] * q[3] > 12:
                 rows.append((*q, 0, 0, 0))
 

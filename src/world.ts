@@ -2,6 +2,7 @@
 import { Border } from './border';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
+import type { Mouth } from './mouths';
 import { Bores, type Tunnel } from './tunnels';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
@@ -16,11 +17,12 @@ export interface Bridge { k: string; n: string; w: number; p: number[] }
 /**
  * A surveyed bridge deck. Heights follow the profile `h` along the direction `o` = [x, z, dx, dz] from `s` in equal steps, `x` is the
  * slope across. `ring` is the outline with 2.6 m over the land at the ends, `top` its surfaces as triangles [kind, x, z, ...] (kinds in
- * src/ground.ts); `open` are the edges with nothing beside them, seen from above with the deck on the left.
+ * src/ground.ts); `open` are the edges with nothing beside them, seen from above with the deck on the left, `seam` those to the next
+ * piece of the same bridge.
  */
 export interface Deck {
   k: 'road' | 'rail' | 'alte'; n: string; o: [number, number, number, number]; s: number; step: number; h: number[]; x: number;
-  ring: number[]; top: [kind: number, triangles: number[]][]; open: number[][]; land: number[][]; rim: number; thick: number; piers: number[][]; roof: [number, number] | null;
+  ring: number[]; top: [kind: number, triangles: number[]][]; open: number[][]; land: number[][]; seam?: number[][]; rim: number; thick: number; piers: number[][]; roof: [number, number] | null;
 }
 export type Find = [name: string, text: string, x: number, y: number, z: number];
 /** A front as seen in street photos; colours are 0xRRGGBB or -1 for none, ground is 0 windows, 1 shop, 2 arches. */
@@ -47,7 +49,7 @@ export interface CityData {
   tiles: [i: number, j: number][]; houses: number;
   far: { x0: number; z0: number; cols: number; rows: number; step: number };
   back: { x0: number; z0: number; n: number; step: number };
-  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[]; tunnels?: Tunnel[];
+  roads: Road[]; rails: { m: number; p: number[] }[]; bridges: Bridge[]; decks: Deck[]; tunnels?: Tunnel[]; mouths?: Mouth[];
   finds: Find[]; castle: [number, number];
   /** Border of the communes and where the bike stops, as rings [x, z, ...]; what the map needs. See tools/town_map.py. */
   border?: number[]; edge?: number[];

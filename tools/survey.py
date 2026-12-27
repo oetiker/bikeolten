@@ -1,7 +1,7 @@
 """Shapes of streets and bridges from the official cadastral survey of the canton of Solothurn (data/raw/survey-*).
 
 Everything is in LV95 metres. The survey has no heights: decks take theirs from the surface model where that is at hand
-(data/raw/surface-*, 0.5 m, east of E 2635000 only) and from the terrain at their ends elsewhere.
+(data/raw/surface-*, 0.5 m, the squares with bridges) and from the terrain at their ends elsewhere.
 """
 import os
 from collections import defaultdict
@@ -88,8 +88,9 @@ class Deck:
     REACH = 2.6  # the deck runs on over the ground at its ends, so that the coarse terrain mesh cannot open a gap
     STEP = 2.0
 
-    def __init__(self, kind, name, shape, along, survey, raw_ground, ramps=()):
-        """`ramps` are ends whose height is known: (unit vector pointing out of that end, height)."""
+    def __init__(self, kind, name, shape, along, survey, raw_ground, ramps=(), plan=None, joints=()):
+        """`ramps` are ends whose height is known: (unit vector pointing out of that end, height). `plan` gives the heights where
+        tools/bridges.py has worked them out, and `joints` are the other pieces of the same bridge."""
         self.kind, self.name, self.shape = kind, name, shapely.simplify(shape, 0.02)
         ring = np.array(self.shape.exterior.coords)[:-1]
         self.dir = along / np.linalg.norm(along)
@@ -97,7 +98,14 @@ class Deck:
         s = (ring - self.origin) @ self.dir
         self.lo, self.hi = s.min(), s.max()
         self.ramps = [(1 if way @ self.dir > 0 else -1, h) for way, h in ramps]
-        self.levels(survey, raw_ground)
+        self.only = False  # a footbridge: every way tagged as a bridge there is on it
+        self.joints = unary_union(joints).buffer(0.12) if len(joints) else None
+        if plan:
+            self.guessed, self.across = True, 0.0
+            at = np.arange(self.lo - 6, self.hi + 6.01, self.STEP)
+            self.s0, self.h = at[0], plan(*(self.origin[:, None] + self.dir[:, None] * np.clip(at, self.lo, self.hi)))
+        else:
+            self.levels(survey, raw_ground)
         self.edges(raw_ground)
 
     def levels(self, survey, raw_ground):
@@ -162,33 +170,38 @@ class Deck:
             for a, b, flag in runs(kind, p):
                 if flag != value and b - a < size * 2 and b - a < n:
                     kind[np.arange(a, b) % n] = value
-        self.land, self.open = [], []
+        if self.joints is not None:
+            kind[shapely.contains_xy(self.joints, q[:, 0], q[:, 1])] = 3
+        self.land, self.open, self.seam = [], [], []
         for a, b, flag in runs(kind, p):
             line = LineString(p[np.arange(a, b + 1) % n]).simplify(0.03)
-            if flag < 2:
+            if kind[a % n] == 3:
+                self.seam.append(line)
+            elif flag < 2:
                 (self.land if flag else self.open).append(line)
         self.ends = unary_union(self.land) if self.land else MultiLineString()
         # The deck runs on over the ground there, but not sideways past its own edges.
-        self.full = unary_union([self.shape] + [line.buffer(self.REACH, cap_style="flat") for line in self.land]).buffer(0.01).buffer(-0.01)
+        self.full = unary_union([self.shape] + [line.buffer(self.REACH, cap_style="flat") for line in self.land] + [line.buffer(0.04, cap_style="flat") for line in self.seam]).buffer(0.01).buffer(-0.01)
         if self.full.geom_type != "Polygon":
             self.full = max(self.full.geoms, key=lambda g: g.area)
         self.full = shapely.simplify(Polygon(self.full.exterior), 0.03)
 
     def carries(self, line, tagged):
         """Whether a way that meets the outline runs over the deck (True) or below it."""
+        if self.only and tagged:
+            return True
         if self.shape.contains(line):
             return tagged
         cut = line.intersection(self.shape.exterior)
         points = [Point(c) for g in getattr(cut, "geoms", [cut]) for c in g.coords]
-        near = [self.ends.distance(p) < 0.6 for p in points]
+        near = [self.ends.distance(p) < 0.6 or tagged and any(g.distance(p) < 0.6 for g in self.seam) for p in points]
         return sum(near) * 2 >= len(near) if near else tagged
 
 
 def strips(shape, deck):
     """Cut a part of a deck across its direction, so that its triangles can follow the height profile; triangles as n x 3 x 2."""
     cross = np.array([-deck.dir[1], deck.dir[0]])
-    pts = np.array(shape.envelope.exterior.coords) if not shape.is_empty else np.zeros((0, 2))
-    if not len(pts):
+    if not any(g.geom_type == "Polygon" for g in getattr(shape, "geoms", [shape])) or shape.is_empty:
         return np.zeros((0, 3, 2))
     s = (np.vstack([np.array(g.exterior.coords) for g in getattr(shape, "geoms", [shape]) if g.geom_type == "Polygon"]) - deck.origin) @ deck.dir
     out = []
