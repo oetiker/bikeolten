@@ -37,8 +37,11 @@ export interface Detail {
   rail?: boolean;
   /** Ground floor from left to right as seen from the street, for example "door window shop:4.5". */
   plan?: string;
-  /** Several houses behind one wall, from left to right. */
-/** On an entry for a single wall: the house it belongs to. */
+  /** Upper windows read one by one, "middle from the left/middle below the eaves/width/height", then n: no shutters, l: one on the left, c: closed, g: a gate in the colour of the door. */
+  windows?: string;
+  /** Balconies, "from/to/floor below the eaves/depth". */
+  balconies?: string;
+  /** Several houses behind one wall On an entry for a single wall: the house it belongs to. */
   of?: number;
   parts?: [metres: number, wall: number, look: Look][];
 }

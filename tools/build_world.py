@@ -1212,6 +1212,8 @@ def facades(job):
         if os.environ.get("SHOW") and key[1:9] in os.environ["SHOW"].split(","):
             print("SHOW", key[1:9], round(float(w), 2), np.round(tops - foot, 1), "eaves", round(eaves - foot, 1), flush=True)
         party = float((shut[0 if out > 0 else 1] >= 2).all())
+        if any(front.get("open") and abs(float(w_) - w) < 0.15 for w_, front in observed.get(key, {}).get("fronts", {}).items()):
+            party = 0.0  # a low annex or a neighbour close by hides that this wall has windows
         info[idx, :, 0] = (u - lo).reshape(-1, 3)
         info[idx, :, 1] = w
         info[idx, :, 2] = foot
@@ -1247,7 +1249,7 @@ def look(real):
 def solid_front(real):
     """What src/facade.ts needs to build a front as real geometry; only for entries with "detail": true."""
     out = {name: hexa(real[name]) for name in ("joinery", "door", "soffit") if name in real}
-    out |= {name: real[name] for name in ("height", "plan", "rail") if name in real}
+    out |= {name: real[name] for name in ("height", "plan", "rail", "windows", "balconies") if name in real}
     if "parts" in real:
         # Several houses behind one wall, from left to right as seen from the street.
         rest = {k: v for k, v in real.items() if k not in ("parts", "fronts")}
@@ -1257,7 +1259,7 @@ def solid_front(real):
 
 
 def describe(entry, real):
-    entry = [hexa(real["wall"]), *entry[1:4]]
+    entry = [hexa(real["wall"]), hexa(real["roof"]) if "roof" in real else entry[1], *entry[2:4]]
     if "storeys" in real:
         entry.append(look(real) + ([solid_front(real)] if real.get("detail") else []))
     return entry

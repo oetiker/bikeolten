@@ -11,7 +11,7 @@ import { four, halves, occlude } from './kit';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
 import type { House } from './tile';
-import type { Look, World } from './world';
+import type { Detail, Look, World } from './world';
 
 /** The houses of some tiles in one set of arrays, measured from ORIGIN and with their numbers in the whole town (`buildings` has gaps). */
 export interface Town {
@@ -443,7 +443,8 @@ export class Facades {
     const n = Math.max(1, Math.floor(width / bay + 0.4)), bw = width / n, half = Math.min(glass / 2, bw * 0.42);
     const upper: [number, number][] = [];
     for (let r = 1; r < floors; r++) upper.push([r, gh + (r - 0.5) * sh + 0.1]);
-    for (const [r, cv] of upper) for (let i = 0; i < n; i++) {
+    if (detail?.windows) this.listed(face, detail, frame, shutter, gap, seed, holes);
+    else for (const [r, cv] of upper) for (let i = 0; i < n; i++) {
       const tall = Math.min((detail?.height ?? 1.5) / 2, sh * 0.36), cs = a + edge + (i + 0.5) * bw;
       const leaf = shutter >= 0 ? Math.min(half, bw / 2 - half - 0.1) : 0;
       if (this.window(face, cs, cv, half, tall, { stone: frame, leaf: leaf > 0.14 ? leaf : 0, shutter, joinery: detail?.joinery ?? 0xeceae2, rail: detail?.rail === true && r === 1, room: bw, high: sh, gap, seed: seed + i * 3.1 + r * 17.7 }))
@@ -474,7 +475,34 @@ export class Facades {
     });
   }
 
-  private window(face: Face, cs: number, cv: number, hx: number, hy: number, o: { stone: number; leaf: number; shutter: number; joinery: number; rail: boolean; room: number; high: number; gap: number; seed: number; bars?: boolean }): boolean {
+  /** Windows and balconies whose places were read one by one. */
+  private listed(face: Face, detail: Detail, stone: number, shutter: number, gap: number, seed: number, holes: Hole[]) {
+    const { f, H } = face, m = this.m;
+    detail.windows!.split(' ').forEach((text, i) => {
+      const [cs, down, wide, high] = text.split('/').map(parseFloat), how = /[a-z]$/.exec(text)?.[0], hx = wide / 2, hy = high / 2, cv = H - down;
+      if (how === 'c' || how === 'g') {
+        if (!this.fits(face, cs - hx, cs + hx, cv - hy, cv + hy)) return;
+        const d = this.depth(face, cs, cv)!, color = how === 'c' ? shutter : detail.door ?? 0x5a4332, half = how === 'c' ? hx : wide;
+        m.box(f, cs - hx - 0.1, cs + hx + 0.1, cv - hy - 0.1, cv + hy + 0.1, d - 0.03, d + 0.03, { color: stone, skin: Skin.Stone });
+        for (let s = cs - hx; s < cs + hx - 0.01; s += half) m.box(f, s + 0.01, s + half - 0.01, cv - hy, cv + hy, d, d + 0.055, { color, skin: how === 'c' ? Skin.Shutter : Skin.Door }, '', true);
+      } else if (this.window(face, cs, cv, hx, hy, { stone, leaf: shutter >= 0 && how !== 'n' ? Math.min(hx, 0.6) : 0, only: how === 'l' ? -1 : 0, shutter, joinery: detail.joinery ?? 0xeceae2, rail: false, room: wide + 1.6, high: 2.6, gap, seed: seed + i * 3.1 }))
+        holes.push({ s0: cs - hx, s1: cs + hx, v0: cv - hy, v1: cv + hy, arch: 0 });
+    });
+    const iron = { color: 0x7d8184, skin: Skin.Metal }, slab = { color: 0xd6d4ce, skin: Skin.Smooth };
+    for (const text of detail.balconies?.split(' ') ?? []) {
+      const [s0, s1, down, deep] = text.split('/').map(Number), v = H - down, d = this.depth(face, (s0 + s1) / 2, v); if (d === null) continue;
+      m.box(f, s0, s1, v - 0.16, v, d - 0.05, d + deep, slab);
+      const e = d + deep - 0.04, bar = (a: number, b: number, low: number, high: number, near: number, far: number) => m.box(f, a, b, v + low, v + high, near, far, iron, low ? 'lr' : 'tb');
+      bar(s0, s1, 1, 1.05, e - 0.025, e + 0.025); bar(s0, s1, 0.08, 0.11, e - 0.012, e + 0.012);
+      for (let s = s0 + 0.02; s < s1; s += 0.14) bar(s - 0.009, s + 0.009, 0, 1, e - 0.009, e + 0.009);
+      for (const s of [s0 + 0.03, s1 - 0.03]) {
+        m.box(f, s - 0.02, s + 0.02, v + 1, v + 1.05, d, e, iron);
+        for (let q = d + 0.12; q < e; q += 0.14) bar(s - 0.009, s + 0.009, 0, 1, q - 0.009, q + 0.009);
+      }
+    }
+  }
+
+  private window(face: Face, cs: number, cv: number, hx: number, hy: number, o: { stone: number; leaf: number; shutter: number; joinery: number; rail: boolean; room: number; high: number; gap: number; seed: number; bars?: boolean; only?: number }): boolean {
     const { f } = face, m = this.m, s0 = cs - hx, s1 = cs + hx, v0 = cv - hy, v1 = cv + hy;
     if (!this.fits(face, s0, s1, v0, v1)) return false;
     const d = this.depth(face, cs, cv)!, stone = { color: shade(o.stone, 0.96 + 0.08 * hash(o.seed)), skin: Skin.Stone }, ledge = 0.12;
@@ -485,7 +513,7 @@ export class Facades {
     m.box(f, s0 - ledge - 0.05, s1 + ledge + 0.05, v0 - 0.1, v0, d - 0.03, d + 0.1, stone);
     this.joinery(f, s0, s1, v0, v1, d - REVEAL, o.joinery, Math.max(1, Math.round(2 * hx / 0.55)), hy > 0.6 ? 3 : 2);
     this.p.add(f, [[s0, v0], [s1, v0], [s1, v1], [s0, v1]], d - REVEAL + 0.012, [cs, cv, hx, hy], [Math.max(o.room, 2 * hx + 0.4), Math.max(2.4, o.high - 0.3), 3 + 2 * hash(o.seed, 2), 0.95 + hy], o.seed, 0, o.gap);
-    if (o.leaf) for (const e of [-1, 1]) {
+    if (o.leaf) for (const e of o.only ? [o.only] : [-1, 1]) {
       const r = hash(o.seed, e + 4), angle = r > 0.93 ? 0.5 : 0.03 + r * 0.09, wide = o.leaf, color = shade(o.shutter, 0.93 + 0.14 * hash(o.seed, e + 9));
       const h = f.hinge(cs + e * (hx + 0.02), v0 + 0.015, d + 0.05, e < 0 ? -angle : angle), a = e < 0 ? -wide : 0;
       const paint = { color, skin: Skin.Shutter };

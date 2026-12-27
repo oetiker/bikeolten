@@ -63,6 +63,9 @@ To look at more streets (needs a Mapillary token in `.env`):
 `src/landmarks.ts` draws the Alte Brücke (all but its roof) and the Stadtturm piece by piece. Outline, deck, piers and roof of the bridge and the main heights of the tower are
 surveyed, the rest is read from photos. The river view everybody knows: `velo.look([80.2, 159.7, 1.6], [-5.3, 107.8, -2.1], 53)`.
 
+The fronts of the old town towards the river are measured in one photo from the right bank: `windows` in `tools/facades.json` lists them one by one, `balconies`, `roof` and `open` belong to them
+(see `Detail` in `src/world.ts`; `open` gives windows to a wall that the build takes for a party wall). `src/riverside.ts` draws quay wall, stairs, plants and boulders at the bank: for the eye only.
+
 ## Quality levels
 
 2 draws everything, 1 leaves out the soft shading in corners and has coarser shadows, 0 also the rooms behind the windows.

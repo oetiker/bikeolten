@@ -276,12 +276,15 @@ export class Ground implements Layer {
           wet = shore * smoothstep(.8, .93, normalize(vN).y); // no water climbs the banks
           #endif
           if (wet > 0.) { vec2 w = p * .9 + time * vec2(.5, .8); float w0 = noise(w, 4096.); ripple = vec2(w0 - noise(w + vec2(.35, 0.), 4096.), w0 - noise(w + vec2(0., .35), 4096.)); }
-          col = mix(col, vec3(.035, .10, .085) * (1. + n3 * .5), wet);
+          col = mix(col, vec3(.045, .118, .106) * (1. + n3 * .3), wet); // milky turquoise in the sun, dark in the shade
           diffuseColor.rgb = col;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(rough, .09, wet);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          vec3 bump = (vec3(n1 * .08 * fine, 0., 0.) + lean * (1. - wall)) * (1. - wet) + vec3(ripple.x, 0., ripple.y) * wet * .35 * (1. - smoothstep(.2, 2., px));
-          normal = normalize(normal + (viewMatrix * vec4(bump, 0.)).xyz);`);
+          vec3 bump = (vec3(n1 * .08 * fine, 0., 0.) + lean * (1. - wall)) * (1. - wet) + vec3(ripple.x, 0., ripple.y) * wet * .2 * (1. - smoothstep(.1, 1.2, px));
+          normal = normalize(normal + (viewMatrix * vec4(bump, 0.)).xyz);`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          // At flat angles calm water shows the dark banks opposite, not the bright sky: below about 10 degrees the mirror is dim and brownish green.
+          if (wet > 0.) { vec3 off = reflect(normalize(vW - cameraPosition), inverseTransformDirection(normal, viewMatrix)); reflectedLight.indirectSpecular *= mix(vec3(1.), mix(vec3(.20, .21, .17), vec3(.62, .68, .74), smoothstep(.10, .34, off.y)), wet); }`);
     };
     return m;
     });
