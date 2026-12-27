@@ -21,7 +21,7 @@ export async function leaks(world: World, scene: THREE.Scene, renderer: THREE.We
   });
   const found = new Map<string, Leak>(), start = performance.now(), auto = renderer.shadowMap.autoUpdate; let views = 0, marked = 0, finished = true;
   renderer.shadowMap.autoUpdate = false;
-  scan: for (const r of world.near) for (let i = 0; i < r.p.length; i += 9) {
+  scan: for (const r of world.data.roads) for (let i = 0; i < r.p.length; i += 9) {
     const x = r.p[i], z = r.p[i + 2];
     if (r.k === 'steps' || Math.hypot(x + 110, z - 30) > reach || world.blocked(x, z)) continue;
     if (performance.now() - start > budget * 1000) { finished = false; break scan; }

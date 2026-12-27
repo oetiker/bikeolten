@@ -5,8 +5,8 @@
 import type { Lane, Place } from './lane';
 import type { Road } from './world';
 
-/** `held`: it waits for a bike. */
-export interface Mover { lane: Lane; held: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
+/** `held`: it waits for a bike; `on`: it is in the streets at all. */
+export interface Mover { on: boolean; lane: Lane; held: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
 interface Size { L: number; W: number; axles: [number, number] }
 
 const N = 64, VIEW = 45; // one point per metre of way, kept in rings; how far ahead ways are compared
@@ -53,12 +53,17 @@ export class GiveWay {
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) this.pairs.push({ i, j, on: false, merge: 0, a0: 0, a1: 0, b0: 0, b1: 0, first: -1, keep: 0, ghost: -1, past: 0 });
   }
 
+  /** Forgets everything about a car that was taken away or begins somewhere else. */
+  reset(i: number) {
+    this.paths[i].hi = NaN; this.by[i] = -1; this.stood[i] = 0; this.stop[i] = this.next[i] = 1e9; this.cap[i] = 99;
+    for (const p of this.pairs) if (p.i === i || p.j === i) { p.on = false; p.first = -1; p.keep = p.past = 0; p.ghost = -1; }
+  }
+
   update(dt: number) {
     const { cars, paths, cap, by, stood, stop, next } = this; this.frame++; cap.fill(99); by.fill(-1); next.fill(1e9);
-    if (cars[0]?.x > 5e3) return; // nobody has a place yet
-    cars.forEach((c, i) => paths[i].extend(c.lane, this.spot));
+    cars.forEach((c, i) => { if (c.on) paths[i].extend(c.lane, this.spot); });
     for (let n = 0; n < this.pairs.length; n++) {
-      const p = this.pairs[n], a = cars[p.i], b = cars[p.j], dx = a.x - b.x, dz = a.z - b.z;
+      const p = this.pairs[n], a = cars[p.i], b = cars[p.j]; if (!a.on || !b.on) continue; const dx = a.x - b.x, dz = a.z - b.z;
       if (dx * dx + dz * dz > 8100) { p.on = false; p.first = -1; continue; }
       // The ways stay as they are planned, only their far ends grow: now and then is enough.
       if ((this.frame + n) % 8 === 0) { this.meet(p); if (!p.on) { p.first = -1; p.past = 0; } }

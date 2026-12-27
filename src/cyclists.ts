@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { BIKE, CODE, HANDS, INSTANCE, PART, WHEELS, beat, extras, lit, materials, shape } from './cyclist-shape';
 import { light } from './glass';
 import { random } from './kit';
-import { PEDESTRIAN, Ways, type Mark } from './ways';
-import type { World } from './world';
+import { Stock, hash, type Streets } from './net';
+import { CLOSED, PEDESTRIAN, Ways, riders, type Mark } from './ways';
+import type { Road, World } from './world';
 
 const { PI, sin, cos, hypot, atan2, max, min, abs, floor, sqrt } = Math;
 const clamp = THREE.MathUtils.clamp, wrap = (a: number) => atan2(sin(a), cos(a));
@@ -57,7 +58,12 @@ interface Rider extends Look {
   lead?: Rider; kid?: Rider; still?: { x: number; z: number; h: number; mate?: Rider; phone: boolean };
 }
 
-const NEAR = 10, MIDDLE = 45, STRIDE = INSTANCE.length * 4, AWAY = 310;
+const NEAR = 10, MIDDLE = 45, STRIDE = INSTANCE.length * 4;
+/** Metres from the rider: nobody appears or disappears nearer than HIDE, nor nearer than SIGHT in the picture; beyond AWAY they start again nearer. */
+const HIDE = 258, SIGHT = 316, AWAY = 400, RING = 350;
+/** People who stand at the edge of a street with their bike: how many to a metre. */
+const resting = (r: Road, urban: number) => r.p.length > 9 && !r.o ? (/platz$/i.test(r.n ?? '') ? 0.02 : { pedestrian: 0.005, living_street: 0.0025, cycleway: 0.0008, residential: 0.0005 }[r.k] ?? 0) * urban : 0;
+interface Stop { all: Rider[]; x: number; z: number; seg: number }
 
 /** The other cyclists: where they ride, how they move and how they are drawn. */
 export class Cyclists {
@@ -66,20 +72,27 @@ export class Cyclists {
   onGreet: (text: string, at: THREE.Vector3) => void = () => {};
   /** Somebody rings back, so many metres away. */
   onBell: (distance: number) => void = () => {};
-  private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0; private placed = false;
+  private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0;
+  private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private world: World;
   private levels: { data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.InstancedBufferGeometry; n: number }[] = [];
   private lamps: THREE.Mesh[] = [];
-  private eye = new THREE.Vector3(1e9, 0, 0); private view = new THREE.Vector3(0, 0, 1);
+  private eye = new THREE.Vector3(1e9, 0, 0); private view = new THREE.Vector3(0, 0, 0);
   private me = { x: 0, y: 0, z: 0, dx: 0, dz: 0, speed: 0 };
 
-  /** `standing`: people who already stand somewhere, so that nobody parks among them. */
-  constructor(private world: World, standing: Spot[]) {
-    const r = this.rnd; this.ways = new Ways(world, r);
+  constructor(private streets: Streets) {
+    const r = this.rnd; this.world = streets.world; this.ways = new Ways(streets, r); this.stock = new Stock(streets, riders, RING, CLOSED); this.places = new Stock(streets, resting, RING, CLOSED, 3);
     const { city, trekking, electric, racing, cargo, child } = BIKE;
-    for (const type of [city, trekking, electric, racing, city, cargo, trekking, city, electric, trekking, city, racing, city, trekking, electric, city, cargo, city, trekking, racing, electric, city, trekking, city, electric, city]) this.all.push(this.rider(dress(r, type)));
+    for (const type of [city, trekking, electric, racing, city, cargo, trekking, city, electric, trekking, city, racing, city, trekking, electric, city, cargo, city, trekking, racing, electric, city, trekking, city, electric, city, trekking, city, electric, city, racing, city]) this.all.push(this.rider(dress(r, type)));
     // Three of them have a child behind them.
     for (const i of [0, 9, 16]) { const lead = this.all[i], kid = this.rider(dress(r, child)); lead.kid = kid; kid.lead = lead; lead.pace = 0.72; this.all.push(kid); }
-    this.park(standing);
+    this.riding = this.all.filter(c => !c.lead);
+    // Some stand at the edge of a street: alone with a phone, or two who chat.
+    const kinds = [BIKE.city, BIKE.trekking, BIKE.electric, BIKE.city, BIKE.racing, BIKE.city, BIKE.cargo, BIKE.trekking]; let count = 0;
+    for (let i = 0; i < 6; i++) {
+      const pair = i % 2 === 0, add = () => { const c = this.rider(dress(r, kinds[count++ % kinds.length], true)); c.still = { x: 1e4, z: 1e4, h: 0, phone: !pair }; c.foot = c.crank = 1; c.side = -1; this.all.push(c); return c; }, a = add(), all = [a];
+      if (pair) { const b = add(); a.still!.mate = b; b.still!.mate = a; b.side = 1; b.crank = 1 - PI; all.push(b); }
+      this.stops.push({ all, x: 1e4, z: 1e4, seg: -1 });
+    }
 
     const { show, depth } = materials(), n = this.all.length;
     const level = (g: THREE.InstancedBufferGeometry, material: THREE.Material, own = true) => {
@@ -103,42 +116,61 @@ export class Cyclists {
     return { ...look, x: 1e4, y: 0, z: 1e4, h: r() * 6.28, v: 0, route: [], i: 0, node: 0, came: -1, habit: r() * 2 - 1, shift: 0, aim: 0, limit: 99, wait: 0, tick: floor(r() * 3), free: 0, crank: r() * 6.28, roll: 0, steer: 0, lean: 0, pitch: 0, ahead: 0, foot: 0, side: r() < 0.5 ? 1 : -1, pedals: true, gaze: 0, nod: 0, look: 0, act: 0, much: 0, hold: 0, greeted: -99, mood: r() * 6.28, next: 0 };
   }
 
-  /** Some stand at the edge of a street: alone with a phone, or two who chat. */
-  private park(standing: Spot[]) {
-    const { world } = this, r = this.rnd, roads = world.near.filter(q => ['pedestrian', 'living_street', 'residential', 'cycleway'].includes(q.k) && q.p.length > 9), kinds = [BIKE.city, BIKE.trekking, BIKE.electric, BIKE.city, BIKE.racing, BIKE.city, BIKE.cargo, BIKE.trekking];
-    let count = 0;
-    for (let tries = 0; count < 9 && tries < 6000; tries++) {
-      const road = roads[floor(r() * roads.length)], p = road.p, i = floor(r() * (p.length / 3 - 1)) * 3, k = r(), dx0 = p[i + 3] - p[i], dz0 = p[i + 5] - p[i + 2], l = hypot(dx0, dz0) || 1, flip = r() < 0.5 ? 1 : -1, dx = dx0 / l * flip, dz = dz0 / l * flip, pair = count % 3 === 0;
-      const off = road.wide[i / 3] / 2 - (road.k === 'pedestrian' ? 0.75 : 0.45), x = p[i] + dx0 * k - dz * off, z = p[i + 2] + dz0 * k + dx * off, y = p[i + 1];
-      if (hypot(x + 90, z - 20) > (count < 6 ? 170 : 420) || !world.inside(x, z, 40)) continue;
-      const free = [-1.6, -0.8, 0, 0.8, 1.6, 2.2].every(a => [-0.5, 0, 0.5].every(b => !world.blocked(x + dx * a - dz * b, z + dz * a + dx * b))), flatly = abs(world.surface(x + dx, z + dz, y + 0.5) - world.surface(x - dx, z - dz, y + 0.5)) < 0.12;
-      if (!free || !flatly || standing.some(s => hypot(s.x - x, s.z - z) < 3) || this.all.some(o => o.still && hypot(o.x - x, o.z - z) < 18)) continue;
-      const add = (px: number, pz: number, h: number, phone: boolean) => { const c = this.rider(dress(r, kinds[count++ % kinds.length], true)); c.still = { x: px, z: pz, h, phone }; c.x = px; c.z = pz; c.y = world.surface(px, pz, y + 0.5); c.h = h; c.foot = 1; c.side = -1; c.crank = 1; this.all.push(c); return c; };
-      const h = atan2(dx, dz), a = add(x, z, h, !pair);
-      if (pair) { const b = add(x + dz * 1.0 + dx * 0.25, z - dx * 1.0 + dz * 0.25, h - 0.12, false); a.still!.mate = b; b.still!.mate = a; b.side = 1; b.crank = 1 - PI; }
-    }
+  /** Puts a resting group at one of the places for it; the same place always has the same corner of the street. */
+  private rest(g: Stop, near: number, walkers: Spot[]) {
+    const { world, me } = this, seg = this.places.pick(this.rnd); if (seg < 0 || this.stops.some(o => o.seg === seg)) return;
+    const { r: road, i: n } = this.streets.at(seg), p = road.p, i = n * 3, k = hash(seg + 0.5e6), dx0 = p[i + 3] - p[i], dz0 = p[i + 5] - p[i + 2], l = hypot(dx0, dz0) || 1, flip = hash(seg + 1e6) < 0.5 ? 1 : -1, dx = dx0 / l * flip, dz = dz0 / l * flip;
+    const off = road.wide[n] / 2 - (road.k === 'pedestrian' ? 0.75 : 0.45), x = p[i] + dx0 * k - dz * off, z = p[i + 2] + dz0 * k + dx * off, y = p[i + 1]; if (road.wide[n] < (g.all.length > 1 ? 6.6 : 4.8) || !this.far(x, z, near) || hypot(x - me.x, z - me.z) > RING) return;
+    const free = [-1.6, -0.8, 0, 0.8, 1.6, 2.2].every(a => [-0.5, 0, 0.5].every(b => !world.blocked(x + dx * a - dz * b, z + dz * a + dx * b))), flatly = abs(world.surface(x + dx, z + dz, y + 0.5) - world.surface(x - dx, z - dz, y + 0.5)) < 0.12;
+    if (!free || !flatly || this.stops.some(o => hypot(o.x - x, o.z - z) < 18) || walkers.some(s => hypot(s.x - x, s.z - z) < 3)) return;
+    const h = atan2(dx, dz); g.x = x; g.z = z; g.seg = seg;
+    g.all.forEach((c, j) => { const s = c.still!; s.x = x + (j ? dz + dx * 0.25 : 0); s.z = z + (j ? dz * 0.25 - dx : 0); s.h = h - j * 0.12; c.x = s.x; c.z = s.z; c.h = s.h; c.y = world.surface(s.x, s.z, y + 0.5); });
   }
 
-  /** Puts someone onto the net, not too near and not among others. */
-  private enter(c: Rider, near: number, far: number) {
-    const { ways, me } = this, r = this.rnd;
-    for (let tries = 0; tries < 80; tries++) {
-      const at = ways.starts[floor(r() * ways.starts.length)], n = ways.nodes[at], d = hypot(n.x - me.x, n.z - me.z);
-      if (d < near || d > far || this.all.some(o => o !== c && hypot(o.x - n.x, o.z - n.z) < (tries < 60 ? 22 : 8))) continue;
+  /** Whether a place is so far away that somebody may appear or disappear there: `near` metres, and further where one is looking. */
+  private far(x: number, z: number, near: number) { const d = hypot(x - this.me.x, z - this.me.z); return d > near && (d > near + SIGHT - HIDE || !this.seen(x, z)); }
+  /** Whether a place lies in the direction of the camera. */
+  seen(x: number, z: number) { const dx = x - this.eye.x, dz = z - this.eye.z; return dx * this.view.x + dz * this.view.z > 0.5 * hypot(dx, dz) * hypot(this.view.x, this.view.z); }
+
+  /** Takes someone away. */
+  private leave(c: Rider) { for (const o of c.kid ? [c, c.kid] : [c]) { o.route = []; o.x = o.z = 1e4; o.v = 0; } }
+
+  /** Puts someone onto the net, not nearer than `near` and not among others. */
+  private enter(c: Rider, near: number, tries = 12) {
+    const { ways, me } = this, room = near > 100 ? 22 : 12;
+    for (; tries > 0; tries--) {
+      const seg = this.stock.pick(this.rnd), at = seg < 0 ? -1 : ways.start(seg); if (at < 0) continue;
+      const n = ways.nodes[at]; if (!this.far(n.x, n.z, near) || this.all.some(o => o !== c && hypot(o.x - n.x, o.z - n.z) < room)) continue;
       const e = ways.pick(at, me.x - n.x, me.z - n.z, -1, me.x, me.z); if (!e) continue;
       c.route = []; c.i = 0; c.shift = c.aim = 0; c.wait = 0; ways.extend(c.route, at, e, c.habit, false); c.came = at; c.node = e.to; this.plan(c);
-      if (c.route.length < 6) continue;
+      if (c.route.length < 6) { this.leave(c); continue; }
       const p = c.route[0], q = c.route[1]; c.x = p.x; c.z = p.z; c.y = this.world.surface(p.x, p.z, p.y + 0.5); c.h = atan2(q.x - p.x, q.z - p.z); c.v = p.top * 0.8; c.foot = 0; c.steer = c.lean = 0; c.act = 0; c.much = 0;
       if (c.kid) { const k = c.kid; Object.assign(k, { route: c.route, i: 0, x: c.x, y: c.y, z: c.z, h: c.h, v: 0, foot: 0, shift: 0 }); c.i = min(3, c.route.length - 3); const s = c.route[c.i]; c.x = s.x; c.z = s.z; c.y = this.world.surface(s.x, s.z, s.y + 0.5); }
       return;
     }
   }
 
+  /** Everybody around a place at once, for the start and after a jump. */
+  fill(at: Spot, walkers: Spot[]) {
+    const { me } = this; me.x = at.x; me.z = at.z; me.y = at.y ?? me.y; for (const c of this.riding) this.leave(c); for (const g of this.stops) this.lift(g);
+    this.stock.look(at.x, at.z, 0, true); this.places.look(at.x, at.z, 0, true); const want = min(this.riding.length, Math.round(this.stock.total));
+    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
+  }
+  private lift(g: Stop) { g.x = g.z = 1e4; g.seg = -1; for (const c of g.all) c.x = c.z = c.still!.x = c.still!.z = 1e4; }
+
+  /** Who is too far away starts again nearer; as many as belong there. */
+  private renew(walkers: Spot[], dt: number) {
+    const { me } = this; this.stock.look(me.x, me.z, dt); this.places.look(me.x, me.z, dt); let on = 0, idle: Rider | undefined;
+    for (const c of this.riding) { if (c.route.length && this.far(c.x, c.z, AWAY + HIDE - SIGHT)) this.leave(c); if (c.route.length) on++; else idle ??= c; }
+    if (idle && on < Math.round(this.stock.total)) this.enter(idle, HIDE, 3);
+    const g = this.stops[this.frame % this.stops.length]; if (g.seg >= 0) { if (this.far(g.x, g.z, AWAY)) this.lift(g); } else this.rest(g, HIDE, walkers);
+  }
+
   /** Keeps at least 45 metres of route ahead. */
   private plan(c: Rider) {
     const { ways, me } = this, r = c.route; let from = r.length;
     for (let guard = 0; guard < 60 && r[r.length - 1].s - r[c.i].s < 60; guard++) {
-      const last = r[r.length - 1], e = ways.pick(c.node, last.dx, last.dz, c.came, me.x, me.z); if (!e) break;
+      const last = r[r.length - 1], e = ways.pick(c.node, last.dx, last.dz, c.came, me.x, me.z) ?? ways.pick(c.node, -last.dx, -last.dz, -1, me.x, me.z); if (!e) break; // back where a street turned out to be closed
       ways.extend(r, c.node, e, c.habit, ways.nodes[c.node].out.length > 2); c.came = c.node; c.node = e.to;
     }
     if (from < r.length) ways.smooth(r, max(1, from - 2)); from = min(c.i, c.kid?.i ?? 1e9) - 6;
@@ -174,10 +206,9 @@ export class Cyclists {
     const { me } = this, step = hypot(rider.x - me.x, rider.z - me.z);
     if (dt > 0 && step < 3) { const k = min(1, dt * 8); me.dx += ((rider.x - me.x) / dt - me.dx) * k; me.dz += ((rider.z - me.z) / dt - me.dz) * k; me.speed = hypot(me.dx, me.dz); } else me.dx = me.dz = me.speed = 0;
     me.x = rider.x; me.y = rider.y; me.z = rider.z;
-    if (!this.placed) { this.placed = true; for (const c of this.all) if (!c.still && !c.lead) this.enter(c, 14, 260); }
-    let hit = false;
+    this.renew(walkers, dt); let hit = false;
     for (const c of this.all) {
-      if (!c.still && !c.lead && hypot(c.x - me.x, c.z - me.z) > AWAY) this.enter(c, 150, 280);
+      if (c.x > 5e3) continue;
       if (c.still) this.stand(c, dt); else if (c.route.length > 3) this.ride(c, dt, cars, walkers);
       this.gesture(c, dt);
       if (this.touches(c, c.x, c.z)) { hit = true; if (this.clock > this.quiet - 6) { this.say(c, OUCH); c.look = 2.5; c.free = 0; } c.v = min(c.v, 0.3); }
@@ -207,7 +238,8 @@ export class Cyclists {
       if (f > 0.1 && abs(s) < body) limit = min(limit, max(along, 0) + sqrt(max(0, 2 * 1.9 * (f - body - 0.75))));
     };
     see(this.me.x, this.me.z, this.me.y, 1.1, this.me.dx, this.me.dz, 0.68);
-    for (const o of this.all) if (o !== c && o !== c.kid && o !== c.lead) see(o.x, o.z, o.y, 1, sin(o.h) * o.v, cos(o.h) * o.v, 0.62);
+    // Two who have come to stand nose to nose: one of them stops minding the other.
+    for (const o of this.all) if (o !== c && o !== c.kid && o !== c.lead && !(c.wait > 2 && o.wait > 1.5 && !o.still && c.habit < o.habit)) see(o.x, o.z, o.y, 1, sin(o.h) * o.v, cos(o.h) * o.v, 0.62);
     if (hypot(c.x - this.me.x, c.z - this.me.z) < 130) for (const w of walkers) { const x = w.x - c.x, z = w.z - c.z; if (x < 14 && x > -14 && z < 14 && z > -14) see(w.x, w.z, w.y, 0.95, 0, 0, 0.58); }
     for (const o of cars) {
       const rx = o.x - c.x, rz = o.z - c.z; if (rx > 20 || rx < -20 || rz > 20 || rz < -20) continue;
@@ -229,6 +261,8 @@ export class Cyclists {
       if (k && [m, n].some(p => this.world.blocked(p.x + sx * 1.15, p.z + sz * 1.15) || this.world.blocked(p.x + sx, p.z + sz) || abs(this.world.surface(p.x + sx, p.z + sz, p.y + 0.5) - this.world.surface(p.x, p.z, p.y + 0.5)) > 0.3)) continue; // nor over the edge of a bridge
       best = cost; aim = k;
     }
+    // Whoever stands in front of somebody goes round them at walking pace, if there is a way beside the route.
+    if (limit < 0.8 && !cars.some(o => abs(o.x - c.x) < 9 && abs(o.z - c.z) < 9 && abs((o.y ?? c.y) - c.y) < 2.5) && abs(aim - c.shift) < 0.6 && !way.some(([f, s, , along]) => f < 0.45 && f > -0.3 && abs(s) < 0.5 && along < 0.5) && way.every(([f, s, , along]) => along > 0.5 || f < 0.2 || f > 3 || abs(s - (aim - c.shift)) > 0.62)) limit = 0.8;
     c.aim = aim; c.limit = limit;
   }
 
@@ -237,7 +271,10 @@ export class Cyclists {
     // Progress along the route.
     let a = route[c.i], b = route[c.i + 1]; if (!b) return;
     let len = max(0.01, hypot(b.x - a.x, b.z - a.z)), ux = (b.x - a.x) / len, uz = (b.z - a.z) / len, t = (c.x - a.x) * ux + (c.z - a.z) * uz;
-    while (t > len && c.i < route.length - 3) { c.i++; a = route[c.i]; b = route[c.i + 1]; len = max(0.01, hypot(b.x - a.x, b.z - a.z)); ux = (b.x - a.x) / len; uz = (b.z - a.z) / len; t = (c.x - a.x) * ux + (c.z - a.z) * uz; }
+    // At the tip of a hairpin the piece before is done as soon as one is near: past its end one never gets, but would ride round and round it.
+    const tip = () => hypot(b.x - c.x, b.z - c.z) < 1.4 && [route[c.i + 2], route[c.i + 3]].some(n => n && (n.x - b.x) * ux + (n.z - b.z) * uz < 0.3 * hypot(n.x - b.x, n.z - b.z));
+    while ((t > len || tip()) && c.i < route.length - 3) { c.i++; a = route[c.i]; b = route[c.i + 1]; len = max(0.01, hypot(b.x - a.x, b.z - a.z)); ux = (b.x - a.x) / len; uz = (b.z - a.z) / len; t = (c.x - a.x) * ux + (c.z - a.z) * uz; }
+    if (c.i >= route.length - 3 && !c.lead && this.far(c.x, c.z, HIDE)) { this.leave(c); return; } // no way on
     const s0 = a.s + clamp(t, 0, len);
     c.free = max(0, c.free - dt); if ((this.frame + c.tick) % 3 === 0) this.scan(c, cars, walkers);
     c.shift += clamp(c.aim - c.shift, -dt * (0.35 + c.v * 0.32), dt * (0.35 + c.v * 0.32));
@@ -257,6 +294,8 @@ export class Cyclists {
     while (i < route.length - 2 && route[i + 1].s < line) i++;
     const p = route[i], q = route[i + 1], k = clamp((line - p.s) / max(0.01, q.s - p.s), 0, 1), gx = p.x + (q.x - p.x) * k - p.dz * c.shift, gz = p.z + (q.z - p.z) * k + p.dx * c.shift;
     reach = max(0.8, hypot(gx - c.x, gz - c.z)); const off = wrap(atan2(gx - c.x, gz - c.z) - c.h), rate = clamp(2 * c.v * sin(clamp(off, -PI / 2, PI / 2)) / reach, -1.9, 1.9);
+    // Too fast for a hairpin one would ride in circles round the point one wants to get to.
+    const most = max(0.7, 0.75 * 1.9 * reach / 2 / max(0.05, sin(min(abs(off), PI / 2)))); if (c.v > most) c.v = max(most, c.v - 5 * dt);
     let h = c.h + rate * dt, go = c.v * dt, nx = c.x + sin(h) * go, nz = c.z + cos(h) * go;
     // Never into the bike of the player, whatever happened before.
     const old = c.h; c.h = h; if (this.touches(c, nx, nz)) { h = old; go = 0; nx = c.x; nz = c.z; c.v = 0; } c.h = h;
@@ -266,8 +305,8 @@ export class Cyclists {
     // Waiting: a foot goes down; after a long time without way they turn round, out of sight they start elsewhere.
     c.wait = c.v < 0.15 ? c.wait + dt : 0; const down = c.wait > 0.45 ? 1 : 0; c.foot += clamp(down - c.foot, -dt * 3.2, dt * 2.6);
     // A child that was cut off by a car would wait for it forever, and the car for the child: it goes on beside its parent, or tries again in sight.
-    if (c.wait > 9 && c.lead) { const l = c.lead, m = route[l.i]; c.wait = 0; c.limit = 99; c.v = 0.5; if (m && hypot(c.x - this.me.x, c.z - this.me.z) > 60 && hypot(l.x - this.me.x, l.z - this.me.z) > 60) { c.i = l.i; c.x = l.x - sin(l.h) * 2.2; c.z = l.z - cos(l.h) * 2.2; c.h = l.h; c.shift = l.shift; } }
-    if (c.wait > 9 && !c.lead) { if (hypot(c.x - this.me.x, c.z - this.me.z) > 60) this.enter(c, 150, 280); else { c.limit = 99; c.wait = 0; c.v = 0.5; } }
+    if (c.wait > 9 && c.lead) { const l = c.lead, m = route[l.i]; c.wait = 0; c.limit = 99; c.v = 0.5; if (m && this.far(c.x, c.z, HIDE) && this.far(l.x, l.z, HIDE)) { c.i = l.i; c.x = l.x - sin(l.h) * 2.2; c.z = l.z - cos(l.h) * 2.2; c.h = l.h; c.shift = l.shift; } }
+    if (c.wait > 9 && !c.lead) { if (this.far(c.x, c.z, HIDE)) { this.leave(c); return; } c.limit = 99; c.wait = 0; c.v = 0.5; }
 
     const w = this.world, s = sin(c.h), n = cos(c.h), [zr, zf] = WHEELS[c.type].map(v => v * c.size), hint = a.y + (b.y - a.y) * clamp(t / len, 0, 1) + 0.5;
     const back = w.surface(c.x + s * zr, c.z + n * zr, hint), front = w.surface(c.x + s * zf, c.z + n * zf, hint), y = back + (front - back) * -zr / (zf - zr), rise = clamp((front - back) / (zf - zr), -0.35, 0.35);

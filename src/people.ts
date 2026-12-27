@@ -3,7 +3,7 @@ import { J, PART, ROW, materials, nobody, shapes } from './body';
 import { LEG_X, REST, SHOULDER_X } from './figure';
 import { random } from './kit';
 import { footing } from './lane';
-import type { Road, World } from './world';
+import type { World } from './world';
 
 const { PI, sin, cos, hypot, atan2, max, min } = Math;
 const clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep, wrap = (a: number) => atan2(sin(a), cos(a));
@@ -88,7 +88,10 @@ interface Person extends Look {
   /** Someone who walks beside this person; `lead` is the way back. */
   mate?: Person; lead?: Person; beside: number;
 }
-interface Group { x: number; z: number; all: Person[]; speaker: number; until: number }
+/** Metres from the rider up to which people are drawn. */
+export const SEEN = 262;
+/** `seg`: the piece of street where they stand, -1 for nowhere; the members stand around the middle. */
+export interface Group { x: number; z: number; seg: number; around: [x: number, z: number][]; all: Person[]; speaker: number; until: number }
 
 const LEG = J.thigh + J.shin, FULL = J.hip - 0.008;
 /** Two bones that reach from a joint to a point: angle of the first bone against the straight line, bend between them, direction of the line. */
@@ -143,21 +146,21 @@ interface List { mesh: THREE.Mesh; who: THREE.InstancedBufferAttribute; n: numbe
 export class People {
   readonly group = new THREE.Group();
   readonly all: Person[] = [];
-  private groups: Group[] = [];
+  readonly groups: Group[] = [];
   /** One list per garment for every distance, so that nobody costs points for clothes that are not worn, and one that throws the shadows. */
   private near = new Map<number, List>(); private middle = new Map<number, List>(); private far = new Map<number, List>(); private caster = new Map<number, List>();
   private data: Float32Array; private folk: THREE.DataTexture; private feet: List;
   private eye = new THREE.Vector3(1e9, 0, 0); private ahead = new THREE.Vector3(0, 0, 1);
   private rnd = random(7); private clock = 0;
 
-  constructor(private world: World, paces: number[], squares: Road[]) {
+  constructor(private world: World, paces: number[]) {
     const r = this.rnd;
     // The slow ones are old, small or push a pram.
     for (const p of paces) this.all.push(this.person(p < 1.06 ? (r() < 0.62 ? 'old' : r() < 0.6 ? 'child' : 'parent') : p < 1.3 && r() < 0.14 ? 'child' : 'any'));
     for (const w of [...this.all]) if (!w.pram && !w.child && r() < 0.17) {
       const mate = this.person(w.old ? 'old' : r() < 0.3 ? 'child' : 'any'); w.mate = mate; mate.lead = w; this.all.push(mate);
     }
-    this.gather(squares);
+    this.gather();
     const n = this.all.length; this.all.forEach((w, i) => { w.row = i; });
     this.data = new Float32Array(n * ROW * 4); this.folk = new THREE.DataTexture(this.data, ROW, n, THREE.RGBAFormat, THREE.FloatType);
     for (const w of this.all) this.constant(w);
@@ -204,23 +207,27 @@ export class People {
     return { ...look, x: 0, y: 0, z: 0, level: NaN, lag: 0, off: 0, check: 0, behind: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
   }
 
-  /** Small groups that stand and talk at the edge of the pedestrian streets. */
-  private gather(squares: Road[]) {
+  /** Small groups that stand and talk at the edge of the streets. */
+  private gather() {
     const r = this.rnd;
-    for (let tries = 0; this.groups.length < 26 && tries < 4000; tries++) {
-      const road = squares[Math.floor(r() * squares.length)], i = Math.floor(r() * (road.p.length / 3 - 1)) * 3, k = r(), p = road.p;
-      const dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = hypot(dx, dz) || 1, side = (r() < 0.5 ? -1 : 1) * max(0.8, road.wide[i / 3] / 2 - 1.1);
-      const x = p[i] + dx * k - dz / l * side, z = p[i + 2] + dz * k + dx / l * side, y = p[i + 1] + (p[i + 4] - p[i + 1]) * k;
-      if ([-1.1, 0, 1.1].some(a => [-1.1, 0, 1.1].some(b => this.world.blocked(x + a, z + b))) || this.groups.some(g => hypot(g.x - x, g.z - z) < 14)) continue;
-      if (this.groups.length < 14 && hypot(x + 90, z - 20) > 190) continue; // the old town is the liveliest part
-      const n = r() < 0.45 ? 2 : r() < 0.75 ? 3 : r() < 0.6 ? 4 : 1, g: Group = { x, z, all: [], speaker: 0, until: 0 }, a0 = r() * 6.28;
+    for (let i = 0; i < 34; i++) {
+      const n = r() < 0.45 ? 2 : r() < 0.75 ? 3 : r() < 0.6 ? 4 : 1, g: Group = { x: 1e4, z: 1e4, seg: -1, around: [], all: [], speaker: 0, until: 0 }, a0 = r() * 6.28;
       for (let j = 0; j < n; j++) {
         const w = this.person(j && r() < 0.22 ? 'child' : r() < 0.25 ? 'old' : 'any'), a = a0 + j / n * 2 * PI + (r() - 0.5) * 0.35, d = n === 1 ? 0 : 0.58 / sin(PI / n);
-        w.home = { x: x + sin(a) * d, z: z + cos(a) * d, y, group: g }; w.x = w.home.x; w.z = w.home.z; w.h = w.face = n === 1 ? a : a + PI; w.y = y;
-        g.all.push(w); this.all.push(w);
+        g.around.push([sin(a) * d, cos(a) * d]); w.home = { x: 1e4, z: 1e4, y: 0, group: g }; w.x = w.z = 1e4; w.h = w.face = n === 1 ? a : a + PI; g.all.push(w); this.all.push(w);
       }
       this.groups.push(g);
     }
+  }
+
+  /** Puts a group at a place, or takes it away (`seg` -1). */
+  regroup(g: Group, seg: number, x = 1e4, z = 1e4, y = 0) {
+    g.seg = seg; g.x = x; g.z = z;
+    g.all.forEach((w, j) => { const h = w.home!; h.x = x + g.around[j][0]; h.z = z + g.around[j][1]; h.y = y; w.x = h.x; w.z = h.z; w.y = y; w.h = w.face; w.level = NaN; w.fresh = true; });
+  }
+  /** Whether a group has room there and is not next to another one. */
+  vacant(x: number, z: number, y: number) {
+    return ![-1.1, 0, 1.1].some(a => [-1.1, 0, 1.1].some(b => this.world.blocked(x + a, z + b) || !this.level(x + a, z + b, y))) && !this.groups.some(g => hypot(g.x - x, g.z - z) < 14);
   }
 
   /** Someone heard the bell. */
@@ -233,8 +240,9 @@ export class People {
     for (const g of this.groups) if (this.clock > g.until) { g.until = this.clock + 2.5 + this.rnd() * 4; g.speaker = Math.floor(this.rnd() * g.all.length); }
     for (const w of this.all) {
       const near = hypot(w.x - rider.x, w.z - rider.z);
+      if (near > 5e3) { if (w.mate) w.mate.x = w.mate.z = 1e4; w.fresh = true; continue; } // nowhere
       if (w.home) this.stand(w, dt, rider, near); else if (w.mate) this.accompany(w, w.mate, dt, rider);
-      if (near > 240) { w.fresh = true; continue; }
+      if (near > SEEN) { w.fresh = true; continue; }
       if (near < 12) this.clear(w, dt, rider);
       this.move(w, dt, rider, near);
     }
@@ -298,10 +306,10 @@ export class People {
   /** Height of the ground at a point of a line. */
   ground(p: Way) { return this.foot(p.x, p.z, NaN, p.y); }
 
-  /** Puts the feet on the ground; a small step is made in a few frames, never more than a hand's breadth beside the ground. */
+  /** Puts the feet on the ground; a small step is made in a few frames, a hand's breadth beside the ground at most. Only over a hole at the edge of a wall or bridge one goes on more evenly. */
   settle(w: Person, dt: number, guide: number) {
     const y = this.foot(w.x, w.z, w.level, guide), lag = w.lag + w.level - y;
-    w.lag = lag === lag ? max(-0.08, min(0.08, lag)) * Math.exp(-dt * 10) : 0; w.level = y; w.y = y + w.lag + this.hop(w);
+    w.lag = lag === lag && Math.abs(lag) < 0.6 ? max(-0.36, min(0.36, lag)) * Math.exp(-dt * 9) : 0; w.level = y; w.y = y + w.lag + this.hop(w);
   }
 
   /**

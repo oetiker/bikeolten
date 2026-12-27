@@ -43,8 +43,9 @@ export class Asphalt {
   }
 }
 
-/** Runs along the streets, point by point; `next` picks a new street at an end, or turns it round. */
+/** Runs along the streets, point by point; `next` picks a new street at an end or before a closed piece, or turns it round. */
 export interface Scout { road: Road; i: number; dir: number }
+export interface Way { next(s: Scout): void; shut(r: Road, i: number, j: number): boolean }
 interface Raw { x: number; y: number; z: number; s: number; side: number; road: Road }
 interface Mark { x: number; y: number; z: number; s: number; top: number; road: Road }
 interface Section { x: number; y: number; z: number; nx: number; nz: number; want: number; road: Road; runs: number[][]; lo: number; hi: number; o: number }
@@ -56,7 +57,7 @@ export class Lane {
   private marks: Mark[] = []; private raw: Raw[] = []; private k = 0; private last = NaN; private ended = false; private from = 0; private at = 0; private back = BACK;
 
   /** `half` is half the width of the vehicle, `rear` how far behind its middle the last axle is. */
-  constructor(private asphalt: Asphalt, private scout: Scout, private next: (s: Scout) => void, private half: number, private rear: number) {
+  constructor(private asphalt: Asphalt, private scout: Scout, private net: Way, private half: number, private rear: number) {
     this.plan(); this.s = this.marks[0].s + rear + 0.1;
   }
 
@@ -77,6 +78,13 @@ export class Lane {
     out.x = a.x + (b.x - a.x) * k; out.y = a.y + (b.y - a.y) * k; out.z = a.z + (b.z - a.z) * k;
   }
 
+  /** Whether the way, as far as it is planned, comes to one of these points ([x, y, z, ...]). */
+  visits(points: number[]) {
+    const { marks, raw } = this, near = (m: Place) => { for (let k = 0; k < points.length; k += 3) if (Math.abs(points[k] - m.x) < 4 && Math.abs(points[k + 2] - m.z) < 4 && Math.abs(points[k + 1] - m.y) < 2) return true; return false; };
+    for (let i = this.find(this.s - this.rear - 3); i < marks.length; i += 3) if (near(marks[i])) return true;
+    return raw.some(r => r.s > this.k && near(r));
+  }
+
   /** How fast the bends ahead let it go. */
   limit() {
     let v = 99; for (let i = this.find(this.s); i < this.marks.length && this.marks[i].s < this.s + 24; i++) { const m = this.marks[i]; v = Math.min(v, Math.sqrt(m.top * m.top + 2 * 2.5 * Math.max(0, m.s - this.s))); }
@@ -93,8 +101,8 @@ export class Lane {
     };
     if (!raw.length) add();
     const j = f.i + f.dir;
-    if (j >= 0 && j < f.road.p.length / 3) { if (cut(f.road.p, f.i, j)) { f.dir = -f.dir; return false; } f.i = j; add(); return true; }
-    const { road, dir } = f; this.next(f); if (f.road === road && f.dir === -dir) return false;
+    if (j >= 0 && j < f.road.p.length / 3) { if (!this.net.shut(f.road, f.i, j)) { f.i = j; add(); return true; } }
+    const { road, dir } = f; this.net.next(f); if (f.road === road && f.dir === -dir) return false;
     add(); return true;
   }
 
