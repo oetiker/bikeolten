@@ -443,7 +443,7 @@ export class Facades {
         m.box(f, part.a + 0.02, part.b - 0.02, g - 0.05, g + 0.08, d - 0.05, d + 0.07, { color: base >= 0 ? shade(base, 1.04) : stone, skin: Skin.Stone });
       }
     }
-    if (w > 4) this.downpipe(face, ground);
+    if (w > 4 && look[0]) this.downpipe(face, ground);
   }
 
   /** Decides where windows, doors and shops go. */
@@ -489,13 +489,13 @@ export class Facades {
   private listed(face: Face, detail: Detail, stone: number, shutter: number, gap: number, seed: number, holes: Hole[], wall: number) {
     const { f, H } = face, m = this.m;
     detail.windows!.split(' ').forEach((text, i) => {
-      const [cs, down, wide, high] = text.split('/').map(parseFloat), how = /[a-z]$/.exec(text)?.[0], hx = wide / 2, hy = high / 2, cv = H - down;
-      if (how === 'c' || how === 'g') {
+      const [cs, down, wide, high] = text.split('/').map(parseFloat), how = /[a-z]*$/.exec(text)![0], hx = wide / 2, hy = high / 2, cv = H - down;
+      if (/[cg]/.test(how)) {
         if (!this.fits(face, cs - hx, cs + hx, cv - hy, cv + hy)) return;
-        const d = this.depth(face, cs, cv)!, color = how === 'c' ? shutter : detail.door ?? 0x5a4332, half = how === 'c' ? hx : wide;
+        const d = this.depth(face, cs, cv)!, color = how === 'c' ? shutter : detail.door ?? 0x5a4332, half = how === 'c' ? hx : wide; // two leaves, or one door
         m.box(f, cs - hx - 0.1, cs + hx + 0.1, cv - hy - 0.1, cv + hy + 0.1, d - 0.03, d + 0.03, { color: stone, skin: Skin.Stone });
         for (let s = cs - hx; s < cs + hx - 0.01; s += half) m.box(f, s + 0.01, s + half - 0.01, cv - hy, cv + hy, d, d + 0.055, { color, skin: how === 'c' ? Skin.Shutter : Skin.Door }, '', true);
-      } else if (this.window(face, cs, cv, hx, hy, { stone, leaf: shutter >= 0 && how !== 'n' ? Math.min(hx, 0.6) : 0, only: how === 'l' ? -1 : 0, shutter, joinery: detail.joinery ?? 0xeceae2, rail: false, room: wide + 1.6, high: 2.6, gap, seed: seed + i * 3.1 }))
+      } else if (this.window(face, cs, cv, hx, hy, { stone, leaf: shutter >= 0 && !how.includes('n') ? Math.min(hx, 0.6) : 0, only: how.includes('l') ? -1 : 0, bow: how.includes('b'), shutter, joinery: detail.joinery ?? 0xeceae2, rail: false, room: wide + 1.6, high: 2.6, gap, seed: seed + i * 3.1 }))
         holes.push({ s0: cs - hx, s1: cs + hx, v0: cv - hy, v1: cv + hy, arch: 0 });
     });
     const iron = { color: 0x7d8184, skin: Skin.Metal }, slab = { color: 0xd6d4ce, skin: Skin.Smooth };
@@ -518,7 +518,7 @@ export class Facades {
     }
   }
 
-  private window(face: Face, cs: number, cv: number, hx: number, hy: number, o: { stone: number; leaf: number; shutter: number; joinery: number; rail: boolean; room: number; high: number; gap: number; seed: number; bars?: boolean; only?: number }): boolean {
+  private window(face: Face, cs: number, cv: number, hx: number, hy: number, o: { stone: number; leaf: number; shutter: number; joinery: number; rail: boolean; room: number; high: number; gap: number; seed: number; bars?: boolean; only?: number; bow?: boolean }): boolean {
     const { f } = face, m = this.m, s0 = cs - hx, s1 = cs + hx, v0 = cv - hy, v1 = cv + hy;
     if (!this.fits(face, s0, s1, v0, v1)) return false;
     const d = this.depth(face, cs, cv)!, stone = { color: shade(o.stone, 0.96 + 0.08 * hash(o.seed)), skin: Skin.Stone }, ledge = 0.12;
@@ -526,6 +526,8 @@ export class Facades {
     // Stone frame: two posts, a lintel, and a sill that sheds the rain.
     m.box(f, s0 - ledge, s0, v0, v1, d - 0.03, d + 0.035, stone, 'rtb'); m.box(f, s1, s1 + ledge, v0, v1, d - 0.03, d + 0.035, stone, 'ltb');
     m.box(f, s0 - ledge, s1 + ledge, v1, v1 + ledge, d - 0.03, d + 0.035, stone);
+    // A lintel that rises towards its middle.
+    if (o.bow) for (let i = 0; i < 6; i++) { const at = (k: number) => [mix(s0 - ledge, s1 + ledge, k / 6), v1 + ledge + 0.13 * (1 - (k / 3 - 1) ** 2)], [a, p] = at(i), [b, q] = at(i + 1); m.quad(f, [a, v1 + ledge - 0.01, d + 0.035], [b, v1 + ledge - 0.01, d + 0.035], [b, q, d + 0.035], [a, p, d + 0.035], stone); }
     m.box(f, s0 - ledge - 0.05, s1 + ledge + 0.05, v0 - 0.1, v0, d - 0.03, d + 0.1, stone);
     this.joinery(f, s0, s1, v0, v1, d - REVEAL, o.joinery, Math.max(1, Math.round(2 * hx / 0.55)), hy > 0.6 ? 3 : 2);
     this.p.add(f, [[s0, v0], [s1, v0], [s1, v1], [s0, v1]], d - REVEAL + 0.012, [cs, cv, hx, hy], [Math.max(o.room, 2 * hx + 0.4), Math.max(2.4, o.high - 0.3), 3 + 2 * hash(o.seed, 2), 0.95 + hy], o.seed, 0, o.gap);

@@ -24,26 +24,13 @@ export class Riverside {
 
   constructor(private world: World) {
     const s = new Strips();
-    this.quay(s); this.plants(s); this.tower(s);
+    this.quay(s); this.plants(s);
     const solid = new THREE.Mesh(s.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     const leaves = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
     solid.castShadow = solid.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
     this.group.add(solid, leaves, this.stones());
-  }
-
-  /**
-   * Windows of the round tower at the corner of the old town: its wall is made of pieces too narrow for a window of src/facade.ts. The one to the north-east and the
-   * upper one to the south-east are read in a photo from the air; the two below that are a guess.
-   */
-  private tower(s: Strips) {
-    const stone = color(0xd8c8ae), white = color(0xe6e3da), glass = color(0x1d2226), wood = color(0x8d5a4c);
-    for (const [x, z, y, nx, nz, half, tall, leaf] of [[23.42, 15.2, 401.6, 0.55, -0.835, 0.45, 0.68, 0.42], [24.72, 20.8, 404, 0.86, 0.51, 0.36, 0.68, 0], [24.72, 20.8, 401, 0.86, 0.51, 0.36, 0.68, 0], [24.72, 20.8, 398, 0.86, 0.51, 0.36, 0.6, 0]]) {
-      const box = (c: number, low: number, high: number, wide: number, deep: number, paint: THREE.Color) => s.box(x - nz * c, y + low, y + high, z + nx * c, nx, nz, deep, wide, paint);
-      box(0, -tall - 0.12, tall + 0.12, half + 0.12, 0.1, stone); box(0, -tall, tall, half, 0.12, white); box(0, -tall - 0.2, -tall - 0.1, half + 0.18, 0.18, stone);
-      for (const c of [-1, 1]) { box(c * half * 0.5, -tall + 0.06, tall * 0.28, half * 0.5 - 0.05, 0.13, glass); box(c * half * 0.5, tall * 0.28 + 0.06, tall - 0.06, half * 0.5 - 0.05, 0.13, glass); if (leaf) box(c * (half + 0.12 + leaf / 2), -tall, tall, leaf / 2, 0.16, wood); }
-    }
   }
 
   /** Point `t` metres along the shore, moved `inland` metres away from the water. */
