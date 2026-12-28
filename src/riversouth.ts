@@ -6,12 +6,12 @@
  */
 import * as THREE from 'three';
 import { type V3 } from './facade';
-import { DARK, FrontKit, IRON, type P2, WHITE, c, front } from './front-kit';
+import { DARK, FrontKit, IRON, LEAD, type P2, PANE, WHITE, c, front } from './front-kit';
 
 /** Fronts from south to north: white house with few windows, cream house, narrow white house, pink house and its base, annex at the path. */
 const Q = front([-31.09, 123.24], [-24.4, 120.52]), D = front([-24.75, 120.13], [-20.86, 117.76]), B = front([-20.86, 117.76], [-16.87, 114.95]);
 const K = front([-7.7, 108.8], [-1.2, 100.2]), W = front([-8.8, 107.6], [-2.5, 99.5]), N = front([-18.2, 126.5], [-12, 118.8]);
-const PLASTER = c(0xeceae4), STONE = c(0xb5b0a6), LEAD = c(0x3d4347), PANE = c(0x5d6a72), RUST = c(0x9a5a48);
+const PLASTER = c(0xeceae4), STONE = c(0xb5b0a6), RUST = c(0x9a5a48);
 
 export class Riversouth extends FrontKit {
   constructor() {
@@ -39,7 +39,7 @@ export class Riversouth extends FrontKit {
     this.rail(Q, [[-1.05, 0], [-0.3, 2.65], [2.45, 2.35], [5, 2.3], [7.2, 1.2]], y, iron, 1);
     this.table(Q, 2.2, y, 1.2, WHITE); for (const s of [0.35, 1.5, 4.3]) { this.box(Q, s - 0.2, s + 0.2, y, y + 0.35, 1.75, 2.1, c(0x6d6a66), this.fine); this.plant(Q, s, y + 0.6, 1.9, 0.32, c(0x6d7f3a)); }
     for (let i = 0; i < 6; i++) this.plant(Q, 5.8 + (i % 2) * 0.5, y + 0.5 + i * 0.42, 1, 0.75, c(0xa8a050), 34); // bamboo
-    for (const [s, v] of [[1.6, 403.75], [4.75, 403.6], [3.03, 401.2], [6.3, 401.2]]) { this.box(Q, s - 0.3, s + 0.3, v, v + 0.17, 0.05, 0.25, WHITE, this.fine); this.plant(Q, s, v + 0.28, 0.17, 0.2, c(0x8a6a3a), 8); }
+    for (const [s, v] of [[0.95, 403.75], [4.0, 403.6], [2.5, 401.2], [5.75, 401.2]]) { this.box(Q, s - 0.3, s + 0.3, v, v + 0.17, 0.05, 0.25, WHITE, this.fine); this.plant(Q, s, v + 0.28, 0.17, 0.2, c(0x8a6a3a), 8); }
   }
 
   /** Base of the pink house: a wall with three arched cellar doors, a terrace with railing on it, a stone roof above the door. */
@@ -71,13 +71,6 @@ export class Riversouth extends FrontKit {
 
   /** Point on a roof given as [x, z, height above sea]. */
   private up(p: V3, by = 0): V3 { return [p[0], p[2] + by, p[1]]; }
-  /** Window in the slope: its lower corners and the middle of its upper edge. `lift`: how far the lower edge stands out. */
-  private skylight(a: V3, b: V3, m: V3, lift: number, panes: number) {
-    const du = [m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2, m[2] - (a[2] + b[2]) / 2], at = (s: number, t: number, h: number): V3 => [a[0] + (b[0] - a[0]) * s + du[0] * t, a[2] + (b[2] - a[2]) * s + du[2] * t + 0.03 + (lift + (0.1 - lift) * t) * h, a[1] + (b[1] - a[1]) * s + du[1] * t];
-    this.main.quad(at(0, 0, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1), LEAD); this.main.quad(at(0, 0, -1), at(1, 0, -1), at(1, 0, 1), at(0, 0, 1), LEAD);
-    for (const s of [0, 1]) this.main.quad(at(s, 0, -1), at(s, 1, -1), at(s, 1, 1), at(s, 0, 1), LEAD);
-    for (let i = 0; i < panes; i++) { const e = 0.12 / panes, s0 = i / panes + e, s1 = (i + 1) / panes - e, q = (s: number, t: number): V3 => { const p = at(s, t, 1); return [p[0], p[1] + 0.03, p[2]]; }; this.main.quad(q(s0, 0.12), q(s1, 0.12), q(s1, 0.9), q(s0, 0.9), i ? c(0xa9b6bf) : PANE); }
-  }
   /** Small dormer with a lean-to roof: lower corners of its window and the middle of the upper edge of its roof. */
   private dormer(a: V3, b: V3, m: V3, high: number, tile: THREE.Color) {
     const dx = (b[0] - a[0]) / 2, dz = (b[1] - a[1]) / 2, l = Math.hypot(dx, dz), nx = -dz / l, nz = dx / l, A = this.up(a), E = this.up(b), A1 = this.up(a, high), E1 = this.up(b, high), k = 1.18;

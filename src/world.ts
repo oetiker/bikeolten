@@ -45,6 +45,8 @@ export interface Detail {
   balconies?: string;
   /** Pillars in the colour of the window frames, "middle/top below the eaves/foot below the eaves/width/depth". Only with `windows`. */
   posts?: string;
+  /** Wall of field stones: 1 all over, 2 in patches where the plaster has come off. */
+  rubble?: 1 | 2;
   /** Several houses behind one wall On an entry for a single wall: the house it belongs to. */
   of?: number;
   parts?: [metres: number, wall: number, look: Look][];

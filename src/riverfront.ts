@@ -245,7 +245,9 @@ export class Riverfront extends FrontKit {
       tile.wallId.forEach((w, i) => { if ((w & 0x7fff) !== id || w >> 15) return; const k = `${tile.wallInfo[i * 4 + 1]}|${tile.wallInfo[i * 4 + 3]}`; (walls.get(k) ?? walls.set(k, []).get(k)!).push([tile.wallPos[i * 3] * 0.05 + tile.cx, tile.wallPos[i * 3 + 2] * 0.05 + tile.cz]); });
       for (const [k, p] of walls) {
         const top = base + Number(k.split('|')[1]) / 100, a = p.reduce((m, q) => q[1] > m[1] ? q : m), e = p.reduce((m, q) => q[1] < m[1] ? q : m); if (Math.hypot(a[0] - e[0], a[1] - e[1]) < 2.2) continue;
-        const f = front(a, e), line = p.map(([x, z]): P2 => [(x - a[0]) * f.r[0] + (z - a[1]) * f.r[1], (x - a[0]) * f.n[0] + (z - a[1]) * f.n[1]]).sort((q, r) => q[0] - r[0]); let out = 0;
+        const mid: P2 = [(a[0] + e[0]) / 2, (a[1] + e[1]) / 2], n0 = front(a, e).n; let shut = 0; // the ends are seen from outside, where there is more open air
+        for (const q of [0.9, 1.7, 2.6]) for (const g of [1, -1]) if (this.world.blocked(mid[0] + n0[0] * q * g, mid[1] + n0[1] * q * g)) shut += g;
+        const f = shut > 0 ? front(e, a) : front(a, e), o = shut > 0 ? e : a, line = p.map(([x, z]): P2 => [(x - o[0]) * f.r[0] + (z - o[1]) * f.r[1], (x - o[0]) * f.n[0] + (z - o[1]) * f.n[1]]).sort((q, r) => q[0] - r[0]); let out = 0;
         // Walls of the survey are not quite straight: how far this one stands out between two places.
         const reach = (s0: number, s1: number) => { let d = -Infinity; line.forEach(([s, e], i) => { if (s > s0 && s < s1) d = Math.max(d, e); const n = line[i + 1]; if (n && n[0] > s + 0.01) for (const q of [s0, s1]) if (q >= s && q <= n[0]) d = Math.max(d, e + (n[1] - e) * (q - s) / (n[0] - s)); }); return d > -1 ? d : 0; };
         const slab = (s0: number, s1: number, v0: number, v1: number, d: number, col: number) => this.main.quad(f.at(s0, v0, out + d), f.at(s1, v0, out + d), f.at(s1, v1, out + d), f.at(s0, v1, out + d), c(col));

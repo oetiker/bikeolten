@@ -69,7 +69,7 @@ The fronts of the old town towards the river are measured in one photo from the 
 Buildings that the format cannot describe have a file of their own: `src/landmarks.ts` (Alte Brücke, Stadtturm), `src/town-buildings.ts` (Stadthaus,
 churches, silo), `src/castle.ts` (Säli-Schlössli), `src/frohheim.ts` (Frohheim school), `src/kantonsschule.ts` with its rideable terrace in `src/school-terrace.ts`, `src/portals.ts` and `src/portals-west.ts` (tunnel mouths), `src/riverside.ts` (quay at the old
 town),
-`src/riverfront.ts` and `src/riversouth.ts` (terraces, balconies, tower and rock on the river side of the old town, north and south of the Alte Brücke; drawing tools in `src/front-kit.ts`), `src/station.ts` (train shed, platform roofs, main and northern building, canopy, bike parking), `src/laendiweg.ts` (promenade below the Bahnhofquai: wall, paving, railings, beds, underpass)
+`src/riverfront.ts`, `src/riversouth.ts` and `src/riverbend.ts` (terraces, balconies, tower and rock on the river side of the old town, north and south of the Alte Brücke; drawing tools in `src/front-kit.ts`), `src/station.ts` (train shed, platform roofs, main and northern building, canopy, bike parking), `src/laendiweg.ts` (promenade below the Bahnhofquai: wall, paving, railings, beds, underpass)
 with its plan `src/laendiweg-plan.json`, which `tools/quay.py` reads as well to give the ground there two levels with an upright wall. `tools/colours.json` holds roof colours measured in aerial photos of the user, also for houses that `tools/facades.json` describes without `roof`; the photos themselves are not shipped.
 
 ## Quality levels

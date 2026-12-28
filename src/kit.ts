@@ -25,9 +25,9 @@ export function four<T extends Int8Array | Int16Array>(a: T): T {
 
 /** The same numbers in half the size, exact to a thousandth; three to a corner get a fourth. */
 export function halves(a: Float32Array, size: 3 | 4): THREE.Float16BufferAttribute {
-  const n = a.length / size, out = new Uint16Array(n * 4);
-  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * 4 + k] = THREE.DataUtils.toHalfFloat(a[i * size + k]);
-  return new THREE.Float16BufferAttribute(out, 4);
+  const n = a.length / size, out = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) out[i * 4 + k] = a[i * size + k];
+  return new THREE.Float16BufferAttribute(out, 4); // takes the numbers themselves, not their bits, and packs them
 }
 
 export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);

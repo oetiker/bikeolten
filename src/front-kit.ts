@@ -1,6 +1,6 @@
 /**
  * Tools for what stands out of the old town's fronts on the river: boxes, bars, iron railings, plants, parasols and tables, placed by metres along a wall,
- * height above sea and metres in front of the wall. Used by src/riverfront.ts and src/riversouth.ts.
+ * height above sea and metres in front of the wall. Used by src/riverfront.ts, src/riversouth.ts and src/riverbend.ts.
  */
 import * as THREE from 'three';
 import { type V3, Frame } from './facade';
@@ -13,7 +13,7 @@ const NEAR = 260;
 /** Fronts from their left end as seen from the river; heights in them are heights above sea. */
 export const front = (a: P2, b: P2) => side(a, b, 0);
 export const c = (hex: number) => new THREE.Color(hex);
-export const IRON = c(0x777a7c), DARK = c(0x2b2f31), WHITE = c(0xf0eeea), CLOTH = c(0xf3f0ea), GREEN = c(0x55702f);
+export const IRON = c(0x777a7c), DARK = c(0x2b2f31), WHITE = c(0xf0eeea), CLOTH = c(0xf3f0ea), GREEN = c(0x55702f), LEAD = c(0x3d4347), PANE = c(0x5d6a72);
 
 export class FrontKit {
   readonly group = new THREE.Group();
@@ -51,6 +51,13 @@ export class FrontKit {
   }
   protected plant(f: Frame, s: number, v: number, d: number, r: number, color = GREEN, n = 14) {
     for (let i = 0; i < n; i++) { const a = this.rnd() * 6.3, u = this.rnd() * 2 - 1, k = r * 0.35, x = s + Math.cos(a) * r * 0.7, y = v + u * r * 0.7, z = d + Math.sin(a) * r * 0.5; this.fine.quad(f.at(x - k, y - k, z), f.at(x + k, y - k * 0.4, z + k), f.at(x + k, y + k, z), f.at(x - k, y + k * 0.6, z - k), color.clone().multiplyScalar(0.7 + this.rnd() * 0.7)); }
+  }
+  /** Window in the slope: its lower corners and the middle of its upper edge. `lift`: how far the lower edge stands out. */
+  protected skylight(a: V3, b: V3, m: V3, lift: number, panes: number) {
+    const du = [m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2, m[2] - (a[2] + b[2]) / 2], at = (s: number, t: number, h: number): V3 => [a[0] + (b[0] - a[0]) * s + du[0] * t, a[2] + (b[2] - a[2]) * s + du[2] * t + 0.03 + (lift + (0.1 - lift) * t) * h, a[1] + (b[1] - a[1]) * s + du[1] * t];
+    this.main.quad(at(0, 0, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1), LEAD); this.main.quad(at(0, 0, -1), at(1, 0, -1), at(1, 0, 1), at(0, 0, 1), LEAD);
+    for (const s of [0, 1]) this.main.quad(at(s, 0, -1), at(s, 1, -1), at(s, 1, 1), at(s, 0, 1), LEAD);
+    for (let i = 0; i < panes; i++) { const e = 0.12 / panes, s0 = i / panes + e, s1 = (i + 1) / panes - e, q = (s: number, t: number): V3 => { const p = at(s, t, 1); return [p[0], p[1] + 0.03, p[2]]; }; this.main.quad(q(s0, 0.12), q(s1, 0.12), q(s1, 0.9), q(s0, 0.9), i ? c(0xa9b6bf) : PANE); }
   }
   protected parasol(f: Frame, s: number, v: number, d: number, r: number, high = 2.35) {
     this.bar(f, [s, v, d], [s, v + high, d], 0.03, DARK, this.main); const n = 8, rim = (i: number): V3 => f.at(s + Math.cos(i / n * 2 * Math.PI) * r, v + high - 0.42, d + Math.sin(i / n * 2 * Math.PI) * r * 0.85), low = (p: V3): V3 => [p[0], p[1] - 0.1, p[2]], top = f.at(s, v + high + 0.05, d);

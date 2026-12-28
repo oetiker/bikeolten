@@ -1300,7 +1300,7 @@ def look(real):
 def solid_front(real):
     """What src/facade.ts needs to build a front as real geometry; only for entries with "detail": true."""
     out = {name: hexa(real[name]) for name in ("joinery", "door", "soffit") if name in real}
-    out |= {name: real[name] for name in ("height", "plan", "rail", "windows", "balconies", "posts") if name in real}
+    out |= {name: real[name] for name in ("height", "plan", "rail", "windows", "balconies", "posts", "rubble") if name in real}
     if "parts" in real:
         # Several houses behind one wall, from left to right as seen from the street.
         rest = {k: v for k, v in real.items() if k not in ("parts", "fronts")}

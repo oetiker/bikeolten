@@ -19,7 +19,7 @@ export interface Town {
   wallPos: Int32Array; wallInfo: Uint16Array; wallId: Uint16Array; roofPos: Int32Array; roofId: Uint16Array;
 }
 
-export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof }
+export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof, Rubble, Patchy }
 export type V3 = [number, number, number];
 
 /** Local directions of a front: s to the right as seen from the street, v up, d out of the wall. */
@@ -417,7 +417,7 @@ export class Facades {
     const over = open ? this.eaveAt(f, w / 2)?.d ?? 0 : 0;
     const ao = (s: number, v: number) => (1 - (over > 0.2 ? 0.5 * Math.exp(-Math.max(0, H - v) / (over * 0.8)) : 0.12)) * (open ? 1 - 0.3 * Math.exp(-Math.max(0, v - ground(s)) * 1.6) : 0.85);
     const S = tidy(lines.s), V = tidy(lines.v);
-    const stretches = parts.map(p => ({ a: p.a, b: p.b, wall: p.wall, base: p.look[6], low: p.look[6] >= 0 && !face.party && H > 2.2 ? gh(p.look) : -Infinity }));
+    const stretches = parts.map(p => ({ a: p.a, b: p.b, wall: p.wall, skin: [Skin.Plaster, Skin.Rubble, Skin.Patchy][p.look[7]?.rubble ?? 0], base: p.look[6], low: p.look[6] >= 0 && !face.party && H > 2.2 ? gh(p.look) : -Infinity }));
     const { whole, spare } = this.cutting;
     for (let t = 0; t < face.tris.length; t += 9) {
       whole.n = 3; for (let k = 0; k < 9; k++) whole.at[k] = face.tris[t + k];
@@ -429,7 +429,7 @@ export class Facades {
           cs /= piece.n; cv /= piece.n;
           for (const h of near) if (cs > h.s0 && cs < h.s1 && cv > h.v0 && cv < h.v1) return;
           const part = stretches.find(q => cs >= q.a && cs <= q.b) ?? stretches[0], low = cv < part.low;
-          m.wall(f, piece, low ? part.base : part.wall, low ? Skin.Stone : Skin.Plaster, ao, ground, H);
+          m.wall(f, piece, low ? part.base : part.wall, low ? Skin.Stone : part.skin, ao, ground, H);
         });
       });
     }
@@ -904,6 +904,19 @@ function makeSolid(): THREE.Material {
         float px = max(length(fwidth(m)), 1e-4), near = 1. - smoothstep(.004, .03, px);
         vec4 tex = texture2D(grainMap, m / 1.1);
         if (skin == ${Skin.Plaster}) { col = plaster(col, m, vAbove.x, vAbove.y, px); bend = (tex.rg - .5) * .35 * near + trowel(m) * 1.1; }
+        else if (skin == ${Skin.Rubble} || skin == ${Skin.Patchy}) {
+          // Field stones in pale mortar: Rubble shows them all over, Patchy only where the plaster has come off.
+          vec2 at = m / vec2(.36, .27) + (texture2D(grainMap, m / 2.1).rg + texture2D(grainMap, m / 5.3).ba - 1.) * .5, id = floor(at), best = vec2(0.); float d1 = 9., r = 0., tone = 0.;
+          for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
+            vec2 c = id + vec2(i, j), h = fract(sin(vec2(dot(mod(c, 97.), vec2(12.7, 31.1)), dot(mod(c, 89.), vec2(26.9, 18.3)))) * 4375.5), k = c + .22 + .56 * h - at; float wide = .3 + .3 * fract(h.x * 7.3 + h.y * 3.1), d = length(k * vec2(.9 + .3 * h.y, 1.)) / wide;
+            if (d < d1) { d1 = d; best = k; r = wide; tone = fract(h.x * 5.7 + h.y * 9.1); }
+          }
+          vec4 soft = texture2D(grainMap, m / 7.3 + .15); float bare = skin == ${Skin.Rubble} ? 1. : smoothstep(.5, .62, soft.b), clear = 1. - smoothstep(.05, .3, px);
+          float stone = (1. - smoothstep(.72 - px, 1. + px, d1)) * bare, rim = smoothstep(.75, 1., d1) * (1. - smoothstep(1., 1.35, d1)) * bare;
+          vec3 base = plaster(col, m, vAbove.x, vAbove.y, px), warm = mix(base, base * vec3(1.1, 1.05, .97), bare), rock = warm * mix(vec3(.4, .4, .41), vec3(.92, .85, .77), tone);
+          col = mix(warm, rock, stone * mix(.45, .85, clear)); col *= 1. - .3 * rim * clear;
+          bend = (tex.rg - .5) * .5 * near + trowel(m) * 1.4 - best / r * stone * smoothstep(.2, .9, d1) * .6 * clear; rough = .92;
+        }
         else if (skin == ${Skin.Stone}) {
           vec4 soft = texture2D(grainMap, m / 4.1 + .2);
           col *= .82 + .22 * soft.b + .16 * tex.a; col = mix(col, col * vec3(1.05, .98, .88), soft.b); bend = (texture2D(grainMap, m / .55).rg - .5) * .8 * near; rough = .85;
