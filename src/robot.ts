@@ -45,7 +45,7 @@ export async function robot(world: World, budget = 50, both = false): Promise<Ri
   bike.onEvent = e => { if (e === 'splash') what = 'splash'; };
   const back = (p: number[]) => { const q: number[] = []; for (let i = p.length - 3; i >= 0; i -= 3) q.push(p[i], p[i + 1], p[i + 2]); return q; };
   const way = (p: number[], a: number, b: number) => { let l = 0; for (let i = a + 1; i <= b; i++) if (world.rideable(p[i * 3], p[i * 3 + 2], 20)) l += Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 2] - p[i * 3 - 1]); return l; };
-  const rides = world.data.roads.flatMap((r): (Road & { back?: true })[] => r.t || both ? [r, { ...r, p: back(r.p), back: true }] : [r]); // tunnels always both ways
+  const rides = world.data.roads.flatMap((r): (Road & { back?: true })[] => r.t || r.below || both ? [r, { ...r, p: back(r.p), back: true }] : [r]); // tunnels always both ways
   for (const r of rides) {
     if (r.k === 'steps') continue;
     if (performance.now() - start > budget * 1000) { finished = false; break; }

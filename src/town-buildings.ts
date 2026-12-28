@@ -11,6 +11,9 @@ import type { World } from './world';
 import { kantonsschule } from './kantonsschule';
 import { frohheim } from './frohheim';
 import { station } from './station';
+import { blackPavilion, carPark, entrance, hospitalLights, hospitalName, link, pavilion, tower, ward, wardLight } from './hospital';
+import { flowers, grounds } from './hospital-grounds';
+import { oldEast, oldMiddle, oldWest } from './hospital-old';
 
 export type P2 = [number, number];
 /** Triangles of the model that a building takes over: corner, corner, corner in metres. */
@@ -22,6 +25,7 @@ const HIDE: Record<string, number> = { stadthaus: 0, silo: 411, highrise: 0, stm
 HIDE.kantonsschule = 0; // src/kantonsschule.ts
 HIDE.frohheim = 0; // src/frohheim.ts
 for (const part of ['shed', 'roofs', 'main', 'north', 'canopy', 'bikes']) HIDE['station-' + part] = 0; // src/station.ts
+for (const part of ['entrance', 'ward', 'link', 'pavilion', 'black', 'tower', 'parking', 'old-middle', 'old-west', 'old-east']) HIDE['hospital-' + part] = 0; // src/hospital.ts, src/hospital-old.ts
 /** Metres from the camera within which small parts are drawn; beyond it they would be thinner than a pixel and flicker. */
 const NEAR = 240;
 
@@ -34,9 +38,10 @@ export class TownBuildings {
     const models = read(town, world.data.base), solid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
     // One mesh for all walls and one for all glass: 16,000 triangles cost less than the draw calls that culling by building would save.
     const mesh = (g: THREE.BufferGeometry, shadow: boolean) => { const m = new THREE.Mesh(g, solidMaterial()); m.castShadow = shadow; m.receiveShadow = true; return m; };
-    for (const names of [['stadthaus', 'stadtkirche'], ['stmartin', 'chapel'], ['silo', 'highrise'], ['frohheim']]) {
+    for (const names of [['stadthaus', 'stadtkirche'], ['stmartin', 'chapel'], ['silo', 'highrise'], ['frohheim'], ['hospital-entrance', 'hospital-ward', 'hospital-link', 'hospital-pavilion', 'hospital-black', 'hospital-tower', 'hospital-parking'], ['hospital-old-middle', 'hospital-old-west', 'hospital-old-east']]) {
       const b = new Builder(world); let any = false;
-      for (const name of names) { const model = only && !only.includes(name) ? undefined : models.get(name); if (model) { BUILD[name](b, model); any = true; } }
+      for (const name of names) { const model = only && !only.includes(name) ? undefined : models.get(name); if (model) { (only && LIGHT[name] || BUILD[name])(b, model); any = true; } }
+      if (only && names[0] === 'hospital-entrance' && models.has(names[0])) { grounds(b, undefined, true); any = true; } // the bicycle hits these things at every level, so they must be seen at every level
       if (!any) continue;
       const main = b.main.build(), fine = b.fine.build();
       for (const g of [main, fine]) g.deleteAttribute('cell'); // only shutters and doors of the old town need it
@@ -55,6 +60,7 @@ export class TownBuildings {
       return;
     }
     if (models.has('kantonsschule')) this.group.add(kantonsschule(world));
+    if (models.has('hospital-entrance')) this.group.add(hospitalLights(), hospitalName(world), flowers(world));
     const trains = station(world, models); if (trains) this.group.add(trains);
     if (solid.length) this.group.add(mesh(mergeGeometries(solid), true));
     if (glass.length) { const m = new THREE.Mesh(mergeGeometries(glass), glassMaterial()); m.receiveShadow = true; this.group.add(m); }
@@ -584,4 +590,7 @@ function highrise(b: Builder) {
   hole(t, 454.7, roof);
 }
 
-const BUILD: Record<string, (b: Builder, model: Model) => void> = { stadthaus, stmartin, chapel, stadtkirche, silo, highrise, frohheim };
+/** Simpler forms for device `safe`. */
+const LIGHT: Record<string, (b: Builder, model: Model) => void> = { 'hospital-ward': wardLight };
+const BUILD: Record<string, (b: Builder, model: Model) => void> = { stadthaus, stmartin, chapel, stadtkirche, silo, highrise, frohheim,
+  'hospital-entrance': entrance, 'hospital-ward': ward, 'hospital-link': link, 'hospital-pavilion': pavilion, 'hospital-black': blackPavilion, 'hospital-tower': tower, 'hospital-parking': carPark, 'hospital-old-middle': oldMiddle, 'hospital-old-west': oldWest, 'hospital-old-east': oldEast };

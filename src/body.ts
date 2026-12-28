@@ -1,3 +1,4 @@
+import { LAMPLIGHT } from './hammer';
 import * as THREE from 'three';
 import { EYE, HEAD_AT, J, LEG_X, PART, REST, SHOULDER_X, SLOT, append, coarsen, done, empty, geometry, jobs } from './figure';
 import { random } from './kit';
@@ -120,7 +121,8 @@ void pose(inout vec3 p, inout vec3 n){
         a = mix(min(a, mix(a, min(L.x, R.x), .7)) - knee * .22 * smoothstep(.62, .3, p.y), max(a, mix(a, max(L.x, R.x), .7)), front);
         vec3 H = vec3(0., ${f(J.hip)}, 0.); a *= limb.x * .92; p = H + sw(p - H, a); n = sw(n, a); p.z += limb.x * front * .05 * max(0., max(L.x, R.x));
       } else {
-        vec4 l = side > 0. ? L : R; float x = side * (${f(LEG_X)} + stance_); vec3 A = vec3(x, ${f(J.ankle)}, 0.), K = vec3(x, ${f(J.knee)}, 0.), H = vec3(x, ${f(J.hip)}, 0.);
+        vec4 l = side > 0. ? L : R; l.y = side * L.y - hip.x * ${f(1 / (J.thigh + J.shin))}; float toes = side * R.y; float x = side * (${f(LEG_X)} + stance_); vec3 A = vec3(x, ${f(J.ankle)}, 0.), K = vec3(x, ${f(J.knee)}, 0.), H = vec3(x, ${f(J.hip)}, 0.);
+        if (limb.z > .5 && toes > 0.) { vec3 B = vec3(x, .012, .125); toes *= smoothstep(.1, .15, p.z); p = B + sw(p - B, toes); n = sw(n, toes); } // the shoe bends at the ball
         p = A + sw(p - A, l.w * limb.z); p = K + sw(p - K, -l.z * limb.y); n = sw(sw(n, l.w * limb.z), -l.z * limb.y);
         p = H + ro(sw(p - H, l.x * limb.x), l.y * limb.x); n = ro(sw(n, l.x * limb.x), l.y * limb.x); p.y += side * hip.z * ${f(LEG_X)} * limb.x;
       }
@@ -294,7 +296,8 @@ export function materials(folk: THREE.DataTexture): { show: THREE.MeshStandardMa
         #include <lights_fragment_begin>`)
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
-        if (cloth) { ${FLUFF} } if (flesh) { ${UNDERSKIN} }`);
+        if (cloth) { ${FLUFF} } if (flesh) { ${UNDERSKIN} }
+        ${LAMPLIGHT}`);
   };
   depth.onBeforeCompile = s => {
     s.uniforms.folk = uniform;

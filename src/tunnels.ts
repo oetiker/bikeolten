@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Bike } from './bike';
 import { light } from './glass';
+import { BANK_RINGS, linkCave, linkCeiling, linkFloor, linkKeep, linkRoof, linkWall } from './hammer';
 import { Strips } from './kit';
 import { mouths } from './mouths';
 import { portalCeiling } from './portals';
@@ -22,6 +23,8 @@ export interface Tunnel {
   h: number; vault: [number, number] | null; crown: number; under: number | null;
   pads: Patch[]; hole: number[][]; roof: Patch | null; walls: { k: string; p: number[]; lo: number[]; hi: number[]; t: number; side: number; q?: number[] }[];
   level?: number;
+  /** Only for the link below the station Hammer: from where to where it has a roof. Floor, walls and look of it are in src/hammer.ts. */
+  open?: [number, number];
 }
 
 /** Lamps: rows across, spacing in metres; every second one is left out more than 40 m inside. */
@@ -57,16 +60,18 @@ export class Bores {
   private zone: Uint8Array; private wide: number; private spot = {} as Spot;
   /** How far in the box stands free. */
   private free = 0;
+  /** Whether the link below the station Hammer is there. */
+  readonly link: boolean;
   private holes: { parts: Point[][]; ring: number[]; box: number[] }[] = [];
 
   constructor(readonly all: Tunnel[], private x0: number, private z0: number, x1: number, z1: number, private land: (x: number, z: number) => number) {
-    this.wide = Math.ceil((x1 - x0) / CELL) + 1; this.zone = new Uint8Array(this.wide * (Math.ceil((z1 - z0) / CELL) + 1));
+    this.wide = Math.ceil((x1 - x0) / CELL) + 1; this.zone = new Uint8Array(this.wide * (Math.ceil((z1 - z0) / CELL) + 1)); this.link = all.some(t => t.open);
     all.forEach((t, k) => {
       if (t.roof) for (let i = 0; i < t.s.length; i++) if (within(t.roof.ring, t.p[i * 3], t.p[i * 3 + 2])) this.free = t.s[i];
       const mark = (x: number, z: number, r: number) => { for (let i = Math.floor((x - r - x0) / CELL); i <= (x + r - x0) / CELL; i++) for (let j = Math.floor((z - r - z0) / CELL); j <= (z + r - z0) / CELL; j++) this.zone[j * this.wide + i] = k + 1; };
       for (let i = 0; i < t.p.length; i += 3) mark(t.p[i], t.p[i + 2], Math.max(t.w[0][i / 3], t.w[1][i / 3]) + 3);
       for (const g of [...t.pads, ...(t.roof ? [t.roof] : [])]) { const [a, b, c, d] = bounds(g.ring); for (let x = a; x < c + CELL; x += CELL) for (let z = b; z < d + CELL; z += CELL) mark(Math.min(x, c), Math.min(z, d), 0.1); }
-      for (const ring of [...t.pads.map(g => g.ring), ...t.hole]) {
+      for (const ring of [...t.pads.map(g => g.ring), ...t.hole, ...(t.open ? BANK_RINGS : [])]) {
         const v = Array.from({ length: ring.length / 2 }, (_, i) => new THREE.Vector2(ring[i * 2], ring[i * 2 + 1]));
         if (v[0].distanceTo(v[v.length - 1]) < 1e-6) v.pop();
         const parts = THREE.ShapeUtils.triangulateShape(v, []).map(f => { const q = f.map(i => [v[i].x, v[i].y] as Point); return area(q) < 0 ? q.reverse() : q; }).filter(q => area(q) > 1e-6);
@@ -96,12 +101,13 @@ export class Bores {
   /** The tube around a point at height y, up to `more` metres behind its walls and in front of its mouths. */
   private inside(x: number, z: number, y: number, side: number, ends: number): Spot | null {
     if (!this.near(x, z)) return null;
-    const q = this.find(x, z)!, { t, s, v } = q;
+    const q = this.find(x, z)!, { t, s, v } = q; if (t.open) return null;
     return s >= -ends && s <= t.s[t.s.length - 1] + ends && v >= -q.left - side && v <= q.right + side && y > q.y - 1.2 && y < q.y + clear(t, s, v, q.left, q.right, q.y) + 0.2 ? q : null;
   }
 
   /** Floor under something at height y, or null outside. The kerb is a short ramp for wheels. */
   floor(x: number, z: number, y: number): number | null {
+    if (this.link) { const h = linkFloor(x, z, y); if (h !== null) return h; }
     const q = this.inside(x, z, y, 1.2, 0.3); if (!q) return null;
     // Between the end of the tube and the ground in front a few centimetres may belong to neither.
     if ((q.s < 0 || q.s > q.t.s[q.t.s.length - 1]) && this.ground(x, z) !== null) return null;
@@ -110,6 +116,7 @@ export class Bores {
 
   /** Whether a wall is there, or null where the tunnel has no say; what stands above a tunnel does not count inside. */
   wall(x: number, z: number, y: number): boolean | null {
+    if (this.link) { const w = linkWall(x, z, y); if (w !== null) return w; }
     const t = this.near(x, z); if (!t) return null;
     if (t.roof && t.under !== null && y < Infinity) {
       // Below the free box one gets through where there is headroom, on top of it up to the railings.
@@ -124,6 +131,7 @@ export class Bores {
   /** The lowest ceiling above a point at height y. */
   ceiling(x: number, z: number, y: number): number {
     const under = portalCeiling(x, z, y); if (under < Infinity) return under;
+    if (this.link) { const h = linkCeiling(x, z, y); if (h !== null) return h; }
     if (!this.near(x, z)) return Infinity;
     const q = this.inside(x, z, y, 1.2, 0); if (q) return q.y + clear(q.t, q.s, Math.max(-q.left, Math.min(q.right, q.v)), q.left, q.right, q.y);
     const { t } = this.find(x, z)!; return t.under !== null && y < t.under && t.roof && within(t.roof.ring, x, z) ? t.under : Infinity;
@@ -148,6 +156,7 @@ export class Bores {
       const reach = 24, b = bounds(t.p.filter((_, i) => i % 3 !== 1));
       for (let i = 0; i < pos.length; i += 3) {
         const x = pos[i] * unit, z = pos[i + 2] * unit; if (x < b[0] - reach || z < b[1] - reach || x > b[2] + reach || z > b[3] + reach) continue;
+        if (t.open) { const low = linkRoof(x, z); if (pos[i + 1] * unit + base < low) pos[i + 1] = Math.ceil((low - base) / unit); continue; }
         let best = reach * reach, y = -Infinity; for (let k = 0; k < t.p.length; k += 3) { const d = (t.p[k] - x) ** 2 + (t.p[k + 2] - z) ** 2; if (d < best) { best = d; const s = t.s[k / 3]; y = t.p[k + 1] + (t.vault && s > t.vault[0] - 3 && s < t.vault[1] + 3 ? t.crown : t.h); } }
         const low = y + 0.15; if (pos[i + 1] * unit + base < low && low < terrain(x, z) + 0.1) pos[i + 1] = Math.ceil((low - base) / unit);
       }
@@ -156,6 +165,7 @@ export class Bores {
 
   /** Moves a camera away from the walls of the tube it is in. */
   keep(at: THREE.Vector3, room: number) {
+    if (this.link) linkKeep(at, room);
     const q = this.inside(at.x, at.z, at.y - 1, 1.2, 0); if (!q) return;
     const v = Math.max(-q.left + room, Math.min(q.right - room, q.v)), d = v - q.v;
     at.y = Math.min(at.y, q.y + clear(q.t, q.s, v, q.left, q.right, q.y) - room);
@@ -172,6 +182,7 @@ export class Bores {
 
   /** How dark it is there compared with outside (0..1), and how strong the light of the lamps is; for things that move through. */
   cave(x: number, z: number, y: number): [dark: number, lamp: number] {
+    if (this.link) { const c = linkCave(x, z, y); if (c) return c; }
     const q = this.inside(x, z, y, 0.5, 3); if (!q) return NONE;
     const { t, s, v } = q, deep = Math.min(s, t.s[t.s.length - 1] - s);
     return [1 - (deep < 0 ? THREE.MathUtils.lerp(1, 0.55, 1 + deep / 3) : 0.55 * Math.exp(-deep / 7)), (deep < 0 ? 1 + deep / 3 : 1) * (0.07 + lampsAt(t, s, v, 1))];
@@ -263,7 +274,7 @@ export class Tunnels {
   constructor(private world: World) {
     this.group.add(mouths(world.data.mouths ?? [], concrete));
     const s = new Strips();
-    for (const t of world.data.tunnels ?? []) { this.tube(t); this.outside(t, s); this.lid(t); }
+    for (const t of world.data.tunnels ?? []) if (!t.open) { this.tube(t); this.outside(t, s); this.lid(t); }
     if (!this.tubes.length) return;
     const g = s.build(), mesh = new THREE.Mesh(g, concrete()); mesh.castShadow = mesh.receiveShadow = true; this.group.add(mesh);
   }

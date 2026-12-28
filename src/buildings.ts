@@ -24,7 +24,7 @@ float rect(vec2 p, vec2 half_, float w){ vec2 d = abs(p) - half_; return edge(ma
 `;
 
 /** Marked buildings that even the device `safe` draws by hand: one rides below the canopy of the Stadthaus, where the surveyed box has a wall. */
-const PLAIN: readonly string[] = ['stadthaus'];
+const PLAIN: readonly string[] = ['stadthaus', 'hospital-ward'];
 
 export class Buildings implements Layer {
   readonly group = new THREE.Group();
@@ -59,7 +59,7 @@ export class Buildings implements Layer {
 
   /** Instead of `facades` where there are no detailed fronts: keeps the marked buildings in sight beyond the tiles. */
   plain(tiles: Tile[]) {
-    const shaped = tiles.filter(t => t.buildings.some(b => b[5] && PLAIN.includes(b[5])));
+    const shaped = tiles.filter(t => t.buildings.some(b => b[5] && (PLAIN.includes(b[5]) || b[5] === 'hospital-entrance'))); // the entrance stands for the grounds of the hospital
     if (shaped.length) { this.group.add(new TownBuildings(this.world, merge(shaped), PLAIN).group); this.shaped = special => special !== undefined && PLAIN.includes(special); }
     const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, vertexColors: true, side: THREE.DoubleSide }), c = new THREE.Color();
     for (const t of tiles) {

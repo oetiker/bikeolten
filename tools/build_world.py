@@ -35,6 +35,7 @@ from survey import BALLAST, ISLAND, PAVED, ROAD, SETT, YARD, Deck, Survey, borde
 from swissbuildings import RAW, read_layer  # noqa: E402
 import bridges as plans  # noqa: E402
 from rails import Rails  # noqa: E402
+import hammer  # noqa: E402
 import quay  # noqa: E402
 import tiles  # noqa: E402
 import town_map  # noqa: E402
@@ -818,8 +819,15 @@ passages += [LineString(c).buffer(1.0) for t, c, _ in ways if t.get("highway") i
 OPEN = [(241, -295.6), (236.8, -282.7), (229.2, -252.7), (225.5, -231), (224.7, -224), (217.2, -151), (217.1, -149), (223.9, -149), (228.0, -193.2), (228.5, -193.6),
         (230.4, -213.1), (235.4, -250.6), (243.1, -280.9), (247.9, -295.6)]
 passages.append(Polygon([(x + OE, ON - z) for x, z in OPEN]))
+# The entrance building of the Kantonsspital runs far out over its forecourt (src/hospital.ts); one rides below it up to the glass.
+passages.append(Polygon([(x + OE, ON - z) for x, z in [(-52.5, -704.0), (-45.8, -703.1), (-43.6, -719.0), (-50.1, -720.2)]]))
 if passages:
     solid[rasterize(passages, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = 0
+# Cars, concrete blocks, hedges and walls in the grounds of the Kantonsspital, as src/hospital-grounds.ts draws them (written by dev/solids.mjs).
+_things = [Polygon([(x + OE, ON - z) for x, z in ring]) for ring in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hospital_solid.json")))]
+_things = [t for t in _things if t.intersects(box(E0, N0, E1, N1))]
+if _things:
+    solid[rasterize(_things, out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = 1
 
 
 def low_walls(wall, ground):
@@ -1160,6 +1168,9 @@ m_ballast, m_sett, m_water = cover([rail]), cover([sett.difference(deck_union)])
 m_hard = np.maximum.reduce([cover([yard]), m_road, m_paved, m_ballast, m_sett, cover([x[0] for x in lower])])
 m_green = np.minimum(np.maximum(cover(green + [survey.all["green"], survey.all["forest"], grass_island]), np.where(cover([hard]) > 0, 0, lush)), 255 - m_hard)
 log("masks", m_road.shape)
+# The forecourt of the Kantonsspital is asphalt, not paving; its light island is drawn by src/hospital-grounds.ts.
+_court = cover([Polygon([(x + OE, ON - z) for x, z in [(-105.5, -692.5), (-49, -685), (-46, -703), (-44, -703.2), (-42.5, -715), (-50, -720.5), (-50, -728), (-60, -737), (-84, -737), (-99, -739), (-106, -712)]])])
+m_road, m_paved, m_green = np.maximum(m_road, _court).astype(m_road.dtype), np.minimum(m_paved, 255 - _court).astype(m_paved.dtype), np.minimum(m_green, 255 - _court).astype(m_green.dtype)
 
 # --- fronts ----------------------------------------------------------------------
 REACH = np.array([0.9, 1.7, 2.6])
@@ -1479,6 +1490,12 @@ if WHOLE:
     tr = off_the_ways(np.vstack([tr[stays], all_trees(area.difference(core_box), tr)]))
 else:
     tr = off_the_ways(all_trees(box(E0, N0, E1, N1)))
+# The forecourt of the Kantonsspital was laid out anew: young trees (2: always the slim form, see tools/tiles.py) instead of the grown ones of the survey. Written by dev/solids.mjs from src/hospital-grounds.ts.
+_new = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hospital_trees.json")))
+_lot = Polygon([(x + OE, ON - z) for x, z in _new["cleared"]])
+_young = [(x + OE, ON - z, 0, h, 2) for x, z, h in _new["young"] if E0 + 3 < x + OE < E1 - 3 and N0 + 3 < ON - z < N1 - 3]
+if _young:
+    tr = np.vstack([tr[~shapely.contains_xy(_lot, *tr[:, :2].T)], _young])
 tree_out = np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
                             tr[:, 3] * 100 * np.where(tr[:, 2] > 0, -1, 1), tr[:, 4]]).round().astype(int)
 
@@ -1670,6 +1687,7 @@ for name, text, lat, lon in FINDS:
     h = float(lift(np.array([[x + OE, ON - z]]), "road")[0])
     finds.append([name, text, round(x, 2), round(h, 2), round(z, 2)])
 # On a terrace of the building, which the ground of the world does not know (src/school-terrace.ts).
+finds.append(["Stadtteilverbindung Hammer", "Unter den Gleisen hindurch nach Olten SüdWest: in Wirklichkeit noch im Bau, im Spiel schon offen.", *hammer.FIND])
 finds.append(["Kantonsschule", "Viel Beton, viele Treppen. Auf die grosse Terrasse geht es am oberen Platz auch ohne Stufen.", 592.0, 447.55, -481.0])
 
 castle = lv95.transform(7.91885, 47.33502)
@@ -1719,6 +1737,7 @@ for m in mouths:
 # --- road tunnels: change terrain, roads, decks, solid, trees and objects near their portals only ---
 tunnel_out, tree_out, portals = tunnels.add(survey, dem, natural, E0 - OE, ON - N1, STEP, roads, [], deck_out, solid, MASK, tree_out, objects, BASE)
 tree_out = bank.finish(tunnel_out, roads, solid, MASK, E0, N1, tree_out, objects)
+tree_out = hammer.add(dem, E0 - OE, ON - N1, STEP, roads, deck_out, tunnel_out, solid, MASK, tree_out, objects, BASE)
 
 
 def open_canopy():
@@ -1793,6 +1812,9 @@ if WHOLE:
 kerb_out = np.concatenate([np.column_stack([(k[:, 0] - OE) * 32, (ON - k[:, 1]) * 32, (k[:, 2] - BASE) * 100, k[:, 3] * 1000 + 1000 * (np.arange(len(k)) == 0)]) for k in kerb])
 log("kerbs", len(kerb), "lines", round(sum(np.hypot(*np.diff(k[:, :2], axis=0).T).sum() for k in kerb) / 1000, 1), "km", len(kerb_out), "points", len(stripes), "zebras")
 
+gone = [bid for bid, p in enumerate(prepared) if hammer.standing(p[3].centroid.x - OE, ON - p[3].centroid.y)]  # their numbers stay, or all shutters would change
+stay, stay_roof = ~np.isin(wall_ids, gone), ~np.isin(roof_ids, gone)
+wall_pos, wall_info, info_q, wall_ids, roof_pos, roof_ids = wall_pos[stay], wall_info[stay], info_q[stay], wall_ids[stay], roof_pos[stay_roof], roof_ids[stay_roof]
 head = dict(base=BASE, step=STEP, mask=MASK, back=dict(x0=2628000 - OE, z0=ON - 1251000, n=int(back["height"].shape[0]), step=40),
             roads=roads, rails=rails, bridges=bridge_out, decks=deck_out, tunnels=tunnel_out, **(dict(mouths=mouths) if mouths else {}), finds=finds, castle=[round(castle[0] - OE), round(ON - castle[1])],
             box=[E0 - OE, ON - N1, E1 - OE, ON - N0])

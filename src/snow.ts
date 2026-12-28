@@ -15,11 +15,12 @@ const year = { x: SEASON.snow.value, y: SEASON.green.value, z: SEASON.autumn.val
 
 /**
  * Places below a roof where things stand that look up: middle x and z, direction of the length; half length, half width, lowest and highest point.
- * The ground does not need them, it sees all roofs in its masks. Alte Brücke, train shed, roofs of the platforms, Stadthaus, underpass at the Ländiweg.
+ * The ground does not need them, it sees all roofs in its masks. Alte Brücke, train shed, roofs of the platforms, Stadthaus, underpass at the Ländiweg, overhang of the Kantonsspital, link below the station Hammer.
  */
 const ROOFED: [x: number, z: number, dx: number, dz: number, long: number, wide: number, low: number, high: number][] = [
   [46.3, 100.4, 0.957, 0.291, 42.6, 4.2, 392, 397.7], [263.4, -186.3, 0.1037, -0.9946, 101, 20.4, 390, 403.6],
-  [130.61, -94.14, -0.3035, 0.9528, 8.4, 1.6, 389, 394.4],
+  [130.61, -94.14, -0.3035, 0.9528, 8.4, 1.6, 389, 394.4], [-47.51, -711.73, 0.9903, 0.1391, 3.6, 8.1, 395, 405.5],
+  [-517.4, 208.1, -0.53186, 0.84683, 34, 7, 397, 402],
 ];
 const roofed = new Float32Array(ROOFED.flat());
 

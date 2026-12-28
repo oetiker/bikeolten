@@ -12,6 +12,7 @@ import { Input, press, touching } from './input';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
+import { hammer } from './hammer-look';
 import { Landmarks } from './landmarks';
 import { Riverfront } from './riverfront';
 import { Riverside } from './riverside';
@@ -30,6 +31,7 @@ import { Street } from './street';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
 import { Tiles, loadWorld } from './tiles';
+import { TownSigns } from './town-signs';
 import { Toulouse } from './toulouse';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
@@ -60,9 +62,9 @@ async function main() {
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
-  const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group);
+  const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far, townSigns]);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.

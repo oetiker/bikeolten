@@ -115,7 +115,7 @@ export class Street implements Layer {
     this.rails = through(data.rails, r => r.p, 4);
     for (const b of data.bridges) this.span(b.p.filter((_, i) => i % 3 !== 1), b.w / 2, { draw: s => this.bridge(b, s), material: this.solid, shadow: true });
     for (const d of data.decks) if (isHausmatt(d)) this.span([...d.ring, ...HILLSIDE], 0, { *draw(s) { hausmatt(world, d, s); }, material: concrete(), shadow: true });
-    else this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
+    else if (!d.own) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
     this.pools = this.kinds();
   }
 

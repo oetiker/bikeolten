@@ -7,6 +7,7 @@ import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
 import { Bores, type Tunnel } from './tunnels';
 import { portalWall } from './portals';
+import { linkDepth } from './hammer';
 import { terrace, terraceWall } from './school-terrace';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
@@ -16,6 +17,8 @@ export interface Road {
   gaps?: [number, number][];
   /** 1 + index of the tunnel the road runs through. */
   t?: number;
+  /** Runs through the link below the station Hammer: a way like others, but not for a look from above. */
+  below?: boolean;
 }
 export interface Bridge { k: string; n: string; w: number; p: number[] }
 /**
@@ -27,6 +30,8 @@ export interface Bridge { k: string; n: string; w: number; p: number[] }
 export interface Deck {
   k: 'road' | 'rail' | 'alte'; n: string; o: [number, number, number, number]; s: number; step: number; h: number[]; x: number;
   ring: number[]; top: [kind: number, triangles: number[]][]; open: number[][]; land: number[][]; seam?: number[][]; rim: number; thick: number; piers: number[][]; roof: [number, number] | null;
+  /** Drawn by another file than src/street.ts. */
+  own?: 1;
 }
 export type Find = [name: string, text: string, x: number, y: number, z: number];
 /** A front as seen in street photos; colours are 0xRRGGBB or -1 for none, ground is 0 windows, 1 shop, 2 arches. */
@@ -151,6 +156,7 @@ export class World {
     this.gi = Math.min(...is); this.gj = Math.min(...js); this.gw = Math.max(...is) + 1 - this.gi; this.gh = Math.max(...js) + 1 - this.gj;
     this.grid = new Array<Tile | undefined>(this.gw * this.gh).fill(undefined); this.known = new Uint8Array(this.gw * this.gh);
     for (const [i, j] of data.tiles) this.known[(j - this.gj) * this.gw + i - this.gi] = 1;
+    for (const r of data.roads) if (r.t && data.tunnels?.[r.t - 1].open) { delete r.t; r.below = true; }
     const [a0, b0, a1, b1] = data.core; this.near = crop(data.roads, [a0 - 2, b0 - 2, a1 + 2, b1 + 2]); // the lines of the first version end up to 1.9 m beyond its edge
     this.bores = new Bores(data.tunnels ?? [], this.minX, this.minZ, this.maxX, this.maxZ, (x, z) => this.terrain(x, z));
     this.bins = new Cells(data.box, BIN); this.decks = new Array(this.bins.count).fill(undefined); this.plates = new Array(this.bins.count).fill(undefined);
@@ -267,6 +273,9 @@ export class World {
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
   }
 
+  /** `y` where something at that height is in the link below the station Hammer, else Infinity. Cyclists and walkers there ask `blocked` with it. */
+  depth(x: number, z: number, y: number): number { return this.bores.link ? linkDepth(x, z, y) : Infinity; }
+
   inWater(x: number, z: number): boolean { return (this.wet(x, z) & 1) === 1; }
   /** Whether the ground is paved with cobbles there. */
   cobbled(x: number, z: number): boolean { return (this.wet(x, z) & 2) === 2; }
@@ -279,7 +288,7 @@ export class World {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const c = this.bins.at(x, z, i, j); if (c < 0) continue;
       for (let q = names.first[c]; q < names.first[c + 1]; q++) {
-        const k = names.list[q]; if (y !== undefined && Math.abs(named.y[k] - y) > 5) continue; // above or below a tunnel
+        const k = names.list[q]; if (y !== undefined && Math.abs(named.y[k] - y) > 4) continue; // above or below a tunnel
         const d = Math.hypot(named.x[k] - x, named.z[k] - z);
         if (d < best) { best = d; name = named.n[k]; }
       }
@@ -293,7 +302,7 @@ export class World {
     const look = (di: number, dj: number) => {
       const c = wide.at(x, z, di, dj); if (c < 0) return;
       for (let q = points.first[c]; q < points.first[c + 1]; q++) {
-        const k = points.list[q], r = roads[pointRoad[k]], i = pointAt[k]; if (r.t && y === undefined) continue;
+        const k = points.list[q], r = roads[pointRoad[k]], i = pointAt[k]; if (y === undefined && (r.t || r.below && this.bores.ceiling(r.p[i], r.p[i + 2], r.p[i + 1]) < Infinity)) continue;
         const px = r.p[i], py = r.p[i + 1], pz = r.p[i + 2], d = (px - x) ** 2 + (pz - z) ** 2;
         // Of two at the same distance the first one in the list of streets counts.
         if ((d < best || (d === best && k < hit)) && (y === undefined || Math.abs(py - y) < 4) && (far && !this.tile(px, pz) || !this.blocked(px, pz, py)) && !(this.inWater(px, pz) && this.deck(px, pz, py + 0.5) === null)) { best = d; hit = k; }

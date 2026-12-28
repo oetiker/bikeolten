@@ -170,6 +170,7 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
         return ~inside | (solid[r.clip(0, solid.shape[0] - 1), c.clip(0, solid.shape[1] - 1)] > 0)
 
     kind = tree_kinds(trees[:, 0] / 20, trees[:, 2] / 20, np.abs(trees[:, 3]) / 100, trees[:, 3] < 0, np.asarray(planted, bool), blocked)
+    kind[np.asarray(planted) == 2] = STREET_TREE  # young trees
 
     def cut(t):
         (i, j), key = t, tuple(t)

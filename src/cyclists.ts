@@ -308,7 +308,7 @@ export class Cyclists {
     let h = c.h + rate * dt, go = c.v * dt, nx = c.x + sin(h) * go, nz = c.z + cos(h) * go;
     // Never into the bike of the player, whatever happened before.
     const old = c.h; c.h = h; if (this.touches(c, nx, nz)) { h = old; go = 0; nx = c.x; nz = c.z; c.v = 0; } c.h = h;
-    if (go && this.world.blocked(nx, nz)) { const m = route[min(route.length - 1, c.i + 1)], e = hypot(m.x - c.x, m.z - c.z) || 1; nx = c.x + (m.x - c.x) / e * go; nz = c.z + (m.z - c.z) / e * go; } // back to the route, which is free
+    if (go && this.world.blocked(nx, nz, this.world.depth(nx, nz, c.y))) { const m = route[min(route.length - 1, c.i + 1)], e = hypot(m.x - c.x, m.z - c.z) || 1; nx = c.x + (m.x - c.x) / e * go; nz = c.z + (m.z - c.z) / e * go; } // back to the route, which is free
     c.x = nx; c.z = nz;
 
     // Waiting: a foot goes down; after a long time without way they turn round, out of sight they start elsewhere.

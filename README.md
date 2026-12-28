@@ -69,8 +69,22 @@ The fronts of the old town towards the river are measured in one photo from the 
 Buildings that the format cannot describe have a file of their own: `src/landmarks.ts` (Alte Brücke, Stadtturm), `src/town-buildings.ts` (Stadthaus,
 churches, silo), `src/castle.ts` (Säli-Schlössli), `src/frohheim.ts` (Frohheim school), `src/kantonsschule.ts` with its rideable terrace in `src/school-terrace.ts`, `src/portals.ts` and `src/portals-west.ts` (tunnel mouths), `src/riverside.ts` (quay at the old
 town),
-`src/riverfront.ts`, `src/riversouth.ts` and `src/riverbend.ts` (terraces, balconies, tower and rock on the river side of the old town, north and south of the Alte Brücke; drawing tools in `src/front-kit.ts`), `src/toulouse.ts` (the bronze cat in the Zielempgasse), `src/station.ts` (train shed, platform roofs, main and northern building, canopy, bike parking), `src/laendiweg.ts` (promenade below the Bahnhofquai: wall, paving, railings, beds, underpass)
+`src/riverfront.ts`, `src/riversouth.ts` and `src/riverbend.ts` (terraces, balconies, tower and rock on the river side of the old town, north and south of the Alte Brücke; drawing tools in `src/front-kit.ts`), `src/toulouse.ts` (the bronze cat in the Zielempgasse), `src/station.ts` (train shed, platform roofs, main and northern building, canopy, bike parking), `src/hospital.ts`, `src/hospital-old.ts` and `src/hospital-grounds.ts` (Kantonsspital: entrance, wards, pavilions, tower block, car park; the old main building; forecourt, parked cars and hedges), `src/laendiweg.ts` (promenade below the Bahnhofquai: wall, paving, railings, beds, underpass)
 with its plan `src/laendiweg-plan.json`, which `tools/quay.py` reads as well to give the ground there two levels with an upright wall. `tools/colours.json` holds roof colours measured in aerial photos of the user, also for houses that `tools/facades.json` describes without `roof`; the photos themselves are not shipped.
+
+`tools/hospital_solid.json` and `tools/hospital_trees.json` tell the build where cars, blocks and hedges stop the bike and where the young trees stand; they belong to `src/hospital-grounds.ts` and change together with it.
+
+## Town signs
+
+`src/town-signs.ts` puts signs with the name of the town where streets reach the border of the communes and where Olten and Trimbach meet, in the form of the Swiss rules (white on blue on main roads,
+black on white elsewhere). Places and names are in `src/town-signs.json`, written by `tools/town_signs.py <folder of the whole world>`; its table lists the crossings.
+In the published area stand two, at Baslerstrasse and Amthausquai. The names come from OpenStreetMap, the spots beside the roadway are found by rule, not surveyed.
+
+## Link below the station Hammer
+
+The Stadtteilverbindung Hammer is still being built in reality; the game shows it finished. `src/hammer-plan.json` holds the numbers read from plans and pictures of the project, `tools/hammer.py` gives them to the
+build (ground, bridges, streets, collision), `src/hammer.ts` answers where floor, walls, ceiling and light are, `src/hammer-look.ts` draws it. Both sides read the same file, so that what one sees is what one rides on.
+Guessed: clear height, depth of the dip, the ground behind the bridge over the Gäustrasse. The stairs to the platforms are scenery.
 
 ## Snow and seasons of the land
 
