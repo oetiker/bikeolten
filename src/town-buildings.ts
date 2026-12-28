@@ -252,12 +252,19 @@ function stadthaus(b: Builder) {
   for (const [s0, s1, d0, d1] of [[0, 6.5, -0.3, 0], [0, 6.5, -6.4, -6.1], [0, 0.3, -6.1, -0.3], [6.2, 6.5, -6.1, -0.3]]) { main.box(B, s0, s1, h(449.2), lid, d0, d1, cream, 'b'); main.quad(B, [s0, h(449.2), d0], [s1, h(449.2), d0], [s1, lid, d0], [s0, lid, d0], cream); }
   const C = side([-256.8, -57.1], [-256.9, -58.6], G); main.box(C, 0, 1.5, top_, h(454.3), -2.9, 0, cream); main.quad(C, [0, top_, -2.9], [1.5, top_, -2.9], [1.5, h(454.3), -2.9], [0, h(454.3), -2.9], cream);
   b.prism(side([-252.6, -58.6], [-252.8, -62.4], G), [[0, top_], [3.7, top_], [3.7, h(446.3)], [0, h(449)]], -6.6, 0, cream, i => i === 2 ? metal : cream);
-  // Mast with a Swiss flag. The place comes from both street photos; in the photos the flag shows the arms of the town.
-  const steel = paint(0x8a8d90, Skin.Metal), M: P2 = [-256.05, -56.85], red = paint(0xc8242b, Skin.Paint), cross = paint(0xf4f3ef, Skin.Paint), fold = [0, 6, 13, 19, 26, 32].map(k => k / 32 * 2.6);
+  // Mast with the flag of the town: three green firs with red trunks on green hills, on white. Place and flag come from both street photos.
+  const steel = paint(0x8a8d90, Skin.Metal), M: P2 = [-256.05, -56.85], cloth = paint(0xf4f3ef, Skin.Paint), fir = paint(0x1f7a4d, Skin.Paint), trunk = paint(0xb0413a, Skin.Paint), CELLS = 24, fold = (k: number) => k / CELLS * 2.6;
   b.lathe(M[0], M[1], [[0.09, 445.7], [0.07, 463.3]], 6, steel);
   const F = side(M, [M[0] - 0.55, M[1] + 0.835], 463.1 - 2.6), wave = (s: number) => 0.16 * Math.sin(s * 2.6) * Math.min(1, s);
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
-    const p = (i === 2 && j > 0 && j < 4) || (j === 2 && i > 0 && i < 4) ? cross : red, q = (s: number, v: number): V3 => [s + 0.1, v - 0.12 * s, wave(s)], o = [q(fold[i], fold[j]), q(fold[i + 1], fold[j]), q(fold[i + 1], fold[j + 1]), q(fold[i], fold[j + 1])];
+  // One layer of small squares: a second layer for the firs would flicker from afar.
+  const colour = (s: number, v: number) => {
+    const c = s < 0.37 ? 0.23 : s < 0.65 ? 0.51 : 0.79, d = Math.abs(s - c), t = (v - 0.4) / 0.48;
+    if (v > 0.16 && v < 0.33 - d * 0.55 && s > 0.08 && s < 0.94) return fir;
+    if (d < 0.022 && v >= 0.3 && v < 0.42) return trunk;
+    return t > 0 && t < 1 && d < 0.13 * (1 - t * 0.75) * (1 - 0.45 * (t * 3 % 1)) ? fir : cloth;
+  };
+  for (let i = 0; i < CELLS; i++) for (let j = 0; j < CELLS; j++) {
+    const p = colour((i + 0.5) / CELLS, (j + 0.5) / CELLS), q = (s: number, v: number): V3 => [s + 0.1, v - 0.12 * s, wave(s)], o = [q(fold(i), fold(j)), q(fold(i + 1), fold(j)), q(fold(i + 1), fold(j + 1)), q(fold(i), fold(j + 1))];
     main.quad(F, o[0], o[1], o[2], o[3], p); main.quad(F, o[1], o[0], o[3], o[2], p);
   }
   // Legs: thick plates across the tower, upright outside, slanting inside: 3.1 m wide below the tower, 2.4 m at the foot.
