@@ -4,6 +4,7 @@ import { matter, matterMaterial } from './matter';
 import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
 import { mirror } from './sculpt';
 import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
+import { stair, tread } from './school-terrace';
 import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
@@ -13,6 +14,8 @@ export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge' | 'wait';
 const GRAVITY = 12;
 /** m/s² at which the bike slows down before the border: from full speed about 25 m. */
 const SOFT = 3.1;
+/** m/s on stairs: up, up with all strength, down. A real bike is pushed up there, or rolls down with the brakes on. */
+const CLIMB = [1.9, 2.6, 3.2];
 
 export class Bike {
   readonly group = new THREE.Group();
@@ -29,6 +32,8 @@ export class Bike {
   private braking = 0; private struck = 9; private turned = 0; private first = false; private stand = 0;
   /** Extra movement in the first person: how far the frame is shaken by the road, in metres. */
   shake = 0; swing = 1;
+  /** On stairs: how far the wheels lift the bike from its smooth way over the steps, in metres, and tip it. */
+  jolt = 0; private tip = 0;
   private readonly beyond = { x: 0, z: 0 };
   readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4);
 
@@ -77,7 +82,7 @@ export class Bike {
 
   place(x: number, y: number, z: number, heading: number) {
     this.position.set(x, y, z); this.heading = heading;
-    this.speed = this.rise = this.steer = this.lean = this.stuck = 0; this.airborne = false;
+    this.speed = this.rise = this.steer = this.lean = this.stuck = this.jolt = this.tip = 0; this.airborne = false;
     this.settle(0);
   }
 
@@ -90,12 +95,11 @@ export class Bike {
   }
 
   private free(x: number, z: number): boolean {
-    const s = Math.sin(this.heading), c = Math.cos(this.heading);
-    if (this.world.blocked(x + s * 0.6, z + c * 0.6, this.position.y) || this.world.blocked(x, z, this.position.y)) return false;
-    // A turn close to a corner swings the side or the rear into the wall: from there they may roll out forwards, but never deeper.
-    for (const [f, l] of [[0, 0.28], [0, -0.28], [-0.5, 0]]) {
+    if (this.world.blocked(x, z, this.position.y)) return false;
+    // A turn close to a corner swings the side or one end into the wall: from there they may roll out towards the other end, but never deeper.
+    for (const [f, l] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) {
       const deep = this.caught(x, z, f, l);
-      if (deep && !(this.speed > 0 && deep < 5 && deep <= this.caught(this.position.x, this.position.z, f, l))) return false;
+      if (deep && !(this.speed * f <= 0 && deep <= this.caught(this.position.x, this.position.z, f, l))) return false;
     }
     const y = this.position.y, h = this.world.surface(x, z, y);
     if (h < y && this.world.blocked(x, z, h)) return false; // beside a tunnel a wall may begin just below: down there it would be in it
@@ -112,6 +116,7 @@ export class Bike {
     const w = this.world, p = this.position;
     const s = Math.sin(this.heading), k = Math.cos(this.heading);
     const slope = this.airborne ? 0 : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
+    const steps = this.airborne ? null : stair(p.x, p.z, p.y);
     this.pedalling = c.pedal > 0.05;
     if (!this.airborne) {
       const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
@@ -122,6 +127,7 @@ export class Bike {
       if (c.brake > 0.05) this.speed = this.speed > 0.15 ? Math.max(0, this.speed - c.brake * 9 * dt) : Math.max(-1.6, this.speed - 2 * dt);
       else if (this.speed < 0 && !this.pedalling) this.speed = Math.min(0, this.speed + 3 * dt);
       if (Math.abs(this.speed) < 0.06 && !this.pedalling && c.brake <= 0.05 && Math.abs(slope) < 0.05) this.speed = 0; // the brake held at standstill rolls backwards
+      if (steps) { const most = CLIMB[slope * this.speed < 0 ? 2 : c.sprint ? 1 : 0], v = Math.abs(this.speed); if (v > most) this.speed = Math.sign(this.speed) * (most + (v - most) * Math.exp(-6 * dt)); }
       if (c.hop) { this.rise = 4.3; this.airborne = true; this.airTime = 0; p.y += 0.05; }
     }
     this.steer += (c.steer - this.steer) * Math.min(1, dt * 7);
@@ -152,6 +158,8 @@ export class Bike {
       if (Math.abs(this.speed) > 4) this.onEvent('crash', this.speed);
       if (slideX) p.x = nx; else if (slideZ) p.z = nz;
       this.speed *= slideX || slideZ ? Math.exp(-4 * dt) : -0.25;
+      // The walls beside stairs lead the front wheel along: they are narrow and stand askew to the map.
+      if (steps) { const way = Math.atan2(steps[0], steps[1]); let d = way - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) > Math.PI / 2) d -= Math.sign(d) * Math.PI; if (Math.abs(d) < 0.9) this.heading += Math.sign(d) * Math.min(Math.abs(d), 1.6 * dt); }
       if (!w.exists(nx + s * 0.6, nz + k * 0.6)) this.onEvent('edge', 1);
       if (Math.abs(this.speed) > 0.5 || this.pedalling) this.stuck += dt * 2;
     }
@@ -161,17 +169,29 @@ export class Bike {
       this.airTime += dt; this.rise -= GRAVITY * dt; p.y += this.rise * dt;
       if (p.y <= h) { if (this.rise < -2) this.onEvent('land', -this.rise); p.y = h; this.airborne = false; this.rise = 0; }
     } else if (p.y - h > 0.22) { this.airborne = true; this.airTime = 0; this.rise = Math.min(3, Math.max(0, -slope) * 0 + slope * this.speed); }
-    else p.y += (h - p.y) * Math.min(1, dt * 22);
+    else p.y += (h - p.y) * Math.min(1, dt * (steps ? 50 : 22));
     if (w.inWater(p.x, p.z) && p.y - w.terrain(p.x, p.z) < 0.25 && w.deck(p.x, p.z, p.y + 0.5) === null) this.onEvent('splash', 1);
 
     const lean = THREE.MathUtils.clamp(-turn * this.speed * 0.085, -0.55, 0.55);
     this.lean += (lean - this.lean) * Math.min(1, dt * 8);
     this.pitch += ((this.airborne ? -0.12 : -Math.atan(slope)) - this.pitch) * Math.min(1, dt * 12);
     this.roll += this.speed * dt / WHEEL;
+    if (!this.bare) this.steps(dt);
     if (this.pedalling) this.crank += Math.max(3, Math.min(9.5, this.speed * 1.05)) * dt;
     this.braking += ((c.brake > 0.05 ? 1 : 0) - this.braking) * Math.min(1, dt * 13); this.struck += dt;
     this.turned += (this.steer * Math.min(1, 0.4 + Math.abs(this.speed) * 0.2) - this.turned) * Math.min(1, dt * 5);
     this.settle(c.sprint && this.pedalling ? 1 : 0);
+  }
+
+  /** Stands the drawn bike with both wheels on the steps of a flight; seen from the saddle much softer. */
+  private steps(dt: number) {
+    const { x, y, z } = this.position, s = Math.sin(this.heading), k = Math.cos(this.heading), w = this.world, at = (f: number) => tread(x + s * f, z + k * f, y, WHEEL);
+    const front = this.airborne ? null : at(FRONT), rear = this.airborne ? null : at(REAR), ease = Math.min(1, dt * (this.first ? 7 : 28)); let lift = 0, tip = 0;
+    if (front !== null || rear !== null) {
+      const a = front ?? w.surface(x + s * FRONT, z + k * FRONT, y), b = rear ?? w.surface(x + s * REAR, z + k * REAR, y), rise = (a - b) / (FRONT - REAR);
+      lift = b - REAR * rise - y; tip = -Math.atan(rise) - this.pitch;
+    }
+    this.jolt += (lift - this.jolt) * ease; this.tip += (tip - this.tip) * ease;
   }
 
   /** The thumb strikes the bell twice, as the sound does. */
@@ -187,8 +207,8 @@ export class Bike {
     this.group.rotation.set(0, this.heading, 0);
     const { first, crank, stand, from, to, out } = this, step = Math.sin(crank), work = this.pedalling ? 1 : 0.25;
     // The rider's own weight rocks the bike; seen from the saddle the lean is smaller, or the street would tilt too much.
-    this.frame.rotation.set(this.pitch, 0, this.lean * (first ? 0.4 : 1) + step * this.swing * work * (0.006 + 0.03 * stand));
-    this.frame.position.y = this.shake;
+    this.frame.rotation.set(this.pitch + this.tip, 0, this.lean * (first ? 0.4 : 1) + step * this.swing * work * (0.006 + 0.03 * stand));
+    this.frame.position.y = this.shake + this.jolt;
     this.front.rotation.y = this.steer * (first ? 0.32 : 0.5) / (1 + Math.abs(this.speed) * 0.12) - step * 0.012 * work * this.swing;
     for (const w of this.wheels) w.rotation.x = this.roll;
     this.cranks.rotation.x = crank; matter.chain.value = crank * 0.0885; matter.glow.value = this.light.intensity / 60;

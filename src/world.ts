@@ -253,7 +253,7 @@ export class World {
       const h = this.level(d, x, z);
       if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
-    const school = terrace(x, z); if (school !== null && school <= limit && (best === null || school > best)) best = school;
+    const school = terrace(x, z, limit); if (school !== null && (best === null || school > best)) best = school;
     const roof = this.bores.roof(x, z); if (roof !== null && roof <= limit && (best === null || roof > best)) best = roof;
     return best;
   }

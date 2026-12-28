@@ -176,10 +176,11 @@ async function main() {
     if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
     else {
       let far = 4.4 + Math.min(2, Math.abs(bike.speed) * 0.13);
-      for (let q = 0.8; q <= far; q += 0.3) if (world.blocked(p.x - s * q, p.z - c * q, p.y)) { far = Math.max(1.1, q - 0.5); break; }
+      let floor = p.y; // behind somebody who rides down stairs it rises
+      for (let q = 0.3; q <= far; q += 0.3) { floor = Math.max(floor, world.surface(p.x - s * q, p.z - c * q, floor)); if (q > 0.7 && world.blocked(p.x - s * q, p.z - c * q, floor)) { far = Math.max(1.1, q - 0.5); break; } }
       want.set(p.x - s * far, 0, p.z - c * far);
-      want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, p.y + 1) + 0.7);
-      aim.set(p.x + s * 3, p.y + 1.25, p.z + c * 3);
+      want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, Math.max(floor, p.y + 1)) + 0.7) + bike.jolt * 0.5;
+      aim.set(p.x + s * 3, p.y + 1.25 + bike.jolt * 0.5, p.z + c * 3);
     }
     if (!firstPerson) want.y = Math.min(want.y, world.bores.ceiling(want.x, want.z, p.y) - 0.4);
     const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);

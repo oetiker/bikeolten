@@ -5,14 +5,11 @@
  */
 import * as THREE from 'three';
 import { type Paint, type V3, Frame, Mesher, Panes, Skin, flat, glassMaterial, solidMaterial } from './facade';
-import { type Volume, APRON, GATE, LEVEL, VOLUMES } from './school-terrace';
+import { type P2, type Volume, APRON, EAST, FLIGHT, FRAMES, GATE, LEVEL, NORTH, SIDE, STAIRS, TAIL, VOLUMES, openStairs } from './school-terrace';
 import type { World } from './world';
 
-type P2 = [number, number];
 /** Height of a storey, and metres from the edge of the building within which small parts are drawn. */
 const STOREY = 3.72, NEAR = 260;
-/** Directions of the building on the map: towards the red court and along it to the south-west. */
-const EAST: P2 = [0.839, 0.544], NORTH: P2 = [0.544, -0.839], SOUTH: P2 = [-0.544, 0.839];
 const tone = (color: number, ao = 1, skin = Skin.Plaster): Paint => ({ color, skin, ao });
 const CONCRETE = tone(0xc9c4b8), BEAM = tone(0xd2cdc1), SHADE = tone(0xb3aea3, 0.8), PAVING = tone(0xcdc8bc, 1, Skin.Stone), ROOF = tone(0x8f918c, 1, Skin.Stone), STAIR = tone(0xe2dfd6), RISER = tone(0xc4c0b6), DARK = tone(0x34363a, 1, Skin.Paint);
 const BLINDS = [tone(0xe4e4e0, 1, Skin.Paint), tone(0xd6d8d8, 1, Skin.Paint), tone(0xaab4bd, 1, Skin.Paint)], STEEL = tone(0x9a9d9e, 1, Skin.Metal), RED = tone(0x5c1615, 1, Skin.Paint), LINE = tone(0xe9e6e0, 1, Skin.Paint);
@@ -25,11 +22,6 @@ const PLANS: { at: P2; fields?: [number, boolean][]; tall?: boolean; open?: bool
   { at: [614.3, -476.1], fields: [[4.5, true], [8.3, true], [4.1, true], [7.9, true], [8.2, true], [8, true], [4.3, true], [4.9, true]], tall: true },
   { at: [590.4, -444.6], open: true },
 ];
-/** Middle of the upper edge, upper and lower height, direction, length, width. */
-const STAIRS: [P2, number, number, P2, number, number][] = [
-  [[570.5, -401.9], 443.9, 440.2, EAST, 10.5, 6.6], [[578, -413.5], 443.9, 440.2, EAST, 10.5, 7], [[578.4, -434.7], 447.55, 443.9, SOUTH, 10.5, 6], [[599.4, -421.5], 440.2, 436.3, NORTH, 8.5, 7.6],
-  [[575.7, -383.4], 440.2, 436.15, SOUTH, 8.5, 5.6], [[548.6, -457.3], 451.25, 447.55, EAST, 9.5, 4.4], [[596, -458.7], 447.55, 443.9, NORTH, 8.5, 2.6], [[599.5, -455.8], 443.9, 436.4, SOUTH, 13, 2],
-];
 
 const inside = (p: number[], x: number, z: number) => {
   let odd = false;
@@ -41,6 +33,7 @@ const pairs = (r: number[]): P2[] => Array.from({ length: r.length / 2 }, (_, i)
 const side = (a: P2, b: P2): Frame => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), x = (b[0] - a[0]) / l, z = (b[1] - a[1]) / l; return new Frame([a[0], 0, a[1]], [x, z], [-z, x]); };
 
 export function kantonsschule(world: World): THREE.Group {
+  openStairs();
   const main = new Mesher(), fine = new Mesher(), panes = new Panes(), group = new THREE.Group(); let seed = 5;
   const chance = () => Math.abs(Math.sin(++seed * 91.7) * 4375.85) % 1;
   const quad = (f: Frame, s0: number, s1: number, v0: number, v1: number, d: number, p: Paint, m = main) => m.quad(f, [s0, v0, d], [s1, v0, d], [s1, v1, d], [s0, v1, d], p);
@@ -122,23 +115,23 @@ export function kantonsschule(world: World): THREE.Group {
 
   main.face(Array.from({ length: 12 }, (_, i): V3 => [GATE[0] + APRON * Math.cos(i / 6 * Math.PI), LEVEL - 0.01, GATE[1] - APRON * Math.sin(i / 6 * Math.PI)]), [0, 1, 0], PAVING);
   for (const [[x, z], y0, y1, dir, run, wide] of STAIRS) {
-    const n: P2 = [-dir[1], dir[0]], a: P2 = [x + n[0] * wide / 2, z + n[1] * wide / 2], f = side(a, [a[0] + dir[0], a[1] + dir[1]]), steps = Math.round((y0 - y1) / 0.17), up = (y0 - y1) / steps, flightRun = run - 0.8, deep = flightRun / steps;
+    const n: P2 = [-dir[1], dir[0]], a: P2 = [x + n[0] * wide / 2, z + n[1] * wide / 2], f = side(a, [a[0] + dir[0], a[1] + dir[1]]), { steps, up, deep } = FLIGHT(y0, y1, run), tail = TAIL(wide);
     for (let i = 0; i < steps; i++) {
       const s = 0.4 + i * deep, y = y0 - i * up;
       main.quad(f, [s, y - up, 0], [s, y - up, -wide], [s, y, -wide], [s, y, 0], RISER); main.quad(f, [s, y - up, 0], [s + deep, y - up, 0], [s + deep, y - up, -wide], [s, y - up, -wide], STAIR);
     }
     main.quad(f, [-0.4, y0, 0], [0.4, y0, 0], [0.4, y0, -wide], [-0.4, y0, -wide], STAIR);
     // Folded side walls: level at the head, along the flight, level at the foot.
-    const at_: P2[] = [[-0.3, y0 - 0.7], [0.5, y0 - 0.7], [run - 0.9, y1 - 0.05], [run + 0.9, y1 - 0.05], [run + 0.9, y1 + 0.85], [run - 0.3, y1 + 0.95], [0.9, y0 + 1], [-0.3, y0 + 1]], tri = THREE.ShapeUtils.triangulateShape(at_.map(q => new THREE.Vector2(q[0], q[1])), []);
-    for (const d of [0, -wide - 0.35]) {
-      main.sheet(f, at_, tri, d + 0.35, STAIR, 1e4); const back = new Frame(f.at(0, 0, d), [-f.r[0], -f.r[1]], [-f.n[0], -f.n[1]]);
+    const at_: P2[] = [[-0.3, y0 - 0.7], [0.5, y0 - 0.7], [run - 0.9, y1 - 0.05], [run + tail, y1 - 0.05], [run + tail, y1 + 0.85], [run - 0.3, y1 + 0.95], [0.9, y0 + 1], [-0.3, y0 + 1]], tri = THREE.ShapeUtils.triangulateShape(at_.map(q => new THREE.Vector2(q[0], q[1])), []);
+    for (const d of [0, -wide - SIDE]) {
+      main.sheet(f, at_, tri, d + SIDE, STAIR, 1e4); const back = new Frame(f.at(0, 0, d), [-f.r[0], -f.r[1]], [-f.n[0], -f.n[1]]);
       main.sheet(back, at_.map(q => [-q[0], q[1]]), tri.map(t => [t[0], t[2], t[1]]), 0, STAIR, 1e4);
-      at_.forEach((p, i) => { const q = at_[(i + 1) % at_.length]; main.quad(f, [p[0], p[1], d + 0.35], [p[0], p[1], d], [q[0], q[1], d], [q[0], q[1], d + 0.35], STAIR); });
+      at_.forEach((p, i) => { const q = at_[(i + 1) % at_.length]; main.quad(f, [p[0], p[1], d + SIDE], [p[0], p[1], d], [q[0], q[1], d], [q[0], q[1], d + SIDE], STAIR); });
     }
   }
 
   // The white box on the roof of the west block is a volume of its own. On the hall three steel frames give shade.
-  for (const [x, z] of [[610.5, -479.4], [615.8, -487.2], [621, -495]] as P2[]) {
+  for (const [x, z] of FRAMES) {
     const f = side([x - 2.6 * NORTH[0] - 2 * EAST[0], z - 2.6 * NORTH[1] - 2 * EAST[1]], [x, z]), fr = new Frame(f.o, NORTH, EAST), y = 443.9;
     for (const s of [0, 5.2]) for (const d of [0, 4]) fine.box(fr, s - 0.05, s + 0.05, y, y + 2.7, d - 0.05, d + 0.05, STEEL);
     for (let i = 0; i <= 13; i++) fine.box(fr, i * 0.4 - 0.05, i * 0.4 + 0.05, y + 2.7, y + 2.8, -0.05, 4.05, STEEL);
