@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { device } from './device';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SKY, light } from './glass';
+import { current, type Season } from './season';
 
 // Surfaces that face away from the sun are dark anyway: skip the costly soft edge of the shadow there.
 const chunk = 'lights_fragment_begin', test = '( directLight.visible && receiveShadow ) ? getSunShadow(';
@@ -28,6 +29,17 @@ const MOODS: Record<Hour, Mood> = {
   Tag: { elevation: 48, azimuth: 165, sun: 0xfff0d6, power: 3.7, top: 0x2f73bd, low: 0xbdd6e8, ambient: 0.7, fog: 0.00013, night: 0, exposure: 1.06, env: 0.95 },
   Abend: { elevation: 11, azimuth: 262, sun: 0xffa862, power: 3.3, top: 0x40629b, low: 0xf6bf8f, ambient: 0.45, fog: 0.0002, night: 0.55, exposure: 1.05, env: 0.8 },
   Nacht: { elevation: 35, azimuth: 210, sun: 0x9db7ff, power: 0.35, top: 0x05091a, low: 0x1c2438, ambient: 0.3, fog: 0.0003, night: 1, exposure: 1.25, env: 0.8 },
+};
+/** What the season changes: the sun stands lower and shines warmer than in summer. */
+const YEAR: Partial<Record<Season, Partial<Record<Hour, Partial<Mood>>>>> = {
+  spring: { Tag: { elevation: 43 } },
+  autumn: { Morgen: { elevation: 12, fog: 0.00033 }, Tag: { elevation: 30, sun: 0xffe6c0, power: 3.5, low: 0xc6d5df }, Abend: { elevation: 8 } },
+  // Light mist lies over the town on winter mornings.
+  winter: { Morgen: { elevation: 9, azimuth: 122, sun: 0xffcf9e, power: 2.7, fog: 0.00052, haze: 0xbac4d0 }, Tag: { elevation: 21, sun: 0xffe2b8, power: 3.4, top: 0x3f7cbc, low: 0xc9d8e4, fog: 0.00016 }, Abend: { elevation: 6, azimuth: 238, sun: 0xff9a5c, power: 2.9 } },
+};
+/** With snow: brighter and paler by day, blue in the evening. `pale` is mixed into the sky by the share `veil`, at the horizon by `rim`; `sun` and `soft` multiply the lights, `eye` the exposure. */
+const WHITE: Record<Hour, { pale: number; veil: number; rim: number; sun: number; soft: number; eye: number }> = {
+  Morgen: { pale: 0xd6dce6, veil: 0.35, rim: 0.14, sun: 0.85, soft: 1.1, eye: 0.88 }, Tag: { pale: 0xdbe5ee, veil: 0.45, rim: 0.18, sun: 0.9, soft: 1, eye: 0.84 }, Abend: { pale: 0x6f8fc4, veil: 0.62, rim: 0.68, sun: 0.55, soft: 1.25, eye: 0.95 }, Nacht: { pale: 0x1b2a48, veil: 0.35, rim: 0.14, sun: 1.3, soft: 1.5, eye: 1 },
 };
 export const HOURS = Object.keys(MOODS) as Hour[];
 
@@ -74,23 +86,25 @@ export class Sky {
   }
 
   set(hour: Hour, mist: boolean) {
-    const m = MOODS[hour], u = this.dome.material.uniforms;
+    const { season, snow } = current(), m: Mood = { ...MOODS[hour], ...YEAR[season]?.[hour] }, w = snow ? WHITE[hour] : null, u = this.dome.material.uniforms;
     const e = THREE.MathUtils.degToRad(m.elevation), a = THREE.MathUtils.degToRad(m.azimuth), toSun = light.skyDir.value;
     toSun.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     const grey = new THREE.Color(hour === 'Nacht' ? 0x161a24 : 0xc3c7c8), top = light.skyTop.value.setHex(m.top), low = light.skyLow.value.setHex(m.low);
     light.skySun.value.setHex(m.sun);
+    if (w) { const pale = new THREE.Color(w.pale); top.lerp(pale, w.veil); low.lerp(pale, w.rim); m.power *= w.sun; m.ambient *= w.soft; m.env *= w.soft; m.exposure *= w.eye; }
     if (mist) { low.lerp(grey, 0.85); top.lerp(grey, 0.8); }
     light.skyNight.value = this.night = m.night; light.skyMist.value = mist ? 0.92 : 0;
     light.night.value = Math.max(m.night, mist ? 0.45 : 0);
     this.sun.color.setHex(m.sun); this.sun.intensity = m.power * (mist ? 0.25 : 1); this.sun.position.copy(toSun);
     this.hemi.color.copy(top).lerp(new THREE.Color(0xfff6ea), 0.8); this.hemi.intensity = m.ambient * (mist ? 1.5 : 1);
+    this.hemi.groundColor.setHex(w ? 0xb4bcc8 : 0x6a6250);
     this.fog.color.copy(low); if (m.haze && !mist) this.fog.color.setHex(m.haze); this.fog.density = mist ? 0.0095 : m.fog;
     this.renderer.toneMappingExposure = m.exposure;
     // Light that the ground throws back, and what mirrors in the windows.
     const direct = this.sun.color.clone().multiplyScalar(this.sun.intensity / Math.PI);
     const soft = top.clone().lerp(low, 0.6).multiplyScalar(m.env).add(this.hemi.color.clone().multiplyScalar(this.hemi.intensity / Math.PI));
     light.wallSun.value.copy(direct); light.wallSoft.value.copy(soft);
-    u.floor_.value.copy(direct).multiplyScalar(Math.sin(e) * 0.6).add(soft).multiply(new THREE.Color(0.2, 0.185, 0.165));
+    u.floor_.value.copy(direct).multiplyScalar(Math.sin(e) * 0.6).add(soft).multiply(w ? new THREE.Color(0.48, 0.5, 0.54) : new THREE.Color(0.2, 0.185, 0.165));
     const bare = new THREE.Scene(), old = this.dome.position.clone();
     bare.add(this.dome); this.dome.position.set(0, 0, 0); u.probe.value = 1;
     this.scene.environment?.dispose();

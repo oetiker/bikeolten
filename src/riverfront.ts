@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { device } from './device';
 import { type V3, Frame } from './facade';
+import { EVER, TWIGS, mark } from './greenery';
 import { CLOTH, DARK, FrontKit, GREEN, IRON, type P2, WHITE, c, front } from './front-kit';
 import { Strips } from './kit';
 import type { Tile } from './tile';
@@ -228,10 +229,10 @@ export class Riverfront extends FrontKit {
       const p = f.at(s + 0.3, 0, 0.35 + this.rnd() * 0.5), r = 0.3 + this.rnd() * 0.3; this.main.box(p[0], WATER - 0.6, WATER + 0.15 + this.rnd() * 0.45, p[2], f.r[0] + this.rnd() * 0.4, f.r[1], r * 1.2, r, c(this.rnd() < 0.5 ? 0x7d7364 : 0xa99d8b).multiplyScalar(0.8 + this.rnd() * 0.35));
     }
     // Bushes: at the joint of white house and tower, right of the tower with ivy on the slope, in front of the ochre house, reddish ones on the rock.
-    const bush = (x: number, y: number, z: number, r: number, high: number, a: number, b: number, n = 240) => { const u = c(a), w = c(b); for (let i = 0; i < n * (device.paint < 1 ? 1.2 : 2.6); i++) {
+    const bush = (x: number, y: number, z: number, r: number, high: number, a: number, b: number, n = 240, kind = TWIGS) => { const u = c(a), w = c(b); for (let i = 0; i < n * (device.paint < 1 ? 1.2 : 2.6); i++) {
       const q = this.rnd() * 6.28, e = this.rnd() * 2 - 1, g = Math.sqrt(1 - e * e) * r * (0.55 + 0.45 * this.rnd() + 0.2 * Math.sin(q * 3 + e * 4)), px = x + Math.cos(q) * g, pz = z + Math.sin(q) * g, py = y + e * high, k = 0.1 + this.rnd() * 0.06, h = this.rnd() * 3;
-      this.main.quad([px - Math.cos(h) * k, py - k, pz - Math.sin(h) * k], [px + Math.cos(h) * k, py - k * 0.5, pz + Math.sin(h) * k], [px + Math.cos(h) * k, py + k, pz + Math.sin(h) * k], [px - Math.cos(h) * k, py + k * 0.6, pz - Math.sin(h) * k], u.clone().lerp(w, this.rnd()).multiplyScalar(0.65 + 0.35 * (e + 1) / 2 + this.rnd() * 0.2)); } };
-    bush(27.1, 390.2, 21.6, 1.4, 1.5, 0x557030, 0x8a7a44); bush(23.6, 390.3, 11.6, 1.9, 1.9, 0x3f5f28, 0x6d8a36, 420); bush(21.6, 393.6, 12, 1.5, 1.7, 0x3f5f28, 0x6d8a36, 300); bush(19.8, 396, 12, 1.4, 1.9, 0x41622a, 0x78943c, 300);
+      this.main.quad([px - Math.cos(h) * k, py - k, pz - Math.sin(h) * k], [px + Math.cos(h) * k, py - k * 0.5, pz + Math.sin(h) * k], [px + Math.cos(h) * k, py + k, pz + Math.sin(h) * k], [px - Math.cos(h) * k, py + k * 0.6, pz - Math.sin(h) * k], mark(u.clone().lerp(w, this.rnd()).multiplyScalar(0.65 + 0.35 * (e + 1) / 2 + this.rnd() * 0.2), kind)); } };
+    bush(27.1, 390.2, 21.6, 1.4, 1.5, 0x557030, 0x8a7a44); bush(23.6, 390.3, 11.6, 1.9, 1.9, 0x3f5f28, 0x6d8a36, 420, EVER); bush(21.6, 393.6, 12, 1.5, 1.7, 0x3f5f28, 0x6d8a36, 300, EVER); bush(19.8, 396, 12, 1.4, 1.9, 0x41622a, 0x78943c, 300, EVER);
     bush(15.6, 396, 66.2, 1.7, 2.2, 0x5b7a2e, 0x86a03c, 420); bush(16.1, 392.6, 64.4, 1.3, 1.8, 0x5b7a2e, 0x86a03c, 260); bush(16.3, 395.4, 56.2, 1.0, 0.7, 0x8c4a30, 0xa8683c, 160); bush(17.2, 395.6, 53.6, 1.0, 1, 0x8c4a30, 0x9a8a50, 160);
     // The tall poplar at the bridge head.
     const y0 = this.world.terrain(9.8, 86.5); this.main.box(9.8, y0 - 0.5, y0 + 9, 86.5, 1, 0, 0.3, 0.3, c(0x6b6156)); for (let i = 0; i < 9; i++) bush(9.8, y0 + 3.4 + i * 2.75, 86.5, [2, 2.7, 3, 3, 2.8, 2.5, 2, 1.4, 0.7][i], 2.3, 0x4c6b2c, 0x7c9340, 330);

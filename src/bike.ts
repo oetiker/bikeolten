@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { buildHands, GRIP, WRIST } from './hands';
 import { matter, matterMaterial } from './matter';
-import { ANKLE, buildHead, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
+import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
 import { mirror } from './sculpt';
 import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
+import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
 export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean }
@@ -19,6 +20,8 @@ export class Bike {
   heading = 0; speed = 0; pedalling = false; airborne = false; airTime = 0;
   onEvent: (e: BikeEvent, strength: number) => void = () => {};
   private rise = 0; private steer = 0; private lean = 0; private pitch = 0; private crank = 0; private roll = 0; private stuck = 0;
+  /** What everything on the rider is drawn with; only gloves differ. */
+  private skin!: THREE.Material;
   private frame = new THREE.Group(); private rake = new THREE.Group(); private front = new THREE.Group(); private trunk = new THREE.Group(); private head = new THREE.Group();
   private wheels: THREE.Object3D[] = []; private cranks!: THREE.Mesh; private hands!: THREE.Mesh; private shoes: THREE.Mesh[] = [];
   private limbs = new Limbs(); private body: THREE.Mesh[] = []; private arms!: THREE.Mesh;
@@ -53,7 +56,10 @@ export class Bike {
     const trunk = solid(buildTrunk(), this.trunk), head = solid(buildHead(), this.head);
     this.head.position.set(...NECK); this.trunk.add(this.head); this.frame.add(this.trunk);
     this.arms = solid(this.limbs.geometry, this.frame); this.arms.frustumCulled = false;
-    this.body = [trunk, head, ...this.shoes];
+    // Winter: scarf and dark gloves, which are the hands in another colour.
+    const scarf = solid(buildScarf(), this.trunk), skin = this.hands.material as THREE.MeshStandardMaterial, glove = skin.clone(); glove.onBeforeCompile = skin.onBeforeCompile; glove.customProgramCacheKey = skin.customProgramCacheKey; glove.color.set(0x5a5f6b); this.skin = skin;
+    const wrap = (s: Season) => { scarf.visible = s === 'winter'; this.hands.material = s === 'winter' ? glove : skin; }; wrap(current().season); onSeason(wrap);
+    this.body = [trunk, head, scarf, ...this.shoes];
     this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
     this.group.add(this.light, this.light.target);
   }
@@ -212,7 +218,7 @@ export class Bike {
   /** The view from the saddle keeps bike, hands and sleeves; the rest of the rider only casts its shadow. */
   firstPerson(on: boolean) {
     this.first = on;
-    for (const m of this.body) m.material = on ? UNSEEN : this.hands.material;
+    for (const m of this.body) m.material = on ? UNSEEN : this.skin;
     this.settle(0);
   }
   /** Looking over the shoulder the arms would hang in the air. */

@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { type V3, Frame } from './facade';
+import { POT, TWIGS, mark, seasonal, seasonalDepth } from './greenery';
 import { Strips, random } from './kit';
 import { side } from './town-buildings';
 
@@ -23,8 +24,8 @@ export class FrontKit {
 
   /** Turns everything drawn so far into meshes; thin parts are measured from (x, z). */
   protected finish(x: number, z: number) {
-    const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    const main = new THREE.Mesh(this.main.build(), solid); main.castShadow = main.receiveShadow = true; this.group.add(main);
+    const solid = seasonal(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+    const main = new THREE.Mesh(this.main.build(), solid); main.castShadow = main.receiveShadow = true; main.customDepthMaterial = seasonalDepth(); this.group.add(main);
     const fine = new THREE.Mesh(this.fine.build(), solid), lod = new THREE.LOD(); fine.receiveShadow = true;
     fine.position.set(-x, -400, -z); lod.position.set(x, 400, z); lod.addLevel(fine, 0); lod.addLevel(new THREE.Object3D(), NEAR); this.group.add(lod);
     if (!this.glass.empty) this.group.add(new THREE.Mesh(this.glass.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
@@ -49,8 +50,8 @@ export class FrontKit {
       for (let k = 0; k <= n; k++) this.bar(f, at(k, 0), at(k, high), k % 11 && k < n ? 0.009 : 0.022, color);
     }
   }
-  protected plant(f: Frame, s: number, v: number, d: number, r: number, color = GREEN, n = 14) {
-    for (let i = 0; i < n; i++) { const a = this.rnd() * 6.3, u = this.rnd() * 2 - 1, k = r * 0.35, x = s + Math.cos(a) * r * 0.7, y = v + u * r * 0.7, z = d + Math.sin(a) * r * 0.5; this.fine.quad(f.at(x - k, y - k, z), f.at(x + k, y - k * 0.4, z + k), f.at(x + k, y + k, z), f.at(x - k, y + k * 0.6, z - k), color.clone().multiplyScalar(0.7 + this.rnd() * 0.7)); }
+  protected plant(f: Frame, s: number, v: number, d: number, r: number, color = GREEN, n = 14, kind = r > 0.4 ? TWIGS : POT) {
+    for (let i = 0; i < n; i++) { const a = this.rnd() * 6.3, u = this.rnd() * 2 - 1, k = r * 0.35, x = s + Math.cos(a) * r * 0.7, y = v + u * r * 0.7, z = d + Math.sin(a) * r * 0.5; this.fine.quad(f.at(x - k, y - k, z), f.at(x + k, y - k * 0.4, z + k), f.at(x + k, y + k, z), f.at(x - k, y + k * 0.6, z - k), mark(color.clone().multiplyScalar(0.7 + this.rnd() * 0.7), kind)); }
   }
   /** Window in the slope: its lower corners and the middle of its upper edge. `lift`: how far the lower edge stands out. */
   protected skylight(a: V3, b: V3, m: V3, lift: number, panes: number) {

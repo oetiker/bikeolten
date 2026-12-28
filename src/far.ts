@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { device, once } from './device';
 import { farHouses, type FarHead } from './far-houses';
 import { LEAVES, farTrees, reach } from './far-trees';
+import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
@@ -17,10 +18,17 @@ export interface Covered { uniforms: Record<string, THREE.IUniform>; glsl: strin
   /** Metres up to which everything is drawn, by the height of the eye. */
   full: { value: number } }
 
+/** Here src/snow.ts has declared its colours. */
+const AFTER = '#include <lights_physical_pars_fragment>';
 /** Colour of the ground by its picture from the air: the same two mixtures as in src/ground.ts, by what looks green. */
 const MIXTURE = /* glsl */`
   vec3 land(vec3 seen){ float green = smoothstep(-.004, .02, seen.g - max(seen.r, seen.b));
-    return mix(mix(vec3(.34, .33, .31), seen * 1.15, .55), mix(vec3(.10, .19, .045), seen * vec3(.95, 1.15, .7), .35), green); }`;
+    return mix(mix(vec3(.34, .33, .31), seen * 1.15, .55), mix(vec3(.10, .19, .045), seen * vec3(.95, 1.15, .7), .35), green); }
+  /** The year over a picture of the ground: meadows change, snow leaves streets and yards half dark. */
+  vec3 yearly(vec3 c, float wet){
+    if (snowfall.x <= 0. && snowfall.y > .999 && snowfall.z < .001) return c;
+    float green = smoothstep(-.004, .02, c.g - max(c.r, c.b)); c = mix(c, meadow(c), green);
+    return mix(c, SNOW_WHITE * .96, snowfall.x * mix(.42 + .3 * smoothstep(.12, .3, c.r), .94, green) * (1. - wet)); }`;
 
 /**
  * The town and its valley without tiles: a coarse surface with a computed picture of the ground, boxes for houses, crowns for trees. Where a tile is
@@ -51,16 +59,16 @@ export class Far implements Layer {
     const rgb = world.array('backColor'), n = back.n, four = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) four.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255], i * 4);
     const hills = new THREE.DataTexture(four, n, n); hills.colorSpace = THREE.SRGBColorSpace; hills.minFilter = hills.magFilter = THREE.LinearFilter; hills.needsUpdate = true;
     const uniforms = { ...this.covered.uniforms, photo: this.photo, shine: this.shine, there: this.there, hills: { value: hills }, extent: { value: new THREE.Vector4(x0, z0, 1 / (cols * step), 1 / (rows * step)) }, wide: { value: new THREE.Vector4(back.x0, back.z0, 1 / (n * back.step), 0) } };
-    const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+    const m = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uniforms);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = (modelMatrix * vec4(position, 1.)).xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec2 vP; uniform sampler2D photo, shine, hills, taken; uniform vec4 squares, extent, wide; uniform float there; ${MIXTURE}`)
+          varying vec2 vP; uniform sampler2D photo, shine, hills, taken; uniform vec4 squares, extent, wide; uniform float there;`).replace(AFTER, AFTER + MIXTURE)
         .replace('#include <color_fragment>', /* glsl */`
           vec2 q = (vP / ${TILE.toFixed(1)} - squares.xy) / squares.zw, at = (vP - extent.xy) * extent.zw;
           if (q == clamp(q, 0., 1.) && textureLod(taken, q, 0.).r > .5) discard;
-          diffuseColor.rgb = mix(land(texture2D(hills, (vP - wide.xy) * wide.z).rgb), texture2D(photo, at).rgb, there); float wet = smoothstep(.3, .7, texture2D(shine, at).r) * there;`)
+          diffuseColor.rgb = mix(land(texture2D(hills, (vP - wide.xy) * wide.z).rgb), texture2D(photo, at).rgb, there); float wet = smoothstep(.3, .7, texture2D(shine, at).r) * there; diffuseColor.rgb = yearly(diffuseColor.rgb, wet);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .12, wet);');
     };
     const at = (i: number, j: number) => base + h[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))] / 100;
@@ -97,16 +105,23 @@ export class Far implements Layer {
       if (i && r && !(world.inside(x, z, 60) && world.inside(x - step, z - step, 60))) index.push(k - n - 1, k - 1, k - n, k - n, k - 1, k);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seen', new THREE.BufferAttribute(col, 4)); g.setIndex(index); g.computeVertexNormals();
-    const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+    const m = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
     m.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 seen; varying vec4 vSeen; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeen = seen; vP = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec4 vSeen; varying vec2 vP; ${MIXTURE}
+          varying vec4 vSeen; varying vec2 vP;
           float chance(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
           float cloud(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(chance(i), chance(i + vec2(1, 0)), f.x), mix(chance(i + vec2(0, 1)), chance(i + vec2(1, 1)), f.x), f.y); }`)
-        .replace('#include <color_fragment>', /* glsl */`
+        .replace(AFTER, AFTER + MIXTURE).replace('#include <color_fragment>', /* glsl */`
           float px = length(fwidth(vP)), crowns = cloud(vP / 5.5) - .5, wide = cloud(vP / 23.) - .5, k = 1. - smoothstep(3., 16., px), wood = smoothstep(.35, .55, vSeen.a + wide * .5 + crowns * .2 * k);
-          diffuseColor.rgb = mix(land(vSeen.rgb), ${LEAVES} * (.8 + crowns * 1.1 * k + wide * .35 * (1. - smoothstep(12., 60., px))), wood);`);
+          float shade = .8 + crowns * 1.1 * k + wide * .35 * (1. - smoothstep(12., 60., px)); vec3 trees = ${LEAVES};
+          if (snowfall.x > 0. || snowfall.y < .999 || snowfall.z > .001) { // beeches turn and stand bare, firs stay dark; more snow on the heights
+            float high = cameraPosition.y - dot(vViewPosition, viewMatrix[1].xyz), fir = smoothstep(.42, .62, cloud(vP / 170.) * .65 + cloud(vP / 41.) * .35);
+            vec3 beech = mix(mix(vec3(.088, .070, .052), vec3(.075, .118, .026), smoothstep(.15, .85, snowfall.y)), vec3(.172, .088, .026), snowfall.z);
+            trees = mix(mix(beech, ${LEAVES}, smoothstep(.86, 1., snowfall.y) * (1. - snowfall.z)), vec3(.030, .052, .024), fir * (1. - smoothstep(.7, 1., snowfall.y)));
+            trees = mix(trees, SNOW_WHITE * .8, snowfall.x * (.16 + .3 * smoothstep(470., 800., high)) * (.6 + .8 * smoothstep(-.3, .4, crowns)));
+          }
+          diffuseColor.rgb = mix(yearly(land(vSeen.rgb), 0.), trees * shade, wood);`);
     };
     return new THREE.Mesh(g, m);
   }

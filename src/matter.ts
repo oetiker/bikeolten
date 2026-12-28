@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { less } from './snow';
 import { CAVE } from './tunnels';
 
 /** Lamps lit (0..1) and how far the chain has run, in metres. */
@@ -50,7 +51,7 @@ export const UNDERSKIN = /* glsl */`
  * metalness, kind (KIND in sculpt.ts) and strength; cloth and skin are never metal and keep a seam or crease coordinate there.
  */
 export function matterMaterial(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true });
+  const m = less(new THREE.MeshStandardMaterial({ vertexColors: true }));
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, matter);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute vec3 grainAt; uniform vec2 cave; varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain;')

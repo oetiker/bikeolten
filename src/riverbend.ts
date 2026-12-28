@@ -4,6 +4,7 @@
  * base of the timber house. Places were measured in one wide-angle photo from the other side of the Dünnern (camera solved against the survey, about 0.2 m).
  * The windows of these houses are in tools/facades.json.
  */
+import { EVER, TWIGS, mark } from './greenery';
 import { DARK, FrontKit, IRON, LEAD, PANE, WHITE, c, front } from './front-kit';
 
 /** Fronts from west to east: grey plaster, narrow overgrown house, narrower balconies, wide balconies; garden wall and its return, timber house. */
@@ -45,19 +46,19 @@ export class Riverbend extends FrontKit {
   }
 
   /** Leaves lying on a wall between two places and heights; `full` tells how dense they are there. */
-  private leaves(f: typeof N, s0: number, s1: number, v0: number, v1: number, n: number, out: number, colors: number[], full = (_s: number, _v: number) => 1) {
+  private leaves(f: typeof N, s0: number, s1: number, v0: number, v1: number, n: number, out: number, kind: number, colors: number[], full = (_s: number, _v: number) => 1) {
     for (let i = 0; i < n; i++) {
       const s = s0 + (s1 - s0) * this.rnd(), v = v0 + (v1 - v0) * this.rnd(), k = 0.16 + this.rnd() * 0.2, d = 0.06 + this.rnd() * out; if (this.rnd() > full(s, v)) continue;
       const col = c(colors[Math.floor(this.rnd() * colors.length)]).multiplyScalar(0.7 + this.rnd() * 0.5), t = (this.rnd() - 0.5) * 0.3;
-      this.main.quad(f.at(s - k, v - k * 0.6 + t, d), f.at(s + k * 0.7, v - k, d + 0.1), f.at(s + k, v + k * 0.7 - t, d - 0.03), f.at(s - k * 0.6, v + k, d + 0.06), col);
+      this.main.quad(f.at(s - k, v - k * 0.6 + t, d), f.at(s + k * 0.7, v - k, d + 0.1), f.at(s + k, v + k * 0.7 - t, d - 0.03), f.at(s - k * 0.6, v + k, d + 0.06), mark(col, kind));
     }
   }
   private climbers() {
     // Ivy on the end of the grey house, thinning out downwards; a creeper over the balconies of the narrow house.
-    this.leaves(G, 0.8, 6.6, 401.6, 408.6, 1500, 0.22, [0x6f7a2c, 0x8f8a34, 0x4e5a26, 0x7a4a2c, 0x5c6a28], (s, v) => Math.min(1, Math.max(0, (v - 402.4 + (s > 3 ? 0.6 : -0.6) * Math.sin(s * 2)) / 1.4)));
-    this.leaves(G, 0, 1.6, 398, 404.5, 260, 0.2, [0x4e5a26, 0x3f4a24]); this.bar(G, [6.75, 395, 0.12], [6.75, 409.2, 0.12], 0.06, DARK, this.main);
+    this.leaves(G, 0.8, 6.6, 401.6, 408.6, 1500, 0.22, EVER, [0x6f7a2c, 0x8f8a34, 0x4e5a26, 0x7a4a2c, 0x5c6a28], (s, v) => Math.min(1, Math.max(0, (v - 402.4 + (s > 3 ? 0.6 : -0.6) * Math.sin(s * 2)) / 1.4)));
+    this.leaves(G, 0, 1.6, 398, 404.5, 260, 0.2, EVER, [0x4e5a26, 0x3f4a24]); this.bar(G, [6.75, 395, 0.12], [6.75, 409.2, 0.12], 0.06, DARK, this.main);
     for (const y of [403.1, 399.65]) { this.box(O, 0.2, 2.9, y - 0.14, y, 0, 0.9, c(0x9a948a)); this.rail(O, [[0.24, 0], [0.24, 0.86], [2.86, 0.86], [2.86, 0]], y, IRON, 0.95); }
-    this.leaves(O, 0, 3.1, 395.5, 405.9, 1000, 0.9, [0x75803a, 0x5e6c34, 0x8a8c40, 0x4a5a2a], (s, v) => s < 1 ? 1 : v > 403.3 ? 0.9 : v > 400 && s > 1.2 && s < 2.1 ? 0.15 : 0.6);
+    this.leaves(O, 0, 3.1, 395.5, 405.9, 1000, 0.9, TWIGS, [0x75803a, 0x5e6c34, 0x8a8c40, 0x4a5a2a], (s, v) => s < 1 ? 1 : v > 403.3 ? 0.9 : v > 400 && s > 1.2 && s < 2.1 ? 0.15 : 0.6);
   }
 
   private roofs() {
@@ -81,8 +82,8 @@ export class Riverbend extends FrontKit {
     const top = 395.7, wall = c(0xe4e5e6);
     this.box(W, -0.05, 16.36, 390.2, top, -0.15, 0.06, wall); this.box(E, 0, 7, 391, top, -0.15, 0.05, wall); this.box(W, -0.1, 16.4, top, top + 0.07, -0.3, 0.1, COPING); this.box(W, 0.1, 16.2, top - 0.05, top + 0.03, -6.3, -0.2, c(0xa9a394));
     this.rail(W, [[7.8, -0.5], [16, -0.5]], top + 0.03, c(0x4a4d50), 1); this.box(W, 13.8, 14.68, 391.7, 394.1, 0.06, 0.09, c(0xf0f0ee)); this.box(W, 13.72, 14.76, 394.1, 394.18, 0.06, 0.12, COPING);
-    for (let s = 7.9; s < 14; s += 0.55) this.plant(W, s, top + 0.75, -1.2, 0.8, c(0x46562c), 26);
-    for (const s of [0.9, 1.9, 2.8, 4.1, 4.9, 6, 6.9, 7.6, 8.4, 9.6]) { this.bar(W, [s, 391, 0.12], [s, 394.2, 0.12], 0.02, DARK); for (let v = 392; v < 394; v += 0.4) this.plant(W, s, v, 0.2, 0.2, c(0x4a5a30), 5); }
+    for (let s = 7.9; s < 14; s += 0.55) this.plant(W, s, top + 0.75, -1.2, 0.8, c(0x46562c), 26, EVER);
+    for (const s of [0.9, 1.9, 2.8, 4.1, 4.9, 6, 6.9, 7.6, 8.4, 9.6]) { this.bar(W, [s, 391, 0.12], [s, 394.2, 0.12], 0.02, DARK); for (let v = 392; v < 394; v += 0.4) this.plant(W, s, v, 0.2, 0.2, c(0x4a5a30), 5, TWIGS); }
   }
 
   /** White base of the timber house, with a door; flower boxes below its windows. */

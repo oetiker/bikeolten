@@ -72,6 +72,18 @@ town),
 `src/riverfront.ts`, `src/riversouth.ts` and `src/riverbend.ts` (terraces, balconies, tower and rock on the river side of the old town, north and south of the Alte Brücke; drawing tools in `src/front-kit.ts`), `src/station.ts` (train shed, platform roofs, main and northern building, canopy, bike parking), `src/laendiweg.ts` (promenade below the Bahnhofquai: wall, paving, railings, beds, underpass)
 with its plan `src/laendiweg-plan.json`, which `tools/quay.py` reads as well to give the ground there two levels with an upright wall. `tools/colours.json` holds roof colours measured in aerial photos of the user, also for houses that `tools/facades.json` describes without `roof`; the photos themselves are not shipped.
 
+## Snow and seasons of the land
+
+`src/season.ts` holds the season as shared uniforms, `?season=winter&snow=1` sets the start. `src/snow.ts` adds snow to every `MeshStandardMaterial` in one place, by the normal;
+`less(material, share)` gives a material less or none (what moves, road markings, rails). The ground lays its own snow by its surfaces, and none below roofs and bridges: `shelter()` in `src/ground.ts`
+draws those into the unused fourth channel of the masks. For things that stand below a roof `ROOFED` in `src/snow.ts` lists the few places by hand.
+Lower sun, winter mist and the light of a snowy day are the tables `YEAR` and `WHITE` in `src/sky.ts`.
+
+## Crows
+
+`src/crows.ts` gives every tile places where crows look for food, sit or sleep, found by rule (open ground, ridges, lamps, bins, railings, branches), and one small pool of birds that
+belongs to the places around the rider. They fly up before the bike and at the bell; in the evening a flock gathers over the trees where it sleeps. `src/crow-shape.ts` draws them.
+
 ## Quality levels
 
 2 draws everything, 1 leaves out the soft shading in corners and has coarser shadows, 0 also the rooms behind the windows.

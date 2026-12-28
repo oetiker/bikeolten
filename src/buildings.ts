@@ -290,6 +290,7 @@ export class Buildings implements Layer {
             vec3 k = texture2D(tileMap, vTile / 2.9).rgb; float wide = texture2D(asphaltMap, vTile / 11.).b * texture2D(tileMap, vTile / 17.3).b * 4.;
             col *= mix(1., k.b * 2., .85) * mix(1., clamp(wide, .5, 1.5), .3);
             vec3 T = normalize(vec3(n.z, 0., -n.x)); lean = ((k.r - .5) * T + (k.g - .5) * cross(n, T)) * 1.7; rough = .8;
+            snowThin = mix(.05, .5 * (1. - k.b * 1.3) + .1, 1. - smoothstep(.02, .15, fwidth(vTile.y))); // the edges of the tiles show in the snow
           } else col *= mix(1., texture2D(asphaltMap, vTile / 1.6).b * texture2D(asphaltMap, vTile / 9.).b * 4., .5); // gravel
           // Seen from below: the boarded underside of the eaves with its rafters.
           if (dot(vEye, n) > 0. && n.y > .15) {

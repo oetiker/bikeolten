@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Covered } from './far';
 import type { FarHead } from './far-houses';
+import { SEASONAL, seasons } from './plants';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
 
@@ -19,7 +20,7 @@ const SHARE = `clamp(pow(full / max(distance(modelMatrix[3].xz, cameraPosition.x
 function material(covered: Covered): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, alphaToCoverage: true });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, covered.uniforms, { full: covered.full });
+    Object.assign(s.uniforms, covered.uniforms, { full: covered.full }, seasons);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         attribute vec4 tree; attribute vec4 more; uniform float full; varying vec2 vP; flat varying vec3 vKind; ${covered.glsl}`)
       .replace('#include <begin_vertex>', /* glsl */`
@@ -34,15 +35,25 @@ function material(covered: Covered): THREE.Material {
         gl_Position = projectionMatrix * mvPosition;
         if (size_ < .01 || gone(modelMatrix[3].xz + transformed.xz, more.x, more.z)) gl_Position = vec4(0., 0., -2., 1.);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec2 vP; flat varying vec3 vKind;
+        ${SEASONAL} varying vec2 vP; flat varying vec3 vKind;
         float chance(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
         float cloud(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(chance(i), chance(i + vec2(1, 0)), f.x), mix(chance(i + vec2(0, 1)), chance(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', /* glsl */`
         float lump = cloud(vP * 3.1 + vKind.x * 91.), leaf = cloud(vP * 7.3 + vKind.z * 53.), r = length(vP) + (lump - .5) * .42 + (leaf - .5) * .16;
-        diffuseColor.a = clamp((.86 - r) / max(fwidth(length(vP)), .02) + .5, 0., 1.); if (diffuseColor.a < .02) discard;
+        // Conifers keep their needles: a third of the woods, few in gardens. Narrower towards the top, and darker.
+        bool con = vKind.z < (vKind.y > .5 ? .34 : .12) && vKind.z > .012, copper = vKind.z < .012, none = bare > .5 && !con;
+        if (con) r += .45 * abs(vP.x) * smoothstep(-.6, 1., vP.y);
+        diffuseColor.a = clamp((.86 - r) / max(fwidth(length(vP)), .02) + .5, 0., 1.); if (none) diffuseColor.a *= clamp(.1 + .4 * vKind.y + .75 * leaf * smoothstep(1.1, .3, r) + .2 * lump + (plantHash(floor(gl_FragCoord.xy)) - .5) * .25, 0., .9);
+        if (diffuseColor.a < .02) discard;
         float tone = .82 + .36 * vKind.x, warm = (vKind.z - .5) * .26;
         diffuseColor.rgb = ${LEAVES} * vec3(1.02 + warm, 1., .95 - warm) * tone * (.62 + .3 * lump + .3 * leaf) * mix(.55, 1.12, smoothstep(-.9, .7, vP.y));
-        if (vKind.z < .012) diffuseColor.rgb *= vec3(2., .5, .6); // a copper beech, as in src/nature.ts`)
+        if (copper) diffuseColor.rgb *= vec3(2., .5, .6); // a copper beech, as in src/nature.ts
+        else if (con) diffuseColor.rgb *= vec3(.62, .74, .85);
+        else { diffuseColor.rgb *= mix(vec3(1.), vec3(1.45, 1.4, .8), spring); if (spring > .5 && vKind.y < .5 && fract(vKind.x * 7.3) < .14) diffuseColor.rgb = vec3(.55, .48, .47) * (.5 + .6 * leaf); }
+        // Woods turn browner than the trees of a street.
+        if (!con) diffuseColor.rgb = mix(diffuseColor.rgb, turned(copper ? .95 : clamp(vKind.x * (vKind.y > .5 ? .7 : 1.) + (vKind.y > .5 ? .3 : 0.) + (leaf - .5) * .3, 0., 1.)) * dot(diffuseColor.rgb, vec3(2.4, 6.2, 1.)), autumn * .85);
+        if (none) diffuseColor.rgb = TWIGS * (.8 + .6 * vKind.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, snow * (none ? .2 : smoothstep(-.3, .8, vP.y) * smoothstep(.3, .7, leaf) * .65));`)
       .replace('#include <normal_fragment_begin>', /* glsl */`
         vec3 normal = normalize(vec3(vP + (vec2(lump, leaf) - .5) * .7, sqrt(max(.08, 1. - dot(vP, vP)))) + (viewMatrix * vec4(0., 1., 0., 0.)).xyz * .55); vec3 nonPerturbedNormal = normal;`);
   };

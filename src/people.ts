@@ -3,6 +3,7 @@ import { J, PART, ROW, materials, nobody, shapes } from './body';
 import { LEG_X, REST, SHOULDER_X } from './figure';
 import { random } from './kit';
 import { footing } from './lane';
+import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
 const { PI, sin, cos, hypot, atan2, max, min } = Math;
@@ -137,6 +138,30 @@ const stance = (w: Look, k: number): Arm[] => {
 };
 const POSES = 5, NEAR = 5, MIDDLE = 32;
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+/** The same person dressed for the season: in winter coats, trousers, caps and scarves for those who have none, in summer hardly a coat. */
+function change(w: Look, season: Season): Look {
+  if (season === 'spring' || season === 'autumn') return w;
+  const dice = random(Math.floor(w.seed * 1e6)), has = (p: number) => dice() < p, one = (a: readonly number[]) => a[Math.floor(dice() * a.length)], wears = (p: number) => w.parts.includes(p), ink = [...w.ink];
+  const tops = [PART.tee, PART.jumper, PART.jacket, PART.puffer, PART.coat] as number[], old = w.parts.find(p => tops.includes(p))!, warm = old > PART.jumper;
+  if (season === 'summer') {
+    let parts = w.parts.filter(p => p !== PART.scarf && p !== PART.beanie), top = old, { style } = w;
+    if (warm && has(w.old ? 0.6 : 0.85)) {
+      top = w.old || has(0.25) ? PART.jumper : PART.tee; ink[2] = one(top === PART.tee ? SHIRTS : KNITS); if (top === PART.tee) style |= 8;
+      const under = old === PART.coat && wears(PART.legs) && !wears(PART.skirt) ? [PART.skirt] : [];
+      parts = [top, ...(top === PART.tee ? [PART.arms] : []), ...parts.filter(p => p !== old && p !== PART.hood && p !== PART.stand && p !== PART.shirt), ...under];
+    }
+    return { ...w, parts, style, ink, hem: top === old ? w.hem : 1, hat: wears(PART.beanie) ? 0 : w.hat, pockets: w.pockets && top === old };
+  }
+  const top = warm ? old : w.child ? one([PART.jacket, PART.puffer]) : one([PART.jacket, PART.puffer, PART.coat]), skirt = wears(PART.legs) && !wears(PART.shorts), pack = wears(PART.backpack);
+  let parts = w.parts.filter(p => p !== old && p !== PART.arms && p !== PART.shorts && (skirt || p !== PART.legs) && !(top === PART.coat && p === PART.skirt)), { hat } = w;
+  parts.unshift(top); if (wears(PART.shorts)) parts.push(PART.trousers);
+  if (!warm) { ink[2] = one(top === PART.coat ? COATS : top === PART.puffer ? PUFFS : JACKETS); parts = parts.filter(p => p !== PART.hood && p !== PART.shirt); parts.push(top === PART.coat ? PART.shirt : PART.stand); }
+  if (!hat && !wears(PART.veil) && has(w.child ? 0.85 : 0.5)) { hat = 0.226; parts = parts.map(p => p === PART.curly || p === PART.bun || p === PART.mop ? PART.short : p); parts.push(PART.beanie); }
+  if (!parts.includes(PART.scarf) && !parts.includes(PART.hood) && !wears(PART.veil) && has(0.55)) parts.push(PART.scarf);
+  // Style: no bare legs, no short sleeves, plain cloth where there was a pattern of a shirt.
+  return { ...w, parts, ink, hat, style: warm ? w.style & ~24 : 0, hem: top === PART.coat && !warm ? (skirt ? 0.9 : 0.4 + dice() * 0.6) : w.hem, loose: warm ? w.loose : 0.5, tights: w.style & 16 ? 0x24222a : w.tights, pockets: !w.pram && !pack && (w.pockets || has(0.4)) };
+}
+
 /** Axis times angle of the turn in qa, written into the row. */
 function axis(o: Float32Array, i: number) { const s = qa.w < 0 ? -1 : 1, l = hypot(qa.x, qa.y, qa.z), k = l < 1e-6 ? 0 : s * 2 * atan2(l, s * qa.w) / l; o[i] = qa.x * k; o[i + 1] = qa.y * k; o[i + 2] = qa.z * k; }
 
@@ -163,7 +188,9 @@ export class People {
     this.gather();
     const n = this.all.length; this.all.forEach((w, i) => { w.row = i; });
     this.data = new Float32Array(n * ROW * 4); this.folk = new THREE.DataTexture(this.data, ROW, n, THREE.RGBAFormat, THREE.FloatType);
-    for (const w of this.all) this.constant(w);
+    // What they wear in spring and autumn is the look they were made with.
+    const made = this.all.map((w): Look => ({ ...w })), redress = (season: Season) => { this.all.forEach((w, i) => { const { parts, ink, hat, style, hem, loose, tights, pockets } = change(made[i], season); Object.assign(w, { parts, ink, hat, style, hem, loose, tights, pockets }); this.constant(w); }); this.folk.needsUpdate = true; };
+    redress(current().season); onSeason(redress);
     const { show, depth } = materials(this.folk);
     const list = (geometry: THREE.InstancedBufferGeometry, material: THREE.Material): List => {
       const who = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage), mesh = new THREE.Mesh(geometry, material);

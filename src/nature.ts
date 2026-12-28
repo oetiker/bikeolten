@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Castle } from './castle';
 import { Pace } from './kit';
-import { CONIFER, LIME_TREE, plantDepth, plantMaterial, plants, shapes } from './plants';
+import { CONIFER, LIME_TREE, SHRUB, plantDepth, plantMaterial, plants, shapes } from './plants';
 import type { Layer, Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
@@ -10,10 +10,11 @@ import type { World } from './world';
 const DETAIL = 90, CLOSE = 28, FAR = 220, STEP = 3;
 const hash = (x: number, z: number, k: number) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
 
-/** Every tree has its own green; now and then a copper beech stands in a garden. */
+/** Every tree has its own green; now and then a copper beech stands in a garden. The seasons are up to the shader; a blue above 2 marks shrubs that keep their leaves. */
 function tint(c: THREE.Color, kind: number, a: number, b: number, rare: number) {
   if (kind === LIME_TREE && rare < 0.025) return c.setRGB(1.05, 0.42, 0.5);
   const l = 0.86 + a * 0.32, warm = (b - 0.5) * 0.26;
+  if (kind === SHRUB && rare < 0.4) return c.setRGB(l * 0.72, l * 0.8, l * 0.74 + 4);
   return kind === CONIFER ? c.setRGB(l * (0.95 + warm), l, l * (1.05 - warm)) : c.setRGB(l * (1.02 + warm), l, l * (0.95 - warm));
 }
 

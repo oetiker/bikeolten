@@ -5,6 +5,7 @@
  * The windows of these houses are in tools/facades.json.
  */
 import * as THREE from 'three';
+import { EVER } from './greenery';
 import { type V3 } from './facade';
 import { DARK, FrontKit, IRON, LEAD, type P2, PANE, WHITE, c, front } from './front-kit';
 
@@ -38,7 +39,7 @@ export class Riversouth extends FrontKit {
     const y = 396.75, iron = c(0x8b8d8d);
     this.rail(Q, [[-1.05, 0], [-0.3, 2.65], [2.45, 2.35], [5, 2.3], [7.2, 1.2]], y, iron, 1);
     this.table(Q, 2.2, y, 1.2, WHITE); for (const s of [0.35, 1.5, 4.3]) { this.box(Q, s - 0.2, s + 0.2, y, y + 0.35, 1.75, 2.1, c(0x6d6a66), this.fine); this.plant(Q, s, y + 0.6, 1.9, 0.32, c(0x6d7f3a)); }
-    for (let i = 0; i < 6; i++) this.plant(Q, 5.8 + (i % 2) * 0.5, y + 0.5 + i * 0.42, 1, 0.75, c(0xa8a050), 34); // bamboo
+    for (let i = 0; i < 6; i++) this.plant(Q, 5.8 + (i % 2) * 0.5, y + 0.5 + i * 0.42, 1, 0.75, c(0xa8a050), 34, EVER); // bamboo
     for (const [s, v] of [[0.95, 403.75], [4.0, 403.6], [2.5, 401.2], [5.75, 401.2]]) { this.box(Q, s - 0.3, s + 0.3, v, v + 0.17, 0.05, 0.25, WHITE, this.fine); this.plant(Q, s, v + 0.28, 0.17, 0.2, c(0x8a6a3a), 8); }
   }
 

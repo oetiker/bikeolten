@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EYE, HEAD_AT, J, LEG_X, PART, REST, SHOULDER_X, SLOT, append, coarsen, done, empty, geometry, jobs } from './figure';
 import { random } from './kit';
 import { CLOTH, FLESH, FLUFF, UNDERSKIN } from './matter';
+import { less } from './snow';
 
 /**
  * Draws the people whose shapes come from figure.ts. What differs between two people - pose, build, clothes, colours - stands in
@@ -262,7 +263,7 @@ const COLOR = /* glsl */`
 const HUMP = 'float hump(float x, float s){ x /= s; return exp(-x * x); }';
 
 export function materials(folk: THREE.DataTexture): { show: THREE.MeshStandardMaterial; depth: THREE.MeshDepthMaterial } {
-  const show = new THREE.MeshStandardMaterial({ roughness: 0.9 }), depth = new THREE.MeshDepthMaterial(), uniform = { value: folk }, chance = chances();
+  const show = less(new THREE.MeshStandardMaterial({ roughness: 0.9 })), depth = new THREE.MeshDepthMaterial(), uniform = { value: folk }, chance = chances();
   show.onBeforeCompile = s => {
     s.uniforms.folk = uniform; s.uniforms.chance = { value: chance };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>

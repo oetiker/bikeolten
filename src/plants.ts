@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { light } from './glass';
 import { random } from './kit';
 import { BARK, DENSE, FLAKY, HORNBEAM, LIME, NEEDLES, PLANE, SPRUCE, plantTexture } from './leaves';
+import { SEASON, current, onSeason, type Season } from './season';
 
 /**
  * Shapes and shader of trees and shrubs. Every shape is one unit high.
@@ -11,6 +12,8 @@ import { BARK, DENSE, FLAKY, HORNBEAM, LIME, NEEDLES, PLANE, SPRUCE, plantTextur
  * shrinking is done smoothly in the shader while the remaining cards grow, nobody sees a change of level.
  */
 export type Vec = [number, number, number];
+/** Not a layer of the texture: the leaves on the ground, whose shape is the alpha of DENSE. */
+const LITTER = 8;
 const FULL = 16; // metres up to which all leaf cards are there
 
 interface Piece { last: number; layer: number; shade: number; at: Vec[]; off: Vec[]; normal: Vec[]; uv: [number, number][]; index: number[] }
@@ -66,6 +69,13 @@ class Shape {
       p.at.push(c); p.off.push(o); p.normal.push(cone ? unit([Math.cos(a), 0.45, Math.sin(a)]) : unit([o[0] / rx, o[1] / ry, o[2] / rx])); p.uv.push([i / n * 3, j / rows * 2]);
       if (i && j) { const q = p.at.length - 1, s = n + 1; p.index.push(q - s - 1, q - 1, q - s, q - 1, q, q - s); }
     }
+    this.pieces.push(p);
+  }
+
+  /** Fallen leaves around the foot, only seen in autumn. */
+  litter(r: number) {
+    const p: Piece = { last: 70, layer: LITTER, shade: 1, at: [], off: [], normal: [], uv: [], index: [0, 2, 1, 0, 3, 2] };
+    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { p.at.push([0, 0, 0]); p.off.push([x * r, 0, z * r]); p.normal.push([0, 1, 0]); p.uv.push([x, z]); }
     this.pieces.push(p);
   }
 
@@ -143,7 +153,7 @@ function broad(seed: number, leaves: number, bark: number, wide: number, count: 
   const c: Vec = [0, 0.62, 0], r: Vec = [wide + 0.16, 0.34, wide + 0.16];
   s.crown(lobes, count, half, leaves, c, r);
   s.wood([0, 0, 0], [0, 0.2, 0], [0, 0.45, 0], 0.02, 0.013, 4, 1, 1e5, bark);
-  s.core([0, 0.6, 0], r[0] * 0.92, 0.3, DENSE);
+  s.core([0, 0.6, 0], r[0] * 0.92, 0.3, DENSE); s.litter(r[0] * 1.15);
   return s.build();
 }
 
@@ -159,7 +169,7 @@ function slim(seed: number): Shaped {
   }
   s.crown(lobes, 300, 0.066, HORNBEAM, [0, 0.6, 0], [0.24, 0.4, 0.24]);
   s.wood([0, 0, 0], [0, 0.2, 0], [0, 0.45, 0], 0.015, 0.01, 4, 1, 1e5, BARK);
-  s.core([0, 0.61, 0], 0.2, 0.36, DENSE);
+  s.core([0, 0.61, 0], 0.2, 0.36, DENSE); s.litter(0.26);
   return s.build();
 }
 
@@ -199,18 +209,35 @@ export const shapes = () => [broad(3, LIME, BARK, 0.17, 340, 0.078), broad(8, PL
 /** Where the levels of detail are measured from, how early leaves are left out, and the wind. */
 export const plants = { eye: { value: new THREE.Vector3() }, centre: { value: new THREE.Vector3() }, thrift: { value: 1 }, wind: { value: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 }, clock: { value: 0 } };
 
-const PLACE = /* glsl */`
+/** The season as the plants see it; `spring`: fresh leaves, some trees in blossom. */
+export const seasons = { spring: { value: 0 }, autumn: SEASON.autumn, bare: SEASON.bare, snow: SEASON.snow };
+const spring = (s: Season) => { seasons.spring.value = s === 'spring' ? 1 : 0; };
+spring(current().season); onSeason(spring);
+
+/** For every shader with leaves. Colours in linear light. */
+export const SEASONAL = /* glsl */`
+uniform float spring, autumn, bare, snow;
+float plantHash(vec2 p){ p = fract(p * vec2(.12334, .34545)); p += dot(p, p.yx + 34.345); return fract(p.x * p.y); }
+/** Colour of turned leaves: h from yellow over orange to rust. */
+vec3 turned(float h){ vec3 c = mix(vec3(.4, .31, .045), vec3(.4, .2, .03), smoothstep(.15, .45, h)); c = mix(c, vec3(.31, .1, .022), smoothstep(.5, .75, h)); return mix(c, vec3(.15, .055, .02), smoothstep(.82, 1., h)); }
+const vec3 TWIGS = vec3(.07, .049, .033), SNOW = vec3(.8, .84, .9);`;
+
+const PLACE = /* glsl */`${SEASONAL}
 attribute vec3 off; attribute vec4 info; uniform vec3 eye, centre; uniform float thrift, wind, clock, inner;
-varying vec2 vUv_; flat varying float vLayer;
+varying vec2 vUv_; flat varying float vLayer, vBare, vPick; // vBare: this tree has no leaves now
 float layerOf(){ return floor(info.w); }
 /** World position of a vertex: pieces shrink with distance, leaf cards grow while they are there, everything sways. */
 vec3 place(float extra){
   vec3 foot = instanceMatrix[3].xyz; float h = length(instanceMatrix[1].xyz), layer = layerOf();
   vUv_ = info.xy; vLayer = layer;
+  // Conifers and some shrubs, marked in the blue of their colour, keep their leaves.
+  bool green = layer == 3. || layer == 5. || instanceColor.b > 2.; vBare = green ? 0. : bare; vPick = fract(dot(position, vec3(37.1, 71.7, 53.3)));
   vec3 mid = foot + vec3(0., h * .6, 0.);
   if (distance(mid, centre) < inner) return foot; // drawn by the detailed set
-  float d = distance(eye, mid) * thrift * extra, s = info.z < 0. ? smoothstep(45., 140., d) : 1. - smoothstep(info.z * .75, info.z, d);
+  float d = distance(eye, mid) * thrift * extra * (1. + .5 * vBare), s = info.z < 0. ? smoothstep(45., 140., d) : 1. - smoothstep(info.z * .75, info.z, d);
   bool card = layer < 3.5;
+  if (layer > 7.5) { s *= autumn * (instanceColor.b > 2. ? 0. : 1.); vUv_ = info.xy * length(instanceMatrix[0].xyz) * abs(off.x) / 2.9; }
+  if (card) s *= vBare > .5 && vPick > .56 ? 0. : 1. - .12 * spring; // one sees through bare crowns: fewer cards, or everything behind is drawn many times over
   if (card) s *= clamp(pow(d / 16., .42), 1., 2.3);
   // Twigs right in front of the lens make way, or a card would fill the view while riding through.
   if (card && extra == 1. && d < 30.) s *= smoothstep(.4, 1.9, distance(eye, (instanceMatrix * vec4(position, 1.)).xyz));
@@ -221,10 +248,11 @@ vec3 place(float extra){
     w += h * .004 * lift * gust * sin(vec3(1.7, 2.3, 1.9) * t + position.zxy * 21. + a);
     if (card) w += (instanceMatrix * vec4(off.zxy, 0.)).xyz * .05 * gust * sin(t * 3.1 + dot(position, vec3(61., 47., 53.)) + a) * step(d, 70.);
   }
+  if (layer > 7.5) w.y += .14;
   return w;
 }`;
 
-const uniforms = (inner: number) => ({ leaves: { value: plantTexture() }, inner: { value: inner }, ...plants });
+const uniforms = (inner: number) => ({ leaves: { value: plantTexture() }, inner: { value: inner }, ...plants, ...seasons });
 
 /** `inner`: trees nearer to the centre than this are left out, because another set draws them. */
 export function plantMaterial(inner: number): THREE.ShaderMaterial {
@@ -239,15 +267,27 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
       #include <lights_pars_begin>
       #include <fog_pars_vertex>
       ${PLACE}
-      varying vec3 vN, vW, vEye, vTint, vLamp; varying float vShade, vFar;
+      varying vec3 vN, vW, vEye, vTint, vLamp; varying float vShade, vFar; varying vec2 vDisc; flat varying vec4 vTurn; // vTurn: colour that replaces the green, and how far
       void main(){
         vec3 w = place(1.); vec4 mvPosition = viewMatrix * vec4(w, 1.); gl_Position = projectionMatrix * mvPosition;
         vW = w; vEye = w - cameraPosition; vFar = -mvPosition.z; vShade = fract(info.w) * 2.;
         mat3 turn = mat3(instanceMatrix); vN = normalize(turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]))));
-        bool wood = vLayer > 5.5;
+        bool wood = vLayer > 5.5 && vLayer < 7.5; vDisc = info.xy;
+        // The leaves on the ground lie on a plane, the ground does not: they are moved towards the eye, in depth only.
+        if (vLayer > 7.5) { vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - .45 / max(length(mvPosition.xyz), 1.)), 1.); gl_Position.z = q.z / q.w * gl_Position.w; }
         // Every card has its own shade of green, some a little yellower.
         float r = fract(sin(dot(position, vec3(127.1, 311.7, 74.7))) * 43758.5);
-        vTint = wood ? vec3(1.) : instanceColor * mix(vec3(.84, .9, .86), vec3(1.2, 1.1, .96), r);
+        vec3 own = instanceColor; bool ever = own.b > 2.; if (ever) own.b -= 4.;
+        vTint = wood ? vec3(1.) : own * mix(vec3(.84, .9, .86), vec3(1.2, 1.1, .96), r); vTurn = vec4(0.);
+        vec2 foot = floor(instanceMatrix[3].xz * 8.); float one = plantHash(foot), two = plantHash(foot + 17.), high = length(instanceMatrix[1].xyz);
+        if (!wood && !ever && vLayer != 3. && vLayer != 5.) {
+          bool copper = own.r > own.g * 1.5;
+          // Autumn: every tree on its own, every branch a little earlier or later; some still have green inside.
+          float h = copper ? .95 : saturate(one + (r - .5) * .3);
+          if (autumn > 0.) vTurn = vec4(turned(h) * mix(.75, 1.2, r), autumn * (vLayer > 7.5 ? 1. : saturate(1.25 - .75 * two * (1.3 - r))));
+          // Spring: light green, and small trees in blossom, white or pink.
+          else if (spring > 0. && !copper) { if (two < (high < 9. ? .3 : .06) && vLayer != 1.) vTurn = vec4(mix(vec3(.75, .72, .68), vec3(.72, .36, .42), step(.6, one)) * mix(.8, 1.1, r), r < .8 ? .92 : .2); vTint *= vec3(1.45, 1.4, .8); }
+        }
         // Lamps and the bicycle light change slowly across a crown: once per corner is enough.
         vLamp = vec3(0.); vec3 n = normalize((viewMatrix * vec4(vN, 0.)).xyz); IncidentLight ray;
         #if NUM_POINT_LIGHTS > 0
@@ -262,8 +302,9 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
       #include <common>
       #include <lights_pars_begin>
       #include <fog_pars_fragment>
+      ${SEASONAL}
       uniform sampler2DArray leaves; uniform vec3 wallSun, wallSoft, skyDir;
-      varying vec2 vUv_; flat varying float vLayer; varying vec3 vN, vW, vEye, vTint, vLamp; // vEye: from the camera, for differences between pixels
+      varying vec2 vUv_, vDisc; flat varying float vLayer, vBare, vPick; flat varying vec4 vTurn; varying vec3 vN, vW, vEye, vTint, vLamp; // vEye: from the camera, for differences between pixels
       varying float vShade, vFar;
       #if defined(USE_SHADOWMAP) && NUM_SUN_LIGHT_SHADOWS > 0
         uniform sampler2DShadow sunShadowMap[NUM_SUN_LIGHT_SHADOWS]; uniform mat4 sunShadowMatrix[NUM_SUN_LIGHT_SHADOWS * 2]; uniform vec4 sunShadowCascade[NUM_SUN_LIGHT_SHADOWS * 2];
@@ -280,15 +321,25 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
         float sunlit(vec3 n){ return 1.; }
       #endif
       void main(){
-        vec4 t = texture(leaves, vec3(vUv_, vLayer)); vec3 V = -normalize(vEye), N = normalize(vN);
-        bool card = vLayer < 3.5, wood = vLayer > 5.5; float a = 1.;
+        bool card = vLayer < 3.5, ground = vLayer > 7.5, wood = vLayer > 5.5 && !ground, none = vBare > .5 && !wood; float a = 1.;
+        vec4 t = texture(leaves, vec3(vUv_, ground ? 4. : none ? (vPick < .28 ? 6. : 7.) : vLayer)); vec3 V = -normalize(vEye), N = normalize(vN);
         // Smaller mip levels blur the gaps into the leaves; raising alpha keeps the crown as dense as it is close by.
         vec2 e = vec2(length(dFdx(vUv_)), length(dFdy(vUv_))) * 512.; float lod = max(0., log2(max(e.x, e.y)));
         vec3 g = cross(dFdx(vEye), dFdy(vEye)); float edge = abs(dot(g, V)) / max(length(g), 1e-9);
         float raw = t.a * (1. + lod * .2) * (card ? smoothstep(.1, .42, edge) : 1.), soft = max(fwidth(raw), .02);
-        if (card) { a = saturate((raw - .45) / soft + .5); if (a < .05) discard; }
-        vec3 col = t.rgb * vTint, L = skyDir; float s = sunlit(N), nl = dot(N, L), up = .62 + .38 * N.y; vec3 c;
-        if (wood) c = col * (wallSun * (saturate(nl) * s + .05) + wallSoft * up);
+        if (none) {
+          // Bare twigs: sharp near by; further off they become a haze as dense as the twigs were, instead of falling apart or closing up.
+          float seen = card ? 1. : mix(.55, 2.2, smoothstep(200., 800., vFar)) * smoothstep(.05, .6, abs(dot(N, V))); // from afar a wood closes up
+          float haze = smoothstep(.5, 3., lod); a = smoothstep(mix(.3, 0., haze), mix(.55, .5, haze), t.a) * min(.85 + .15 * (1. - haze), seen) * (card ? smoothstep(.05, .3, edge) : 1.);
+          a += (plantHash(floor(gl_FragCoord.xy)) - .5) * .3 * step(a, .9); if (a < .1) discard;
+        } else if (ground) { a = t.a * smoothstep(1.05, .35, length(vDisc)) * smoothstep(75., 45., vFar); a = saturate((a - .4) / max(fwidth(a), .02) + .5); if (a < .05) discard; }
+        else if (card) { a = saturate((raw - .45) / soft + .5); if (a < .05) discard; }
+        if (none) t.rgb = TWIGS * (.75 + .5 * vPick); else if (ground) t.rgb = vec3(.06 + .06 * plantHash(floor(vUv_ * 24.)));
+        vec3 col = none ? t.rgb : mix(t.rgb * vTint, vTurn.rgb * dot(t.rgb, vec3(2.4, 6.2, 1.)), vTurn.a), L = skyDir; float s = none ? .75 : sunlit(N), nl = dot(N, L), up = .62 + .38 * N.y; vec3 c;
+        // Snow on everything that looks up: thick on conifers, a line on the branches.
+        if (snow > 0. && !ground) { float lump = plantHash(floor(vUv_ * 34.) + vPick * 50.);
+          col = mix(col, SNOW, snow * (wood ? smoothstep(.15, .55, N.y) * .9 : none ? .12 + .3 * step(.6, lump) : smoothstep(-.1, .75, N.y) * (.1 + .6 * smoothstep(.35, .85, lump)))); }
+        if (wood || none || ground) c = col * (wallSun * (saturate(nl) * s + .05) + wallSoft * up);
         else {
           // Light goes around and through a crown, and a leaf in front of the sun glows yellow-green.
           float through = pow(saturate(dot(-V, L)), 3.);
@@ -297,7 +348,7 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
             + col * vec3(1.12, 1.08, .95) * wallSoft * up * (.35 + .95 * vShade);
         }
         // Far crowns are a closed surface without the dark gaps between the leaves.
-        if (!wood) c *= mix(vec3(1.), vec3(.58, .68, .7), smoothstep(90., 420., vFar));
+        if (!wood && !none) c *= mix(vec3(1.), vec3(.58, .68, .7), smoothstep(90., 420., vFar) * (1. - .8 * snow));
         c += col * vLamp * RECIPROCAL_PI;
         gl_FragColor = vec4(c, a);
         #include <tonemapping_fragment>
@@ -313,9 +364,9 @@ export function plantDepth(inner: number): THREE.ShaderMaterial {
     side: THREE.DoubleSide, uniforms: uniforms(inner),
     vertexShader: `${PLACE}
       // Some cards let the sun through: real crowns have more holes than these.
-      void main(){ bool gap = layerOf() < 3.5 && fract(sin(dot(position, vec3(41.3, 17.9, 63.1))) * 9631.7) < .3;
+      void main(){ bool gap = layerOf() > 7.5 || layerOf() < 3.5 && fract(sin(dot(position, vec3(41.3, 17.9, 63.1))) * 9631.7) < .3;
         gl_Position = gap ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(place(1.25), 1.); }`,
-    fragmentShader: /* glsl */`uniform sampler2DArray leaves; varying vec2 vUv_; flat varying float vLayer;
-      void main(){ if (vLayer < 3.5 && texture(leaves, vec3(vUv_, vLayer)).a < .5) discard; gl_FragColor = vec4(1.); }`,
+    fragmentShader: /* glsl */`uniform sampler2DArray leaves; varying vec2 vUv_; flat varying float vLayer, vBare, vPick;
+      void main(){ if (vBare > .5 && vLayer < 5.5) { if (texture(leaves, vec3(vUv_, vPick < .28 ? 6. : 7.)).a < .3) discard; } else if (vLayer < 3.5 && texture(leaves, vec3(vUv_, vLayer)).a < .5) discard; gl_FragColor = vec4(1.); }`,
   });
 }

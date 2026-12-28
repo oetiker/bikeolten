@@ -4,6 +4,7 @@ import { light } from './glass';
 import { random } from './kit';
 import { Stock, hash, type Streets } from './net';
 import { CLOSED, PEDESTRIAN, Ways, riders, type Mark } from './ways';
+import { type Season, current, onSeason } from './season';
 import type { Road, World } from './world';
 
 const { PI, sin, cos, hypot, atan2, max, min, abs, floor, sqrt } = Math;
@@ -45,6 +46,13 @@ function dress(r: Rnd, type: number, still = false): Look {
   return { type, child, sport, size: child ? 0.64 + r() * 0.08 : (woman ? 0.955 : 1.005) + (r() + r() - 1) * 0.05, fat: child || sport ? -0.004 : max(-0.007, r() ** 2 * 0.05 - 0.007 + (old ? 0.008 : 0)), shape: child ? 0 : woman ? -0.6 - r() * 0.4 : 0.4 + r() * 0.6,
     mask: parts.reduce((m, p) => m | 1 << (p - 1), 0), code, pace: child ? 0.7 : sport ? 1.28 : type === BIKE.electric ? 1.12 : type === BIKE.cargo ? 0.88 : old ? 0.82 : 0.88 + r() * 0.24,
     ink: [skin, hair, top, legs, sport ? from([0xe8e8e4, 0x1c1c1e]) : from(SHOES), parts.includes(PART.helmet) ? (child ? from(GAY) : from(HATS)) : from(WARM), from(BAGS), frame, second, type === BIKE.cargo ? from(CRATE) : from(PANNIER), shorts ? skin : legs, summer ? skin : top] };
+}
+
+/** What a cyclist puts on in winter: nothing bare, and a cap where no helmet is. */
+function wearing(c: Look, winter: boolean): Pick<Look, 'mask' | 'code' | 'ink'> {
+  const { mask, code, ink } = c, on = (p: number) => 1 << (p - 1); if (!winter) return { mask, code, ink };
+  const free = !(mask & (on(PART.helmet) | on(PART.bun)));
+  return { mask: free ? mask & ~on(PART.cap) | on(PART.beanie) : mask, code: code & ~(CODE.bare | CODE.shorts), ink: [...ink.slice(0, 10), ink[3], ink[2]] };
 }
 
 interface Rider extends Look {
@@ -94,6 +102,7 @@ export class Cyclists {
       this.stops.push({ all, x: 1e4, z: 1e4, seg: -1 });
     }
 
+    const own = this.all.map(c => wearing(c, false)), change = (s: Season) => this.all.forEach((c, i) => Object.assign(c, wearing({ ...c, ...own[i] }, s === 'winter'))); change(current().season); onSeason(change);
     const { show, depth } = materials(), n = this.all.length;
     const level = (g: THREE.InstancedBufferGeometry, material: THREE.Material, own = true) => {
       if (own) { const data = new Float32Array(n * STRIDE), buffer = new THREE.InstancedInterleavedBuffer(data, STRIDE).setUsage(THREE.DynamicDrawUsage); this.levels.push({ data, buffer, shape: g, n: 0 }); }

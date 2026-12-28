@@ -63,6 +63,7 @@ export class Life {
   readonly layer: Layer = { attach: (t: Tile) => this.streets.check(t), detach: () => {} };
   private rnd = random(42); private clock = 0;
   readonly beams = new THREE.MeshBasicMaterial({ color: 0xfff0c8 });
+  get folk(): readonly { x: number; z: number }[] { return this.people.all; }
   get trainWindows() { return this.trains.windows; }
 
   constructor(private world: World) {

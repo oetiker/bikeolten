@@ -5,6 +5,7 @@
  * Guessed: furniture, the sides that no photo shows, the trees.
  */
 import * as THREE from 'three';
+import { CROWN, mark, seasonal } from './greenery';
 import { light } from './glass';
 import { Pace, random } from './kit';
 import { TILE, type Tile } from './tile';
@@ -293,7 +294,7 @@ const onTerrace = (x: number, z: number) => { const p = RIM.slice(0, 8); let hit
 function crown(s: Shape, x: number, y: number, z: number, high: number, r: number, n: number, rnd: () => number, tone = 1) {
   const leaf = new THREE.Color(0.054, 0.088, 0.021).multiplyScalar(tone * 0.95), rings = [[0.55, 0], [1, 0.4], [0.72, 0.78]].map(([k, h]) => Array.from({ length: n }, (_, i): P => { const a = (i + rnd() * 0.5) / n * Math.PI * 2, q = r * k * (0.8 + rnd() * 0.4); return [x + Math.sin(a) * q, y + high * (h + (rnd() - 0.5) * 0.12), z + Math.cos(a) * q]; }));
   const mid: P = [x, y + high * 0.4, z], tip: P = [x, y + high, z];
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; for (let k = 0; k < 2; k++) s.quad(mid, rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i], leaf.clone().multiplyScalar((k ? 1 : 0.6) * (0.85 + rnd() * 0.3)), 0, mid); s.tri(mid, rings[2][i], rings[2][j], tip, leaf.clone().multiplyScalar(1.05 + rnd() * 0.25), 0, mid); }
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; for (let k = 0; k < 2; k++) s.quad(mid, rings[k][i], rings[k][j], rings[k + 1][j], rings[k + 1][i], mark(leaf.clone().multiplyScalar((k ? 1 : 0.6) * (0.85 + rnd() * 0.3)), CROWN), 0, mid); s.tri(mid, rings[2][i], rings[2][j], tip, mark(leaf.clone().multiplyScalar(1.05 + rnd() * 0.25), CROWN), 0, mid); }
 }
 
 /** Wood right up to the walls, only where no tile brings its own trees: below the wall towards the town, higher behind. */
@@ -334,6 +335,7 @@ export class Castle {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLit; uniform float night;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += (vLit < .6 ? diffuseColor.rgb * vec3(1., .8, .52) : vec3(1., .56, .24)) * vLit * night;');
     };
+    if (!this.tiles) seasonal(this.material); // the crowns of its own wood
     const s = new Shape(); for (const _ of draw(s, false, this.tiles)); if (!this.tiles) wood(s, false);
     this.far = this.mesh(s); this.group.add(this.far); this.group.position.set(HOME.x, 0, HOME.z);
   }

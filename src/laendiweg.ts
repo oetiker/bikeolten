@@ -4,9 +4,11 @@
  * The ground itself is made by tools/quay.py; in a world without it nothing is drawn.
  */
 import * as THREE from 'three';
+import { LEAVES, POT, seasonal, seasonalDepth } from './greenery';
 import plan from './laendiweg-plan.json';
 import { device } from './device';
 import { Strips, random } from './kit';
+import { less } from './snow';
 import type { World } from './world';
 
 type P = number[];
@@ -35,7 +37,7 @@ export class Laendiweg {
     add(new THREE.Mesh(this.lit.build(), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })), false);
     const g = new THREE.BufferGeometry();
     ([['position', this.pos], ['normal', this.nor], ['color', this.col]] as const).forEach(([k, a]) => g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)));
-    add(new THREE.Mesh(g, this.warm(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), false)));
+    const leaves = new THREE.Mesh(g, seasonal(this.warm(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), false))); leaves.customDepthMaterial = seasonalDepth(); add(leaves);
   }
 
   /** Height of the street behind a point of the wall. */
@@ -153,7 +155,7 @@ export class Laendiweg {
       const n = ring.length, tip = (i: number) => on[i] && !(on[(i + 1) % n] && on[(i + n - 1) % n]) && ring.length !== 6;
       this.sheet(ring, p => { const i = ring.indexOf(p); return LOW + (on[i] && !tip(i) ? 1.3 : 0.37); }, SOIL);
       // Low plants on the soil.
-      for (let k = 0; k < 90; k++) { const [i, j, m] = [0, 1, 2].map(() => ring[Math.floor(this.rnd() * n)]), u = this.rnd(), v = this.rnd() * (1 - u), x = i[0] * u + j[0] * v + m[0] * (1 - u - v), z = i[1] * u + j[1] * v + m[1] * (1 - u - v); if (off([x, z]) > 0.4) for (let q = 0; q < 9; q++) this.leaf(x + (this.rnd() - 0.5) * 0.5, y + 0.1 + this.rnd() * 0.25, z + (this.rnd() - 0.5) * 0.5, 0, 1, 0, 0.12, color([0x5e6a35, 0x7d7440, 0x86603a][k % 3])); }
+      for (let k = 0; k < 90; k++) { const [i, j, m] = [0, 1, 2].map(() => ring[Math.floor(this.rnd() * n)]), u = this.rnd(), v = this.rnd() * (1 - u), x = i[0] * u + j[0] * v + m[0] * (1 - u - v), z = i[1] * u + j[1] * v + m[1] * (1 - u - v); if (off([x, z]) > 0.4) for (let q = 0; q < 9; q++) this.leaf(x + (this.rnd() - 0.5) * 0.5, y + 0.1 + this.rnd() * 0.25, z + (this.rnd() - 0.5) * 0.5, 0, 1, 0, 0.12, color([0x5e6a35, 0x7d7440, 0x86603a][k % 3]), POT); }
     }
   }
 
@@ -192,9 +194,9 @@ export class Laendiweg {
     const [x, z] = plan.drink; this.s.box(x, LOW, LOW + 0.8, z, 0.16, -0.987, 0.42, 0.26, SEAT); this.s.box(x, LOW + 0.8, LOW + 0.83, z, 0.16, -0.987, 0.34, 0.18, color(0x3a4442));
   }
 
-  private leaf(x: number, y: number, z: number, nx: number, ny: number, nz: number, size: number, c: THREE.Color) {
+  private leaf(x: number, y: number, z: number, nx: number, ny: number, nz: number, size: number, c: THREE.Color, kind = LEAVES) {
     const a = this.rnd() * Math.PI, u = [Math.cos(a) * size, (this.rnd() - 0.5) * size, Math.sin(a) * size], v = [-u[2] * 0.5, size * 0.9, u[0] * 0.5], k = 0.75 + this.rnd() * 0.45;
-    for (const [i, j] of [[-1, -1], [1, -1], [0, 1]]) { this.pos.push(x + (u[0] * i + v[0] * j) / 2, y + (u[1] * i + v[1] * j) / 2, z + (u[2] * i + v[2] * j) / 2); this.nor.push(nx, ny, nz); this.col.push(c.r * k, c.g * k, c.b * k); }
+    for (const [i, j] of [[-1, -1], [1, -1], [0, 1]]) { this.pos.push(x + (u[0] * i + v[0] * j) / 2, y + (u[1] * i + v[1] * j) / 2, z + (u[2] * i + v[2] * j) / 2); this.nor.push(nx, ny, nz); this.col.push(c.r * k + kind * 2, c.g * k, c.b * k); }
   }
   /** A bent stem from a point; returns its end. */
   private stem(p: P, d: P, l: number, r: number, c: THREE.Color): [P, P] {
@@ -241,5 +243,5 @@ export class Laendiweg {
     };
     return m;
   }
-  private concrete() { return this.warm(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), true); }
+  private concrete() { return this.warm(less(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }), 0.6), true); }
 }

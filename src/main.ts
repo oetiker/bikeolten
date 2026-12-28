@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sound } from './audio';
 import { Bike } from './bike';
 import { Contact } from './contact';
+import { Crows } from './crows';
 import { device, fault, finish, mark, restart, showInfo, step } from './device';
 import { Eyes } from './eyes';
 import { Buildings } from './buildings';
@@ -21,7 +22,9 @@ import { light } from './glass';
 import { Nature } from './nature';
 import { plants } from './plants';
 import { Post } from './post';
+import { SEASONS, current, onSeason, setSeason, type Season } from './season';
 import { HOURS, Sky, type Hour } from './sky';
+import { Snow, less } from './snow';
 import { mastLights } from './portals';
 import { Street } from './street';
 import { loadTextures } from './textures';
@@ -56,9 +59,9 @@ async function main() {
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
-  const nature = new Nature(world), life = new Life(world), bike = new Bike(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [ground, buildings, street, kerbs, nature, life.layer, ground.far]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, bike.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group);
+  const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far]);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.
@@ -68,7 +71,7 @@ async function main() {
   fetcher.far().then(f => ground.far.fill(f), (e: unknown) => console.warn('far.bin', e));
 
   // Golden firs: the three firs are Olten's coat of arms.
-  const gold = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 });
+  const gold = less(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 }));
   const tree = model(piece(tube(0.09, 0.12, 0.5), 0xffc93c, 0, 0.25), ...[[0.75, 0.9, 0.85], [0.58, 0.8, 1.35], [0.4, 0.75, 1.85]].map(([r, h, y]) => piece(new THREE.ConeGeometry(r, h, 10), 0xffc93c, 0, y)));
   const beam = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
   const finds = world.data.finds.map(f => {
@@ -84,11 +87,16 @@ async function main() {
   const mood = () => {
     sky.set(hour, mist);
     const dark = headlamp = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
-    street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
+    crows.time(hour); street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
     bike.light.intensity = dark * 60; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
     document.querySelector('[data-do=hour]')!.textContent = { Morgen: '🌅', Tag: '☀️', Abend: '🌇', Nacht: '🌙' }[hour];
   };
   mood();
+  const dress = (season: Season, snow: boolean) => {
+    for (const b of document.querySelectorAll('[data-do=season]')) (b.querySelector('i') ?? b).textContent = { spring: '🌷', summer: '🌳', autumn: '🍂', winter: '🧣' }[season];
+    for (const b of document.querySelectorAll('[data-do=snow]')) b.setAttribute('aria-pressed', String(snow));
+  };
+  dress(current().season, current().snow); onSeason(dress); onSeason(mood);
 
   // Quality: 2 everything, 1 without ambient occlusion and with coarser shadows, 0 also without rooms behind the windows.
   const quality = (level: number) => {
@@ -114,8 +122,11 @@ async function main() {
   if (params.has('h')) bike.heading = Number(params.get('h'));
 
   const actions: Record<string, () => void> = {
-    bell: () => { sound.bell(); bike.ring(); life.ring(bike.position); },
+    bell: () => { sound.bell(); bike.ring(); life.ring(bike.position); crows.bell(bike.position); },
     hour: () => { hour = HOURS[(HOURS.indexOf(hour) + 1) % HOURS.length]; mood(); ui.toast(hour, { Morgen: 'Die Stadt erwacht.', Tag: 'Bestes Velowetter.', Abend: 'Goldenes Licht über der Aare.', Nacht: 'Licht an!' }[hour], 1.8); },
+    // Snow melts when the winter ends; it can be called back in every season.
+    season: () => { const was = current(), next = SEASONS[(SEASONS.indexOf(was.season) + 1) % 4], melts = was.snow && was.season === 'winter'; setSeason(next, was.snow && !melts); const [name, text] = { spring: ['Frühling', melts ? 'Der Schnee ist weg, die Bäume treiben aus.' : 'Die Bäume treiben aus, manche blühen schon.'], summer: ['Sommer', 'Alles grün, und die Badi ist offen.'], autumn: ['Herbst', 'Die Blätter werden bunt und fallen.'], winter: ['Winter', 'Kahle Bäume, freie Sicht auf die Altstadt.'] }[next]; ui.toast(name, text, 2.5); },
+    snow: () => { const { season, snow } = current(); setSeason(season, !snow); ui.toast(snow ? 'Schnee weg' : 'Schnee', snow ? 'Es taut in Olten.' : { spring: 'Der Winter kommt nochmals zurück.', summer: 'Im Sommer? In diesem Olten geht das.', autumn: 'Dieses Jahr kommt er früh.', winter: 'Olten ist weiss. Fahr vorsichtig!' }[season], 2.5); },
     mist: () => { mist = !mist; mood(); ui.toast(mist ? 'Oltner Nebel' : 'Nebel weg', mist ? 'Jetzt fühlt es sich richtig nach Olten an.' : 'Der Jura ist wieder da.', 2.5); },
     view: () => { firstPerson = !firstPerson; bike.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
     help: () => ui.openHelp(),
@@ -129,7 +140,7 @@ async function main() {
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
     if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
-    ({ KeyB: actions.bell, KeyT: actions.hour, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road,
+    ({ KeyB: actions.bell, KeyT: actions.hour, KeyJ: actions.season, KeyF: actions.snow, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road,
       // Development: a link to exactly this spot, to point out faults.
       KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${bike.position.x.toFixed(1)}&z=${bike.position.z.toFixed(1)}&h=${bike.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
       KeyH: actions.bare, KeyX: actions.sound } as Record<string, () => void>)[code]?.();
@@ -150,6 +161,7 @@ async function main() {
   };
   life.onGreet = (text, at) => ui.bubble(text, at);
   life.cyclists.onBell = distance => sound.answer(distance);
+  crows.folk = life.folk; crows.onCaw = (distance, side, rook, times) => sound.caw(distance, side, rook, times);
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), from = new THREE.Vector3();
   let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3, number] | null = null;
@@ -185,7 +197,7 @@ async function main() {
       bumped = 1.5; sound.bump(5); bike.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
     }
     for (const { f, g } of finds) { g.visible = !ui.found.has(f[0]); g.children[0].rotation.y = t * 1.4; g.children[0].position.y = 0.35 + Math.sin(t * 2) * 0.12; }
-    follow(dt);
+    follow(dt); if (!open && !away) crows.update(dt, bike.position, camera);
     if (!playing || flight > 0) {
       // The opening flight circles bridge, Stadthaus and churches, beginning above the station, then glides down to the bike.
       const a = t * 0.045 + 2.2;
@@ -212,7 +224,7 @@ async function main() {
     }
     if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
-    contact.update(bike, world);
+    contact.update(bike, world); snow.update(dt, camera.position, playing ? bike : null);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, bike.position, bike.heading, bike.speed, camera);
     post.render(scene, camera);
@@ -223,14 +235,16 @@ async function main() {
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
-  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
+  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Raben', crows.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
   let since = 0, frames = 0, pace = 0, ridden = 0, turns = 0;
   const line = () => `${Math.round(memory.reduce((n, m) => n + m[1], 0))} MB, ${pace} Bilder/s, Punkte x${ratio.toFixed(2)}, q${post.level}, ${tiles.count} Kacheln`;
   count(); if (showInfo) panel(() => `${line()}\n${memory.map(([n, m]) => `${n} ${m.toFixed(0)}`).join(', ')}`);
-  let last = performance.now(), slow = 0;
+  // The clock of the first picture may show a time from before the start, by seconds on a busy computer: it is the first to count from, and time never runs backwards.
+  // With a step below zero the houses drawn for the distance stood in the middle of the town, snow fell in summer and people were stretched over the sky.
+  let last = Infinity, slow = 0;
   renderer.setAnimationLoop(now => {
-    const real = (now - last) / 1000; last = now;
+    const real = Math.max(0, now - last) / 1000; last = now;
     frame(Math.min(0.05, real)); if (dead) return;
     frames++; since += real; if (playing) ridden += Math.min(1, real);
     if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${bike.position.x.toFixed(0)},${bike.position.z.toFixed(0)}`, line()); }
@@ -240,7 +254,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

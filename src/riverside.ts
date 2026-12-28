@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { device } from './device';
+import { COPPER, EVER, TWIGS, seasonal, seasonalDepth } from './greenery';
 import { Strips, random } from './kit';
 import type { World } from './world';
 
@@ -28,7 +29,7 @@ export class Riverside {
     const solid = new THREE.Mesh(s.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    const leaves = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+    const leaves = new THREE.Mesh(g, seasonal(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }))); leaves.customDepthMaterial = seasonalDepth();
     solid.castShadow = solid.receiveShadow = leaves.castShadow = leaves.receiveShadow = true;
     this.group.add(solid, leaves, this.stones());
   }
@@ -74,16 +75,16 @@ export class Riverside {
   private ground(t: number, inland: number) { const [x, z] = this.at(t, inland); return this.world.terrain(x, z); }
 
   /** One leaf cluster: a small square, lit as if it lay on the outside of the crown. */
-  private leaf(x: number, y: number, z: number, n: THREE.Vector3, size: number, c: THREE.Color, hang = 1) {
+  private leaf(x: number, y: number, z: number, n: THREE.Vector3, size: number, c: THREE.Color, hang = 1, kind = TWIGS) {
     const a = this.rnd() * Math.PI, u = [Math.cos(a) * size, (this.rnd() - 0.5) * size, Math.sin(a) * size], v = [-u[2] * 0.4, size * hang, u[0] * 0.4], k = 0.75 + this.rnd() * 0.45;
-    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { this.pos.push(x + (u[0] * i + v[0] * j) / 2, y + (u[1] * i + v[1] * j) / 2, z + (u[2] * i + v[2] * j) / 2); this.nor.push(n.x, n.y, n.z); this.col.push(c.r * k, c.g * k, c.b * k); }
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { this.pos.push(x + (u[0] * i + v[0] * j) / 2, y + (u[1] * i + v[1] * j) / 2, z + (u[2] * i + v[2] * j) / 2); this.nor.push(n.x, n.y, n.z); this.col.push(c.r * k + kind * 2, c.g * k, c.b * k); }
   }
   /** Leaves in an ellipsoid, denser at its outside. */
-  private crown(x: number, y: number, z: number, r: number, high: number, count: number, size: number, hex: number, second = hex) {
+  private crown(x: number, y: number, z: number, r: number, high: number, count: number, size: number, hex: number, second = hex, kind = TWIGS) {
     const n = new THREE.Vector3(), a = color(hex), b = color(second);
     for (let i = 0; i < count * (device.paint < 1 ? 0.5 : 1); i++) {
       n.set(this.rnd() * 2 - 1, this.rnd() * 2 - 1, this.rnd() * 2 - 1).normalize(); const k = 0.55 + 0.45 * Math.sqrt(this.rnd()), bump = 0.85 + 0.2 * Math.sin(n.x * 5 + n.y * 7) * Math.cos(n.z * 6);
-      this.leaf(x + n.x * r * k * bump, y + n.y * high * k * bump, z + n.z * r * k * bump, n.clone().setY(n.y + 0.35).normalize(), size, a.clone().lerp(b, this.rnd()));
+      this.leaf(x + n.x * r * k * bump, y + n.y * high * k * bump, z + n.z * r * k * bump, n.clone().setY(n.y + 0.35).normalize(), size, a.clone().lerp(b, this.rnd()), 1, kind);
     }
   }
   private trunk(s: Strips, x: number, z: number, y: number, h: number, r: number, hex: number) {
@@ -106,12 +107,12 @@ export class Riverside {
       this.trunk(s, x, z, y, 5.2, 0.3, 0x5d5347);
       for (let i = 0; i < (device.paint < 1 ? 300 : 560); i++) {
         const a = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 4.1, up = 5.9 - d * d * 0.16 + Math.sin(a * 5) * 0.3, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, end = Math.max(world.terrain(px, pz) - y + 0.3 + rnd() * 0.8, up - 4.8);
-        n.set(Math.cos(a), 0.45, Math.sin(a)).normalize(); for (let v = up; v > end; v -= 0.55) this.leaf(px, y + v, pz, n, 0.3, dark.clone().lerp(light, rnd()), 2);
+        n.set(Math.cos(a), 0.45, Math.sin(a)).normalize(); for (let v = up; v > end; v -= 0.55) this.leaf(px, y + v, pz, n, 0.3, dark.clone().lerp(light, rnd()), 2, COPPER);
       } }
     // Shrubs on the slope between the stairs and the bridge.
     for (let t = HEAD + 3; t < 58; t += 1.1) for (const d of [3.4, 5.6, 7.6]) {
       if (rnd() < 0.3) continue; const [x, z] = this.at(t + rnd(), d + rnd()), r = 0.6 + rnd() * 0.7; if (!free(x, z)) continue;
-      const kind = [[0x5c7038, 0x7b8545], [0x8c5a32, 0xa9713c], [0x6b6a3a, 0x8f7a42], [0x9a4630, 0xb05c38]][Math.floor(rnd() ** 1.4 * 4)]; this.crown(x, world.terrain(x, z) + r * 0.6, z, r, r * 0.75, 110, 0.28, kind[0], kind[1]);
+      const kind = [[0x5c7038, 0x7b8545], [0x8c5a32, 0xa9713c], [0x6b6a3a, 0x8f7a42], [0x9a4630, 0xb05c38]][Math.floor(rnd() ** 1.4 * 4)]; this.crown(x, world.terrain(x, z) + r * 0.6, z, r, r * 0.75, 110, 0.28, kind[0], kind[1], r > 1.1 ? EVER : TWIGS);
     }
   }
 

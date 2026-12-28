@@ -78,6 +78,26 @@ function spray(c: Pen, seed: number) {
   twig(N * 0.5, N * 0.98, 0, N * 0.92, 18, 0); twig(N * 0.5, N * 0.98, 0.03, N * 0.9, 23, 0);
 }
 
+/** Bare twigs, fanning out from the middle of the bottom edge: only their alpha is used, kept in layers whose surface is closed. */
+function twigs(c: Pen, seed: number) {
+  const rnd = random(seed); c.strokeStyle = '#fff'; c.lineCap = 'round';
+  const grow = (x: number, y: number, a: number, long: number, wide: number, order: number) => {
+    const bend = (rnd() - 0.5) * 0.5, n = order ? 5 : 8;
+    for (let i = 0; i < n; i++) {
+      const u = x + Math.sin(a) * long / n, v = y - Math.cos(a) * long / n;
+      c.lineWidth = Math.max(1.5, wide * (1 - i / n * 0.6)); c.beginPath(); c.moveTo(x, y); c.lineTo(u, v); c.stroke(); x = u; y = v; a += bend / n + (rnd() - 0.5) * 0.12;
+      // Side twigs stand off alternately, the longest in the middle.
+      if (order < 3 && i) grow(x, y, a + (i % 2 * 2 - 1) * (0.45 + rnd() * 0.45), long * (order ? 0.5 : 0.62) * (1 - i / n * 0.55) * (0.7 + rnd() * 0.5), wide * 0.55, order + 1);
+    }
+  };
+  for (const a of [-0.55, 0.02, 0.5]) grow(N * 0.5, N * 0.99, a + (rnd() - 0.5) * 0.2, N * (a * a > 0.1 ? 0.66 : 0.86), 6, 0);
+}
+/** Leaves lying on the ground, one tile; again only the alpha counts. */
+function litter(c: Pen, seed: number) {
+  const rnd = random(seed);
+  for (let i = 0; i < 420; i++) { const x = rnd() * N, y = rnd() * N, turn = rnd() * 6.3, size = 13 + rnd() * 9, squash = 0.5 + rnd() * 0.5; for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) if (Math.abs(x + dx - N / 2) < N * 0.56 && Math.abs(y + dy - N / 2) < N * 0.56) leaf(c, i % 3 ? LIME : HORNBEAM, x + dx, y + dy, size, turn, squash, [40, 60, 50]); }
+}
+
 /** Smooth noise that repeats after `cx` by `cy` cells. */
 function lattice(cx: number, cy: number, seed: number) {
   const rnd = random(seed), v = Float32Array.from({ length: cx * cy }, rnd);
@@ -132,6 +152,12 @@ export function plantTexture(): THREE.DataArrayTexture {
   draw(NEEDLES, 'hsl(100 20% 11%)', () => { const r = random(6); for (let i = 0; i < 5200; i++) { const x = r() * N, y = r() * N, a = r() * 6.3; c.strokeStyle = css([92 + r() * 26, 21, 10 + 17 * r() * (0.5 + i / 10400)]); c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 13); c.stroke(); } });
   bark(data.subarray(BARK * N * N * 4, (BARK + 1) * N * N * 4), false);
   bark(data.subarray(FLAKY * N * N * 4, (FLAKY + 1) * N * N * 4), true);
+  // What the closed layers have no use for: their alpha holds the bare twigs of winter and the leaves on the ground, so that no season needs a texture of its own.
+  const hide = (layer: number, paint: () => void) => {
+    c.clearRect(0, 0, N, N); paint(); const px = c.getImageData(0, 0, N, N).data, at = layer * N * N * 4;
+    for (let i = 3; i < px.length; i += 4) data[at + i] = px[i];
+  };
+  hide(BARK, () => twigs(c, 11)); hide(FLAKY, () => twigs(c, 27)); hide(DENSE, () => litter(c, 5));
   made = once(new THREE.DataArrayTexture(data, N, N, LAYERS));
   made.colorSpace = THREE.SRGBColorSpace; made.wrapS = made.wrapT = THREE.RepeatWrapping;
   made.minFilter = THREE.LinearMipmapLinearFilter; made.magFilter = THREE.LinearFilter;

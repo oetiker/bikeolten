@@ -6,9 +6,9 @@ import { Atlas, type View } from './map';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STORE = 'velo-olten-funde';
 const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'],
-  ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
+  ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['J', 'Jahreszeit'], ['F', 'Schnee'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
 const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und seitwärts ziehen: lenken'], ['Fahren', 'halten: treten. Zweimal tippen und halten: aus dem Sattel, schneller'], ['Bremse', 'halten: bremsen, im Stand rückwärts'],
-  ['Hopp', 'hüpfen'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
+  ['Hopp', 'hüpfen'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
 
 export class Ui {
   readonly found = new Set<string>();

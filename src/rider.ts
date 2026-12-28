@@ -25,6 +25,12 @@ export const torso: Field = (() => {
   };
 })();
 
+/** Winter: a scarf, wound around the collar, one end in front. */
+export function buildScarf(): THREE.BufferGeometry {
+  const end = bone([0.035, 1.475, 0.045], 0.03, [0.05, 1.33, 0.05], 0.034);
+  return cast((x, y, z) => melt(Math.hypot(Math.hypot(x, z + 0.04) - 0.07, (y - 1.505 - (z + 0.04) * 0.25) * 0.8) - 0.031, Math.max(end(x, y, z), 1.32 - y), 0.015) + 0.006 * noise(x * 30, y * 60, z * 30), [-0.13, 1.29, -0.17], [0.13, 1.57, 0.11], 0.0075, { color: 0x9c2f2b, rough: 0.92, kind: KIND.cloth }, () => {}, 0.02);
+}
+
 /** Jacket, trousers' seat and backpack: everything that moves with the trunk. */
 export function buildTrunk(): THREE.BufferGeometry {
   const jacket = cast((x, y, z) => carve(torso(x, y, z), bone([0, 1.5, -0.045], 0.05, [0, 1.56, -0.01], 0.054)(x, y, z), 0.008), [-0.27, 0.92, -0.42], [0.27, 1.57, 0.12], 0.013, { color: JACKET, rough: 0.72, kind: KIND.cloth }, (x, y, z, c, f) => {

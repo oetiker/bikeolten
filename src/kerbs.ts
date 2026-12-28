@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Pace } from './kit';
+import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
@@ -18,7 +19,7 @@ interface Cell { mesh: THREE.Mesh; x: number; y: number; z: number }
 export class Kerbs implements Layer {
   readonly group = new THREE.Group();
   private cells = new Map<Tile, Cell[]>();
-  private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  private material = less(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), 0.45);
 
   constructor(private world: World) {}
 

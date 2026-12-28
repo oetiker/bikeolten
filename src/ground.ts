@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { device } from './device';
 import { Far } from './far';
+import { Pace } from './kit';
 import { textures } from './textures';
+import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
 import { cut, patchFaces, type Point } from './tunnels';
@@ -10,7 +13,6 @@ import type { World } from './world';
 const CELLS = 64, SIDE = TILE / 2, GRID = SIDE + 3;
 /** Up to here a patch is drawn in full detail, measured to its middle. */
 const NEAR = 290;
-const MASK = 2 * TILE + 16; // pixels of the masks, 8 of them rim on every side
 
 const NOISE = /* glsl */`
 float hash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
@@ -59,9 +61,10 @@ export class Ground implements Layer {
 
   *attach(tile: Tile): Generator<void> {
     const { world, renderer } = this, paint = this.idle.pop() ?? this.paint(), q: Square = { tile, paint, patches: [], deck: null, rough: false, all: null }; this.squares.set(tile, q);
-    // One picture per step; the memory they came in is not needed any more.
+    yield* this.shelter(tile);
+    // One picture per step; the memory they came in is not needed any more. On the device `safe` the masks have pixels of a metre, half as many a side.
     for (const [name, key] of [['maskA', 'maskA'], ['maskB', 'maskB']] as const) {
-      const t = finish(new THREE.DataTexture(tile[key], MASK, MASK)); renderer.initTexture(t); paint.masks[name].value = t; (t.image as { data: unknown }).data = null; tile[key] = null; yield;
+      const side = Math.sqrt(tile[key]!.length / 4), t = finish(new THREE.DataTexture(tile[key], side, side)); renderer.initTexture(t); paint.masks[name].value = t; (t.image as { data: unknown }).data = null; tile[key] = null; yield;
     }
     const t = finish(new THREE.Texture(tile.aerial)); t.colorSpace = THREE.SRGBColorSpace; renderer.initTexture(t); paint.masks.aerial.value = t; tile.aerial?.close(); tile.aerial = null; yield;
     // Samples of this tile that belong to the world.
@@ -76,6 +79,33 @@ export class Ground implements Layer {
     this.surfaces(q); this.far.cover(tile, true);
     // Neighbours whose decks end on ground that is known only now.
     for (const o of this.squares.values()) if (o.rough && Math.abs(o.tile.i - tile.i) <= 1 && Math.abs(o.tile.j - tile.j) <= 1) { yield; this.surfaces(o); }
+  }
+
+  /**
+   * What lies below something, for the snow: roofs go into the fourth channel of the first mask, bridges into that of the second one (0 covered,
+   * 255 free). The channels are there anyway, so this takes no memory.
+   */
+  private *shelter(tile: Tile): Generator<void> {
+    const { maskA, maskB, roofPos: r, x0, z0 } = tile; if (!maskA || !maskB) return;
+    const side = Math.sqrt(maskA.length / 4), scale = side / 264, pace = new Pace();
+    /** Covers the pixels whose middle lies in a triangle given in pixels. */
+    const cover = (to: Uint8Array, ax: number, ay: number, bx: number, by: number, cx: number, cy: number) => {
+      const y1 = Math.min(side - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+      for (let y = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)); y <= y1; y++) {
+        const h = y + 0.5; let lo = Infinity, hi = -Infinity;
+        const edge = (px: number, py: number, qx: number, qy: number) => { if (py > h === qy > h) return; const x = px + (qx - px) * (h - py) / (qy - py); if (x < lo) lo = x; if (x > hi) hi = x; };
+        edge(ax, ay, bx, by); edge(bx, by, cx, cy); edge(cx, cy, ax, ay);
+        for (let x = Math.max(0, Math.ceil(lo - 0.5)), end = Math.min(side - 1, Math.floor(hi - 0.5)); x <= end; x++) to[(y * side + x) * 4 + 3] = 0;
+      }
+    };
+    const near = (v: number) => (v * 0.05 + TILE / 2 + 4) * scale;
+    for (let i = 0; i + 8 < r.length; i += 9) { cover(maskA, near(r[i]), near(r[i + 2]), near(r[i + 3]), near(r[i + 5]), near(r[i + 6]), near(r[i + 8])); if (!(i % 1152)) yield* pace.rest(); }
+    const x = (v: number) => (v - x0 + 4) * scale, z = (v: number) => (v - z0 + 4) * scale;
+    for (const d of this.world.data.decks) {
+      if (Math.abs(d.o[0] - tile.cx) > 400 || Math.abs(d.o[1] - tile.cz) > 400) continue;
+      for (const [, t] of d.top) for (let i = 0; i + 5 < t.length; i += 6) cover(maskB, x(t[i]), z(t[i + 1]), x(t[i + 2]), z(t[i + 3]), x(t[i + 4]), z(t[i + 5]));
+      yield* pace.rest();
+    }
   }
 
   detach(tile: Tile) {
@@ -203,7 +233,7 @@ export class Ground implements Layer {
   private paint(): Paint {
     const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
     const [ground, deck] = [false, true].map(deck => {
-    const m = new THREE.MeshStandardMaterial({ roughness: 1 });
+    const m = less(new THREE.MeshStandardMaterial({ roughness: 1 })); // lays its own snow
     if (deck) m.defines = { ...m.defines, DECK: '' };
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uniforms, textures);
@@ -231,7 +261,7 @@ export class Ground implements Layer {
           vec2 p = vL + vC, uvw = vL / 264. + .5; const vec2 frame = vec2(1. / 264.);
           vec3 a = vec3(0.), b = vec3(0.), photo = texture2D(aerial, vL / 272. + .5).rgb;
           vec2 dpx = dFdx(vL), dpy = dFdy(vL); // inside a branch the size of a pixel has to be given
-          float px = length(fwidth(vL));
+          float px = length(fwidth(vL)), raw = 1., gap = 0.; // raw: the street with its soft border; gap: joints of the cobbles
           #ifdef DECK
           // Kinds: 0 road, 1 pavement, 2 island, 3 rail bed, 4 cobbles, 5 yard, 6 grass, 7 as the masks say (the ground in front of tunnel portals).
           a = vec3(vKind < .5, vKind > .5 && vKind < 2.5, vKind > 5.5); b = vec3(vKind > 2.5 && vKind < 3.5, vKind > 3.5 && vKind < 4.5, 0.);
@@ -243,7 +273,7 @@ export class Ground implements Layer {
           vec2 du = dpx * frame, dv = dpy * frame;
           if (px < .6) { a = spline(maskA, uvw, du, dv); b = spline(maskB, uvw, du, dv); }
           else { a = textureGrad(maskA, uvw, du, dv).rgb; b = textureGrad(maskB, uvw, du, dv).rgb; }
-          float lawn = smoothstep(.36, .64, a.b), shore = smoothstep(.36, .5, b.b);
+          raw = a.r; float lawn = smoothstep(.36, .64, a.b), shore = smoothstep(.36, .5, b.b);
           vec3 sharp = edge(vec3(a.r, a.g + a.r + b.g, 0.)); b = edge(b); a = vec3(sharp.rg, lawn);
           #endif
           float fine = 1. - smoothstep(.04, .3, px), mid = 1. - smoothstep(.3, 2.5, px);
@@ -251,7 +281,7 @@ export class Ground implements Layer {
           vec3 col = mix(vec3(.34, .33, .31), photo * 1.15, .55) * (1. + n1 * .22 * fine + n2 * .12 * mid);
           vec3 grass = mix(vec3(.10, .19, .045), photo * vec3(.95, 1.15, .7), .35);
           grass *= 1. + n1 * .7 * fine + n2 * .35 * mid + n3 * .4;
-          col = mix(col, grass, a.b);
+          grass = meadow(grass); col = mix(col, grass, a.b);
           vec2 slab = abs(fract(p / .6) - .5);
           float joint = smoothstep(.47, .49, max(slab.x, slab.y)) * fine;
           col = mix(col, vec3(.27, .262, .248) * (1. + n2 * .12 * mid + n1 * .1 * fine) * (1. - joint * .25), a.g);
@@ -263,7 +293,7 @@ export class Ground implements Layer {
           vec2 k = vec2(1., -1.) / vec2(4.4, 2.2); vec3 stone = textureGrad(cobbleColor, p * k, dpx * k, dpy * k).rgb / .22, set_ = textureGrad(cobbleMap, p * k, dpx * k, dpy * k).rgb;
           float worn = textureGrad(asphaltMap, p / 13., dpx / 13., dpy / 13.).b * 2.;
           col = mix(col, vec3(.235, .222, .205) * stone * (1. + n2 * .16 + n3 * .3) * mix(1., worn, .3), b.g);
-          lean = mix(lean, vec3(set_.r - .5, 0., .5 - set_.g) * 1.5, b.g); rough = mix(rough, .95 - .25 * smoothstep(.4, .55, set_.b), b.g);
+          lean = mix(lean, vec3(set_.r - .5, 0., .5 - set_.g) * 1.5, b.g); rough = mix(rough, .95 - .25 * smoothstep(.4, .55, set_.b), b.g); gap = 1. - smoothstep(.41, .49, set_.b);
           }
           col = mix(col, vec3(.21, .175, .15) * (1. + n1 * .9 * fine + n2 * .2 * mid), b.r);
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
@@ -272,6 +302,24 @@ export class Ground implements Layer {
           vec2 course = vec2((p.x + p.y) * .9, vW.y) / vec2(.9, .42); course.x += step(1., mod(course.y, 2.)) * .5;
           vec2 ashlar = abs(fract(course) - .5);
           col = mix(col, vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course), 2048.) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine), wall);
+          if (snowfall.x > 0.) {
+            vec2 du_ = dpx * frame, dv_ = dpy * frame; float open = textureGrad(maskA, uvw, du_, dv_).a, beside = 1. - textureLod(maskA, uvw, ${device.coarse === 2 ? '2.' : '3.'}).a;
+            #ifdef DECK
+            beside = 0.;
+            #else
+            open = min(open, textureGrad(maskB, uvw, du_, dv_).a);
+            #endif
+            if (underRoof(vW)) open = 0.;
+            float big = snowNoise(p * .31), small = mix(.5, snowNoise(p * 2.3), mid), drift = big * .55 + small * .45;
+            // Meadows and yards lie white; pavements are trodden; streets are cleared to their edges; cobbles keep it in the joints and along the walls; rails run between white sleepers.
+            float lies = mix(1. - .22 * smoothstep(.62, .8, drift), 1., a.b), trod = smoothstep(.3, .62, drift + beside * .35) * .82;
+            lies = mix(lies, trod, a.g); lies = mix(lies, 1. - smoothstep(.6, .97, raw + (drift - .5) * .4 + (snowNoise(p * 9.) - .5) * .16 * mid), a.r);
+            lies = mix(lies, max(mix(.34, gap * .8, fine) * (.55 + .8 * big), smoothstep(.24, .42, beside + (drift - .5) * .4 + (snowNoise(p * 9.) - .5) * .16 * mid)), b.g); lies = mix(lies, smoothstep(.12, .5, drift + .08) * .9, b.r);
+            lies = clamp(lies, 0., 1.) * smoothstep(.45, .72, normalize(vN).y) * (1. - wall) * open * snowfall.x;
+            float damp = max(a.r, b.g * .7) * open * snowfall.x; col *= 1. - .38 * damp; rough = mix(rough, .42 + .3 * small, damp);
+            col = mix(col, SNOW_WHITE * (.9 + .14 * drift + n1 * .07 * fine) * mix(1., .82, max(a.g, b.g) * (1. - beside)), lies); rough = mix(rough, .95, lies);
+            vec2 q = p * .7; float here = snowNoise(q); lean = mix(lean, vec3(here - snowNoise(q + vec2(.3, 0.)), 0., here - snowNoise(q + vec2(0., .3))) * .35 * mid, lies); wall *= 1. - lies;
+          }
           #ifndef DECK
           wet = shore * smoothstep(.8, .93, normalize(vN).y); // no water climbs the banks
           #endif

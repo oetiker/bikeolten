@@ -4,6 +4,7 @@ import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
 import { coveredBridge } from './landmarks';
 import { HILLSIDE, hausmatt, isHausmatt, mastsIn } from './portals';
+import { less } from './snow';
 import { concrete } from './tunnels';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
@@ -105,8 +106,8 @@ export class Street implements Layer {
   private spans = new Map<number, Span[]>();
   private marked: Map<number, Road[]>; private rails: Map<number, { m: number; p: number[] }[]>;
   private pools: Record<string, Pool[]>; private signs = new Map<string, Pool>();
-  private paint = this.matte({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
-  private steel = this.matte({ metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }); private wire = this.matte({ side: THREE.DoubleSide }); private solid = this.matte({ side: THREE.DoubleSide });
+  private paint = less(this.matte({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+  private steel = less(this.matte({ metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide })); private wire = this.matte({ side: THREE.DoubleSide }); private solid = this.matte({ side: THREE.DoubleSide });
 
   constructor(private world: World) {
     const { data } = world;
