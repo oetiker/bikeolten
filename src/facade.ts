@@ -495,7 +495,7 @@ export class Facades {
         const d = this.depth(face, cs, cv)!, color = how === 'c' ? shutter : detail.door ?? 0x5a4332, half = how === 'c' ? hx : wide; // two leaves, or one door
         m.box(f, cs - hx - 0.1, cs + hx + 0.1, cv - hy - 0.1, cv + hy + 0.1, d - 0.03, d + 0.03, { color: stone, skin: Skin.Stone });
         for (let s = cs - hx; s < cs + hx - 0.01; s += half) m.box(f, s + 0.01, s + half - 0.01, cv - hy, cv + hy, d, d + 0.055, { color, skin: how === 'c' ? Skin.Shutter : Skin.Door }, '', true);
-      } else if (this.window(face, cs, cv, hx, hy, { stone, leaf: shutter >= 0 && !how.includes('n') ? Math.min(hx, 0.6) : 0, only: how.includes('l') ? -1 : 0, bow: how.includes('b'), shutter, joinery: detail.joinery ?? 0xeceae2, rail: false, room: wide + 1.6, high: 2.6, gap, seed: seed + i * 3.1 }))
+      } else if (this.window(face, cs, cv, hx, hy, { stone, leaf: shutter >= 0 && !how.includes('n') ? Math.min(hx, 0.6) : 0, only: how.includes('l') ? -1 : how.includes('r') ? 1 : 0, bow: how.includes('b'), shutter, joinery: detail.joinery ?? 0xeceae2, rail: false, room: wide + 1.6, high: 2.6, gap, seed: seed + i * 3.1 }))
         holes.push({ s0: cs - hx, s1: cs + hx, v0: cv - hy, v1: cv + hy, arch: 0 });
     });
     const iron = { color: 0x7d8184, skin: Skin.Metal }, slab = { color: 0xd6d4ce, skin: Skin.Smooth };

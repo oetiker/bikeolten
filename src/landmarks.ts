@@ -382,10 +382,10 @@ export class Landmarks {
   /** White round turret beside the bridge head; its pointed roof is in the survey. */
   private turret(s: Strips) {
     const x = 5.95, z = 94.92, white = paint(0xe9e5dc), n = 14, rnd = random(5), ring = (r: number, y0: number, y1: number, c: () => THREE.Color, r1 = r) => { for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2; face(s, [x, y0 - (r - r1), z], [x + Math.sin(a) * r, y0, z + Math.cos(a) * r], [x + Math.sin(b) * r, y0, z + Math.cos(b) * r], [x + Math.sin(b) * r1, y1, z + Math.cos(b) * r1], [x + Math.sin(a) * r1, y1, z + Math.cos(a) * r1], c()); } };
-    for (let y = 387; y < 394.6; y += 0.5) ring(1.2, y, y + 0.5, () => mix(STONE, OLD, rnd() * 0.3, 0.92 + rnd() * 0.16));
-    ring(1.27, 394.5, 394.75, () => STONE); ring(1.1, 394.7, 397.8, () => white);
+    for (let y = 387; y < 394; y += 0.5) ring(1.2, y, y + 0.5, () => mix(STONE, OLD, rnd() * 0.3, 0.92 + rnd() * 0.16));
+    ring(1.27, 393.9, 394.15, () => STONE); ring(1, 394.1, 397.8, () => white);
     ring(0.05, 400.2, 400.55, () => paint(0x6f8f83)); ring(0.05, 400.5, 400.66, () => paint(0x7fa596), 0.14); ring(0.14, 400.66, 400.85, () => paint(0x7fa596), 0.02);
-    for (const a of [0.55, 2.4]) { const p = (w: number, y: number, r = 1.13): P => [x + Math.sin(a) * r + Math.cos(a) * w, y, z + Math.cos(a) * r - Math.sin(a) * w]; face(s, [x, 396.8, z], p(-0.28, 396.45), p(0.28, 396.45), p(0.28, 397.15), p(-0.28, 397.15), STONE); face(s, [x, 396.8, z], p(-0.19, 396.54, 1.15), p(0.19, 396.54, 1.15), p(0.19, 397.06, 1.15), p(-0.19, 397.06, 1.15), paint(0x2a2d31)); }
+    for (const a of [0.55, 2.4]) { const p = (w: number, y: number, r = 1.03): P => [x + Math.sin(a) * r + Math.cos(a) * w, y, z + Math.cos(a) * r - Math.sin(a) * w]; face(s, [x, 396.8, z], p(-0.28, 396.45), p(0.28, 396.45), p(0.28, 397.15), p(-0.28, 397.15), STONE); face(s, [x, 396.8, z], p(-0.19, 396.54, 1.15), p(0.19, 396.54, 1.15), p(0.19, 397.06, 1.15), p(-0.19, 397.06, 1.15), paint(0x2a2d31)); }
   }
 
   /** Dials: black with golden numerals, lit at night. */

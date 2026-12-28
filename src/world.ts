@@ -39,7 +39,7 @@ export interface Detail {
   rail?: boolean;
   /** Ground floor from left to right as seen from the street, for example "door window shop:4.5". */
   plan?: string;
-  /** Upper windows read one by one, "middle from the left/middle below the eaves/width/height", then n: no shutters, l: one on the left, c: closed, g: a gate in the colour of the door; b: a lintel curved upwards, also together with n or l. */
+  /** Upper windows read one by one, "middle from the left/middle below the eaves/width/height", then n: no shutters, l: one on the left, r: one on the right, c: closed, g: a gate in the colour of the door; b: a lintel curved upwards, also together with n or l. */
   windows?: string;
   /** Balconies, "from/to/floor below the eaves/depth", then /p: a solid parapet in the colour of the wall instead of iron bars. */
   balconies?: string;

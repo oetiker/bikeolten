@@ -8,16 +8,12 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { device } from './device';
 import { type V3, Frame } from './facade';
-import { Strips, random } from './kit';
+import { CLOTH, DARK, FrontKit, GREEN, IRON, type P2, WHITE, c, front } from './front-kit';
+import { Strips } from './kit';
 import type { Tile } from './tile';
-import { side } from './town-buildings';
 import type { World } from './world';
 
-type P2 = [number, number];
-/** Metres from the camera within which rails, chairs and other thin parts are drawn. */
-const NEAR = 260, WATER = 388.65;
-/** Fronts from their left end as seen from the river; heights in them are heights above sea. */
-const front = (a: P2, b: P2) => side(a, b, 0);
+const WATER = 388.65;
 const F = front([19.9, 52.8], [21.8, 46.1]), A = front([21.8, 46.1], [25.3, 37.7]), G = front([25.3, 37.7], [25.8, 30.8]), H = front([25.8, 30.8], [25.64, 18.23]);
 const F2 = front([17.1, 51.9], [19.1, 45.2]), A2 = front([19.1, 45.2], [21.7, 36.6]), E = front([13.94, 62.06], [14.63, 58.85]), O = front([10.44, 74.53], [13.94, 62.06]), X = front([11.72, 75.79], [13.67, 69.99]), N = front([9.04, 83.62], [11.94, 75.3]);
 /** Plan of the round tower, from the joint with the white house round to the north. */
@@ -25,8 +21,7 @@ const TOWER: P2[] = [[24.03, 21.5], [24.32, 21.24], [24.71, 20.81], [25.04, 20.3
 /** Foot of the walls from the bridge to the beige house. */
 const FOOT: P2[] = [[13.2, 71.2], [13.9, 68.4], [12.6, 67], [13.94, 62.06], [14.63, 58.85], [16.46, 51.91], [19.9, 52.7]];
 
-const c = (hex: number) => new THREE.Color(hex);
-const IRON = c(0x777a7c), DARK = c(0x2b2f31), WHITE = c(0xf0eeea), CLOTH = c(0xf3f0ea), STONE = c(0xcfc8bc), WOOD = c(0x5a4433), RED = c(0xb4563c), TILE = c(0x9a5a42), GREEN = c(0x55702f), PLASTER = c(0xeeece8);
+const STONE = c(0xcfc8bc), WOOD = c(0x5a4433), RED = c(0xb4563c), TILE = c(0x9a5a42), PLASTER = c(0xeeece8);
 
 /** Point `t` metres along a line of points, with the direction out of the wall on its left. */
 function along(line: P2[], t: number): { x: number; z: number; nx: number; nz: number } {
@@ -44,55 +39,14 @@ const smooth = (line: P2[], t: number, reach = 0.7) => {
 };
 const wave = (x: number, y: number) => Math.sin(x * 1.7 + 2 * Math.sin(y * 1.1)) * 0.5 + Math.sin(x * 3.9 - y * 2.7) * 0.3 + Math.sin(x * 7.3 + y * 9.1) * 0.2;
 
-export class Riverfront {
-  readonly group = new THREE.Group();
-  private readonly main = new Strips(); private readonly fine = new Strips(); private readonly glass = new Strips();
-  private readonly rnd = random(97);
-
+export class Riverfront extends FrontKit {
   constructor(private world: World, tiles: Iterable<Tile>) {
-    this.group.name = 'riverfront';
+    super('riverfront', 97);
     this.terrace(); this.roofTerraces(); this.grey(); this.veranda(); this.left(); this.roofs(); this.tower();
     this.arms(); // the painted coat of arms, by itself
     this.foot();
     if (!device.fronts) this.panes(tiles);
-    const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
-    const main = new THREE.Mesh(this.main.build(), solid); main.castShadow = main.receiveShadow = true; this.group.add(main);
-    const fine = new THREE.Mesh(this.fine.build(), solid), lod = new THREE.LOD(); fine.receiveShadow = true;
-    fine.position.set(-22, -400, -42); lod.position.set(22, 400, 42); lod.addLevel(fine, 0); lod.addLevel(new THREE.Object3D(), NEAR); this.group.add(lod);
-    this.group.add(new THREE.Mesh(this.glass.build(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide })));
-  }
-
-  // --- small tools ----------------------------------------------------------------------
-  private box(f: Frame, s0: number, s1: number, v0: number, v1: number, d0: number, d1: number, color: THREE.Color, to = this.main) {
-    const p = (s: number, v: number, d: number) => f.at(s, v, d), q = (a: V3, b: V3, e: V3, g: V3) => to.quad(a, b, e, g, color);
-    q(p(s0, v0, d1), p(s1, v0, d1), p(s1, v1, d1), p(s0, v1, d1)); q(p(s0, v1, d1), p(s1, v1, d1), p(s1, v1, d0), p(s0, v1, d0)); q(p(s0, v0, d0), p(s1, v0, d0), p(s1, v0, d1), p(s0, v0, d1));
-    q(p(s0, v0, d0), p(s0, v0, d1), p(s0, v1, d1), p(s0, v1, d0)); q(p(s1, v0, d1), p(s1, v0, d0), p(s1, v1, d0), p(s1, v1, d1));
-  }
-  /** Thin bar between two points (s, v, d) of a front. */
-  private bar(f: Frame, a: V3, b: V3, r: number, color: THREE.Color, to = this.fine) {
-    const p = f.at(...a), q = f.at(...b);
-    for (const [x, y, z] of Math.abs(a[1] - b[1]) > Math.hypot(a[0] - b[0], a[2] - b[2]) ? [[f.r[0], 0, f.r[1]], [f.n[0], 0, f.n[1]]] : [[0, 1, 0], [(q[2] - p[2]) / (Math.hypot(q[0] - p[0], q[2] - p[2]) || 1), 0, -(q[0] - p[0]) / (Math.hypot(q[0] - p[0], q[2] - p[2]) || 1)]])
-      to.quad([p[0] - x * r, p[1] - y * r, p[2] - z * r], [q[0] - x * r, q[1] - y * r, q[2] - z * r], [q[0] + x * r, q[1] + y * r, q[2] + z * r], [p[0] + x * r, p[1] + y * r, p[2] + z * r], color);
-  }
-  /** Iron railing over the points [s, d] of a front, standing on height v. */
-  private rail(f: Frame, line: P2[], v: number, color = IRON, high = 1) {
-    for (let i = 1; i < line.length; i++) {
-      const [[a, d], [b, e]] = [line[i - 1], line[i]], l = Math.hypot(b - a, e - d), n = Math.max(1, Math.round(l / 0.14)), at = (k: number, h: number): V3 => [a + (b - a) * k / n, v + h, d + (e - d) * k / n];
-      this.bar(f, at(0, high), at(n, high), 0.028, color, this.main); this.bar(f, at(0, 0.1), at(n, 0.1), 0.015, color);
-      for (let k = 0; k <= n; k++) this.bar(f, at(k, 0), at(k, high), k % 11 && k < n ? 0.009 : 0.022, color);
-    }
-  }
-  private plant(f: Frame, s: number, v: number, d: number, r: number, color = GREEN, n = 14) {
-    for (let i = 0; i < n; i++) { const a = this.rnd() * 6.3, u = this.rnd() * 2 - 1, k = r * 0.35, x = s + Math.cos(a) * r * 0.7, y = v + u * r * 0.7, z = d + Math.sin(a) * r * 0.5; this.fine.quad(f.at(x - k, y - k, z), f.at(x + k, y - k * 0.4, z + k), f.at(x + k, y + k, z), f.at(x - k, y + k * 0.6, z - k), color.clone().multiplyScalar(0.7 + this.rnd() * 0.7)); }
-  }
-  private parasol(f: Frame, s: number, v: number, d: number, r: number, high = 2.35) {
-    this.bar(f, [s, v, d], [s, v + high, d], 0.03, DARK, this.main); const n = 8, rim = (i: number): V3 => f.at(s + Math.cos(i / n * 2 * Math.PI) * r, v + high - 0.42, d + Math.sin(i / n * 2 * Math.PI) * r * 0.85), low = (p: V3): V3 => [p[0], p[1] - 0.1, p[2]], top = f.at(s, v + high + 0.05, d);
-    for (let i = 0; i < n; i++) { this.main.quad(top, rim(i), rim(i + 1), top, CLOTH); this.main.quad(rim(i), low(rim(i)), low(rim(i + 1)), rim(i + 1), CLOTH); }
-  }
-  /** Table with two chairs across the front. */
-  private table(f: Frame, s: number, v: number, d: number, color = WHITE) {
-    const t = this.fine; this.box(f, s - 0.35, s + 0.35, v + 0.7, v + 0.74, d - 0.35, d + 0.35, color, t); this.bar(f, [s, v, d], [s, v + 0.7, d], 0.03, DARK);
-    for (const e of [-1, 1]) { const q = s + e * 0.65; this.box(f, q - 0.2, q + 0.2, v + 0.42, v + 0.46, d - 0.2, d + 0.2, color, t); this.box(f, q + e * 0.18 - 0.02, q + e * 0.18 + 0.02, v + 0.46, v + 0.85, d - 0.2, d + 0.2, color, t); for (const k of [-0.18, 0.18]) this.bar(f, [q, v, d + k], [q, v + 0.42, d + k], 0.015, IRON); }
+    this.finish(22, 42);
   }
 
   // --- the wide beige house ---------------------------------------------------------------
@@ -290,14 +244,14 @@ export class Riverfront {
       const base = this.world.data.base, walls = new Map<string, P2[]>();
       tile.wallId.forEach((w, i) => { if ((w & 0x7fff) !== id || w >> 15) return; const k = `${tile.wallInfo[i * 4 + 1]}|${tile.wallInfo[i * 4 + 3]}`; (walls.get(k) ?? walls.set(k, []).get(k)!).push([tile.wallPos[i * 3] * 0.05 + tile.cx, tile.wallPos[i * 3 + 2] * 0.05 + tile.cz]); });
       for (const [k, p] of walls) {
-        const top = base + Number(k.split('|')[1]) / 100, a = p.reduce((m, q) => q[1] > m[1] ? q : m), e = p.reduce((m, q) => q[1] < m[1] ? q : m); if (Math.hypot(a[0] - e[0], a[1] - e[1]) < 2.5) continue;
+        const top = base + Number(k.split('|')[1]) / 100, a = p.reduce((m, q) => q[1] > m[1] ? q : m), e = p.reduce((m, q) => q[1] < m[1] ? q : m); if (Math.hypot(a[0] - e[0], a[1] - e[1]) < 2.2) continue;
         const f = front(a, e), line = p.map(([x, z]): P2 => [(x - a[0]) * f.r[0] + (z - a[1]) * f.r[1], (x - a[0]) * f.n[0] + (z - a[1]) * f.n[1]]).sort((q, r) => q[0] - r[0]); let out = 0;
         // Walls of the survey are not quite straight: how far this one stands out between two places.
         const reach = (s0: number, s1: number) => { let d = -Infinity; line.forEach(([s, e], i) => { if (s > s0 && s < s1) d = Math.max(d, e); const n = line[i + 1]; if (n && n[0] > s + 0.01) for (const q of [s0, s1]) if (q >= s && q <= n[0]) d = Math.max(d, e + (n[1] - e) * (q - s) / (n[0] - s)); }); return d > -1 ? d : 0; };
         const slab = (s0: number, s1: number, v0: number, v1: number, d: number, col: number) => this.main.quad(f.at(s0, v0, out + d), f.at(s1, v0, out + d), f.at(s1, v1, out + d), f.at(s0, v1, out + d), c(col));
         for (const text of list.split(' ')) {
           const [s, down, w, h] = text.split('/').map(parseFloat), how = /[a-z]*$/.exec(text)![0], v = top - down; out = reach(s - w / 2 - 0.3, s + w / 2 + 0.3); slab(s - w / 2 - 0.12, s + w / 2 + 0.12, v - h / 2 - 0.12, v + h / 2 + 0.14, 0.05, look[5]); slab(s - w / 2, s + w / 2, v - h / 2, v + h / 2, 0.07, how.includes('c') ? look[4] : how.includes('g') ? look[7]!.door ?? 0x5a4332 : 0x3a454c);
-          if (!/[cgn]/.test(how)) for (const g of [-1, 1]) slab(Math.min(s + g * (w / 2 + 0.12), s + g * (w + 0.1)), Math.max(s + g * (w / 2 + 0.12), s + g * (w + 0.1)), v - h / 2, v + h / 2, 0.09, look[4]);
+          if (!/[cgn]/.test(how)) for (const g of how.includes('l') ? [-1] : how.includes('r') ? [1] : [-1, 1]) slab(Math.min(s + g * (w / 2 + 0.12), s + g * (w + 0.1)), Math.max(s + g * (w / 2 + 0.12), s + g * (w + 0.1)), v - h / 2, v + h / 2, 0.09, look[4]);
           else if (!/[cg]/.test(how)) slab(s - 0.03, s + 0.03, v - h / 2, v + h / 2, 0.08, 0xefede6);
         }
       }
