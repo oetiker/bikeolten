@@ -1646,6 +1646,7 @@ FINDS = [
     ("Martinskirche", "Neuromanisch und ziemlich gross.", 47.35075, 7.89860),
     ("Pumptrack", "Wer hier nicht hüpft, ist selber schuld. Leertaste!", 47.34325, 7.89492),
     ("Platanen am Schäntzli", "Schatten, Kies und die Aare gleich daneben.", 47.34508, 7.90385),
+    ("Toulouse", "Aufrecht auf grünem Stein, mit goldener Krone: der König von Olten.", 47.349729, 7.904301),
 ]
 walkable = shapely.STRtree([LineString(np.array(rd["p"]).reshape(-1, 3)[:, [0, 2]]) for rd in roads if rd["k"] != "steps"])
 road_lines = list(walkable.geometries)

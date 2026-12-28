@@ -30,6 +30,7 @@ import { Street } from './street';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
 import { Tiles, loadWorld } from './tiles';
+import { Toulouse } from './toulouse';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
 import { Ui } from './ui';
@@ -61,7 +62,7 @@ async function main() {
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.
