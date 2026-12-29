@@ -18,8 +18,11 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 #mini { position: absolute; right: 20px; bottom: 20px; width: 180px; height: 180px; border-radius: 50%; border: 4px solid var(--paper); box-shadow: 0 3px 12px #0006; cursor: pointer; background: #dfe3d6; }
 #buttons { position: absolute; right: 216px; bottom: 20px; display: flex; gap: 6px; }
 #buttons button { width: 42px; height: 42px; padding: 0; background: #1d292dcc; font-size: 18px; }
+@media (max-width: 1080px) { #offer { bottom: 84px !important; } #toast { bottom: 140px; } }
 #toast { position: fixed; left: 50%; bottom: 110px; max-width: min(30em, 88vw); padding: .8em 1.3em; border-radius: 14px; background: var(--paper); box-shadow: 0 6px 24px #0006; opacity: 0; transform: translate(-50%, 20px); transition: .35s; pointer-events: none; text-align: center; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); } #toast b { display: block; font-size: 21px; color: var(--red); }
+#clock { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; min-width: 118px; padding: .25em .9em .35em; border-radius: 14px; background: #1d292dcc; color: var(--paper); font-variant-numeric: tabular-nums; } #clock[hidden] { display: none; }
+#clock b { font-size: 32px; line-height: 1.1; } #clock small { font-size: 14px; min-height: 1.45em; } #clock.late { background: #c8590cf0; color: #fff; } #clock.last b { animation: beat 1s infinite; } @keyframes beat { 50% { opacity: .45; } } @media (prefers-reduced-motion: reduce) { #clock.last b { animation: none; } }
 #offer { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: .6em; padding: .4em 1em .4em .5em; border-radius: 99px; background: #1d292dcc; color: var(--paper); font-weight: 600; pointer-events: none; } #offer[hidden], .intro #offer, .touch #offer, .bare #offer { display: none; }
 #offer kbd { min-width: 1.7em; padding: .1em .4em; border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; text-align: center; }
 #bubbles span { position: fixed; left: 0; top: 0; padding: .25em .7em; border-radius: 12px; background: #fff; box-shadow: 0 2px 8px #0005; white-space: nowrap; pointer-events: none; }
@@ -57,6 +60,8 @@ html { touch-action: none; -webkit-text-size-adjust: 100%; } * { -webkit-touch-c
 #small button { width: var(--small); height: var(--small); border-radius: 50%; font-size: 13px; } #small #bell { font-size: 21px; }
 #touch button.on, #feet #ride.on, #feet #stop.on { border-color: #fff; box-shadow: 0 0 0 4px #fff7; filter: brightness(1.35); } #feet #ride.fast { border-color: var(--gold); box-shadow: 0 0 0 6px var(--gold); }
 #touch #act { position: absolute; right: var(--side); bottom: calc(184px + env(safe-area-inset-bottom, 0px)); min-height: 46px; padding: 0 1.1em; border-radius: 23px; font-size: 15px; background: #1d5d6ec4; } #touch #act[hidden] { display: none; } .foot #small #bell { visibility: hidden; } .foot #buttons [data-do=bell] { opacity: .4; }
+.fly #small #hop, .foot #small #hop:active { width: 74px; height: 74px; font-size: 15px; background: #1d5d6ec4; }
+.touch #clock { top: 92px; left: auto; right: 132px; transform: none; min-width: 92px; padding: .2em .6em .25em; } .touch #clock b { font-size: 25px; } .touch #clock small { font-size: 12px; }
 #menu { position: absolute; right: var(--side); top: calc(178px + env(safe-area-inset-top, 0px)); width: 48px; height: 48px; font-size: 22px; line-height: 1; }
 #more { position: absolute; z-index: 2; right: calc(56px + var(--side)); top: calc(178px + env(safe-area-inset-top, 0px)); display: grid; grid-template-columns: repeat(3, 74px); gap: 6px; padding: 8px; border-radius: 14px; background: #10191dd9; pointer-events: auto; } #more[hidden], #free[hidden] { display: none; }
 #touch #more button { height: 66px; font-size: 12px; line-height: 1.1; border: 0; background: #ffffff26; text-shadow: none; } #more i { display: block; font-style: normal; font-size: 21px; line-height: 1.25; } #more small { display: block; font-weight: 500; opacity: .8; }
@@ -72,9 +77,11 @@ html { touch-action: none; -webkit-text-size-adjust: 100%; } * { -webkit-touch-c
 .touch #map { width: calc(100vw - 2 * max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) - 8px); height: calc(100dvh - 2 * max(env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px)) - 8px); max-width: none; max-height: none; } .touch #map p { font-size: 14px; } .touch #big:focus-visible { box-shadow: none; } .touch #zoom button { width: 48px; height: 48px; }
 .touch #help { padding-bottom: 0; } .touch .end { display: flex; gap: 8px; position: sticky; bottom: 0; margin: 0 -26px; padding: 10px 26px 12px; background: var(--paper); }
 @media (max-width: 359px) { .touch { --side: 8px; } #feet { gap: 6px; } #feet button { width: 84px; height: 84px; } #feet #stop { width: 80px; height: 80px; } #steer { width: calc(100% - 182px); max-width: none; } #stick { left: 6px; width: 126px; } #knob { left: 34px; } #more { grid-template-columns: repeat(3, 70px); } }
+@media not ((max-height: 540px) and (min-width: 480px)) { .fly #touch #act { bottom: calc(206px + env(safe-area-inset-bottom, 0px)); } }
 @media (max-height: 540px) and (min-width: 480px) {
   .touch #mini { top: 8px; width: 96px; height: 96px; } .touch #count { right: 118px; } #menu { right: calc(106px + var(--side)); top: calc(62px + env(safe-area-inset-top, 0px)); } #more { grid-template-columns: repeat(5, 74px); top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(162px + var(--side)); }
   #thumb { flex-direction: row; align-items: flex-end; } #small { flex-direction: column-reverse; gap: 8px; padding: 0; } .touch { --small: 48px; } #steer { height: 62%; } #touch #act { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+  .touch #clock { top: 8px; right: 232px; }
   .touch #street, .touch #hint { max-width: calc(50% - 60px); } .touch #toast { bottom: calc(124px + env(safe-area-inset-bottom, 0px)); max-width: min(30em, 44vw); }
 }
 @media (max-height: 540px) and (min-width: 480px) and (max-width: 700px) { #more { grid-template-columns: repeat(5, 62px); gap: 5px; padding: 6px; right: calc(158px + var(--side)); } #touch #more button { font-size: 11px; } }

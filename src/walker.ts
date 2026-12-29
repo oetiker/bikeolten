@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import type { Bike, BikeEvent, Controls } from './bike';
 import type { Body } from './character';
 import { GRIP, WRIST } from './hands';
+import { JETPACK, jetpackMaterial } from './jetpack';
+import { packMesh } from './jetpack-flight';
 import { G, gait, height, sole, swing } from './people';
 import { J } from './figure';
 import { ANKLE, FORE, HIP, JACKET, NECK, SHIN, SHOULDER, THIGH, UPPER } from './rider';
@@ -17,7 +19,7 @@ export const WALK = 1.6, RUN = 4, BACK = 0.8; const JUMP = 3.4;
 /** Half the width of a person, for walls; narrower than the bike, so that nobody gets stuck where they rode in. */
 const ROUND = 0.22, AROUND = Array.from({ length: 8 }, (_, i) => [Math.sin(i * Math.PI / 4) * ROUND, Math.cos(i * Math.PI / 4) * ROUND]);
 /** Who walks into a wall at an angle goes along it. */
-const ASIDE = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.35, -1.35];
+export const ASIDE = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.35, -1.35];
 /** The rider's trunk leans over the bar, by this angle it is set upright; the legs of the rider against those of the people of the town. */
 const UPRIGHT = 0.366, SIZE = (THIGH + SHIN) / (J.thigh + J.shin), SOLE = 0.013, LIFT = ANKLE[1] - SOLE - J.ankle * SIZE;
 /** Turn of the toes stored in the shape of a shoe, in radians, and how far ahead of the axle of the pedal it begins. */
@@ -51,6 +53,22 @@ export class Walker implements Body {
       const at = new THREE.Matrix4().makeRotationY(e * GRIP.yaw).setPosition(e * GRIP.at[0], GRIP.at[1], GRIP.at[2]).invert(); this.wrist.push(new THREE.Matrix4().makeTranslation(-e * WRIST[0], -WRIST[1], -WRIST[2]).multiply(at));
     }
   }
+
+  /** Set while the jetpack carries the person: how the body leans, how far the legs trail (0 to 1), m/s upwards, how near the ground is (0 to 1). */
+  pilot: { lean: number; roll: number; trail: number; rise: number; low: number } | null = null;
+  /** The jetpack on the back, or null; it hangs on the trunk as it fits the standing figure. */
+  pack: THREE.Mesh | null = null;
+  private packs: THREE.Mesh | null = null; private fit = new THREE.Matrix4(); private whole!: THREE.BufferGeometry; private plain?: THREE.BufferGeometry;
+  wear(on: boolean, jets: THREE.Object3D[] = []) {
+    if (this.bare) return; const [trunk] = this.skins[0]; this.whole ??= trunk.geometry; this.plain ??= stretch(this.whole, 0, this.whole.userData.bag as number); trunk.geometry = on ? this.plain : this.whole;
+    if (on && !this.packs) {
+      const turn = new THREE.Euler(-0.045 - UPRIGHT, 0, 0), at = new THREE.Vector3(0, (J.hip - 0.012) * SIZE + LIFT, 0).sub(new THREE.Vector3(0, HIP[1], HIP[2]).applyEuler(turn));
+      this.fit.makeRotationFromEuler(turn).setPosition(at).invert().multiply(new THREE.Matrix4().makeTranslation(0, JETPACK.height, -JETPACK.back)); this.packs = packMesh(); this.packs.matrixAutoUpdate = false; this.packs.matrix.copy(this.fit); this.packs.add(...jets); this.trunk.add(this.packs);
+    }
+    if (this.packs) this.packs.visible = on; this.pack = on ? this.packs : null; for (const h of this.hands) h.morphTargetInfluences![0] = on ? 0 : 0.55; this.show(0);
+  }
+  /** Draws the body where somebody else has moved it; `gone`: metres on foot in this step. */
+  pose(dt: number, air: boolean, gone = 0) { if (air && !this.airborne) this.airTime = 0; this.airborne = air; if (air) this.airTime += dt; else this.ground = this.position.y; this.turning = 0; this.show(dt, gone); }
 
   get isStuck() { return this.stuck > 2.5; }
 
@@ -119,7 +137,7 @@ export class Walker implements Body {
   private show(dt: number, gone = 0, slope = 0) {
     if (this.bare || !this.group.visible) return;
     const { a, b, c, d, e, f, m, trunk, legs, position: p } = this, ease = (k: number) => 1 - Math.exp(-dt * k), limbs = this.bike.person.limbs;
-    this.come = Math.max(0, this.come - dt / 0.42); const come = this.come * this.come * (3 - 2 * this.come); this.group.position.copy(p).addScaledVector(this.from, come); this.group.rotation.y = this.heading;
+    this.come = Math.max(0, this.come - dt / 0.42); const come = this.come * this.come * (3 - 2 * this.come); this.group.position.copy(p).addScaledVector(this.from, come); this.group.rotation.set(0, this.heading, this.pilot ? this.pilot.roll : 0, 'YXZ'); const { pilot } = this;
     // The gait follows the way that was really made, so that a foot on the ground stays where it is.
     const real = dt ? gone / dt : 0; this.way += (real - this.way) * (dt ? ease(30) : 0); const v = Math.abs(this.way), spin = Math.min(1, Math.abs(this.turning) / 1.5), moving = v > 0.06 || this.come > 0, on = moving ? 1 : spin * 0.75;
     this.still += ((on > 0.1 ? 0 : 1) - this.still) * (dt ? ease(on > 0.1 ? 14 : 7) : 0);
@@ -139,10 +157,13 @@ export class Walker implements Body {
       z = lerp(z, g * 0.035, still) * (1 - fly) + fly * (i ? -0.16 : 0.2); y = lerp(y, ANKLE[1] - SOLE, still) * (1 - fly) + fly * (i ? 0.26 : 0.17); tip = tip * walk + fly * (i ? -0.75 : -0.25); toe *= walk;
       // The ground under this foot; on drawn steps the foot stands on one.
       const wx = p.x + s * z + k * g * 0.09, wz = p.z + k * z - s * g * 0.09, here = this.airborne ? 0 : clamp((tread(wx, wz, p.y, 0.06) ?? this.world.surface(wx, wz, p.y)) - p.y, -0.32, 0.32); this.rest[i] += (here - this.rest[i]) * (dt ? ease(u < G.duty ? 30 : 16) : 1);
+      if (pilot) { // hanging from the pack: the legs trail behind and come forward before the ground
+        const back = lerp(0.1 + 0.62 * pilot.trail - clamp(pilot.rise, -3, 3) * 0.03, -0.1, pilot.low * (1 - pilot.trail)) + g * 0.05 + Math.sin(this.side * 1.3 + i * 2) * 0.03, l = (THIGH + SHIN) * (0.955 - 0.05 * pilot.trail - (i ? 0.03 : 0)); z = lerp(z, -Math.sin(back) * l, fly); y = lerp(y, (J.hip - 0.012) * SIZE + LIFT - Math.cos(back) * l, fly); tip = lerp(tip, -0.5 - 0.5 * pilot.trail + 0.45 * pilot.low, fly); }
       leg[0] = z; leg[1] = y + this.rest[i]; leg[2] = tip - Math.atan(slope) * (u < G.duty ? 1 : 0.5) * (1 - fly); leg[3] = toe; low = Math.min(low, this.rest[i]);
     }
     const beat = this.phase * Math.PI * 2, arm = Math.cos(beat), breath = Math.sin((this.side += dt * 1.6)) * 0.003;
     this.lean += (clamp(-0.045 + 0.13 * run * (1 - still) + slope * 0.16 * (1 - still) + 0.2 * this.squat, -0.12, 0.35) - this.lean) * (dt ? ease(8) : 1);
+    if (pilot) this.lean = pilot.lean;
     const stand = (J.hip - 0.012) * SIZE + LIFT, hip = lerp(mean, stand, Math.max(still, fly * 0.6)) + low * 0.8 - this.squat * 0.13 + breath * 0.3, sway = -Math.sin(beat + 0.35) * -0.02 * walk * (1 - run * 0.6);
     // The trunk of the rider, set upright on the hips; the shoulders turn against them.
     const twist = -arm * (0.055 + 0.05 * run) * walk * short, roll = Math.sin(beat + 0.35) * 0.018 * walk; trunk.rotation.set(this.lean - UPRIGHT, twist, roll, 'YXZ');
@@ -159,6 +180,11 @@ export class Walker implements Body {
       // Arms swing against the legs, bent more when running. The hand hangs with the thumb ahead.
       const beatArm = -g * arm, far = lerp(0.36, 0.62, run) * short * walk, forward = beatArm * far - 0.02 * walk - this.lean * 0.3 + fly * 0.35, crook = lerp(lerp(0.16, 0.22 + 0.16 * beatArm, walk * short), 1.5 + 0.22 * beatArm, run * walk) + fly * 0.5, spread = 0.17 + 0.05 * run * walk + fly * 0.3;
       a.set(g * SHOULDER[0], SHOULDER[1], SHOULDER[2]).applyMatrix4(trunk.matrix);
+      if (this.pack) { // hands round the grips, thumbs up
+        const grip = JETPACK.grips[i]; m.multiplyMatrices(trunk.matrix, this.fit); e.set(0, 1, -0.12).transformDirection(m).multiplyScalar(-g); d.set(-g * 0.05, 0, 1).transformDirection(m); d.addScaledVector(e, -d.dot(e)).normalize(); f.crossVectors(d, e);
+        c.set(grip[0], grip[1], grip[2]).applyMatrix4(m).addScaledVector(e, g * WRIST[0]).addScaledVector(f, WRIST[1]).addScaledVector(d, WRIST[2]); this.reach(i, a, c, UPPER, FORE, b.set(g * 0.55, -0.5, -0.7));
+        this.hands[i].matrix.copy(m.makeBasis(e, f, d).setPosition(c)).multiply(this.wrist[i]); this.hands[i].matrixWorldNeedsUpdate = true; continue;
+      }
       d.set(g * Math.sin(spread), -Math.cos(spread) * Math.cos(forward), Math.cos(spread) * Math.sin(forward)); b.copy(a).addScaledVector(d, UPPER);
       const fore = forward + crook, inward = lerp(0.03, -0.16, run * walk); d.set(g * inward, -Math.cos(fore), Math.sin(fore)).normalize(); c.copy(b).addScaledVector(d, FORE); limbs.bend(i, a, b, c);
       e.set(-g * 0.3, Math.sin(fore), Math.cos(fore)).addScaledVector(d, -e.dot(d)).normalize().multiplyScalar(-g); f.crossVectors(d, e);
@@ -175,7 +201,7 @@ export class Walker implements Body {
   }
 
   /** Seen with the person's own eyes only the shadow is left of the body. */
-  firstPerson(on: boolean) { this.first = on; this.arms.material = on ? UNSEEN : this.bike.person.skin; this.show(0); }
+  firstPerson(on: boolean) { this.first = on; if (this.packs) this.packs.material = on ? UNSEEN : jetpackMaterial(); this.arms.material = on ? UNSEEN : this.bike.person.skin; this.show(0); }
   /** Height of the eyes above the feet, with the little rise and fall of each step. */
   get eyes() { return 1.6 - this.squat * 0.13 + Math.cos(this.phase * Math.PI * 4) * -0.012 * (1 - this.still); }
 }

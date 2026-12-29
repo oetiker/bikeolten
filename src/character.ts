@@ -1,9 +1,10 @@
 /**
- * The person who is played, in one of several states: riding or walking, later perhaps flying. All of the game asks here where the player is and hands the controls over here;
+ * The person who is played, in one of several states: riding, walking or flying (src/jetpack-flight.ts). All of the game asks here where the player is and hands the controls over here;
  * only this file knows which body moves. A further state is a further `Body` in `bodies`, a case in `may` and `change`, and an entry in `offers` for the place where it begins.
  */
 import * as THREE from 'three';
 import type { Bike, BikeEvent, Controls } from './bike';
+import type { Jetpack } from './jetpack-flight';
 import type { Stands } from './stands';
 import type { Walker } from './walker';
 import type { World } from './world';
@@ -18,7 +19,7 @@ export interface Body {
   update(dt: number, c: Controls): void;
   onEvent: (e: BikeEvent, strength: number) => void;
 }
-export type State = 'ride' | 'walk';
+export type State = 'ride' | 'walk' | 'fly';
 /** What the action key does at this place: a short text for the hint and the button, and the deed. */
 export interface Offer { text: string; act: () => void }
 
@@ -31,7 +32,7 @@ export class Character {
   state: State = 'ride';
   readonly bodies: Record<State, Body>;
   /** Asked in turn for what the action key does here; the first answer counts. Others may add their own places in front. */
-  readonly offers: ((me: Character) => Offer | null)[] = [me => me.state === 'ride' ? { text: 'Absteigen', act: () => me.getOff() } : null, me => me.bikeHere()];
+  readonly offers: ((me: Character) => Offer | null)[] = [me => me.state === 'ride' ? { text: 'Absteigen', act: () => me.getOff() } : null, me => me.jet.offer(me), me => me.bikeHere()];
   /** Bikes from the stands that were left somewhere: at most three. */
   readonly left = new THREE.Group();
   onChange: (state: State) => void = () => {};
@@ -39,23 +40,27 @@ export class Character {
   onRefuse: () => void = () => {};
   private halt = 0;
 
-  constructor(private world: World, readonly bike: Bike, readonly walker: Walker, private stands: Stands) { this.bodies = { ride: bike, walk: walker }; }
+  constructor(private world: World, readonly bike: Bike, readonly walker: Walker, private stands: Stands, readonly jet: Jetpack) { this.bodies = { ride: bike, walk: walker, fly: jet }; jet.me = this; }
 
   get body(): Body { return this.bodies[this.state]; }
   get riding() { return this.state === 'ride'; }
   get position() { return this.body.position; }
   get heading() { return this.body.heading; } set heading(h: number) { this.body.heading = h; }
   get speed() { return this.body.speed; } set speed(v: number) { this.body.speed = v; }
-  place(x: number, y: number, z: number, heading: number) { this.halt = 0; this.body.place(x, y, z, heading); }
+  /** Somewhere else at once: whoever flies stands there on the ground, with the pack on. */
+  place(x: number, y: number, z: number, heading: number) { this.halt = 0; if (this.state === 'fly') this.enter('walk'); this.body.place(x, y, z, heading); }
 
   /** Whether the state may change now. */
   may(to: State): boolean { return to !== this.state && !this.body.airborne; }
 
   private change(to: State) {
     if (this.first) this.show(false); this.state = to; this.halt = 0;
-    this.bike.park(to !== 'ride'); if (to !== 'walk') this.walker.end();
+    this.bike.park(to !== 'ride'); if (to === 'ride') this.walker.end();
     this.first = this.wish; this.show(this.first); this.onChange(to);
   }
+
+  /** Between walking and flying; the jetpack knows when. */
+  enter(to: 'walk' | 'fly') { this.walker.pilot = null; if (to !== this.state) this.change(to); }
 
   /** The action key. */
   act() { this.offer()?.act(); }
@@ -66,7 +71,8 @@ export class Character {
       this.halt -= dt; c = { ...c, pedal: 0, brake: 1, hop: false, sprint: false };
       if (this.riding && Math.abs(this.speed) <= SLOW && this.may('walk')) { this.getOff(); return; }
     }
-    this.body.update(dt, c);
+    if (this.state === 'walk' && this.jet.worn && (c.hop || c.hold) && !this.walker.airborne) this.jet.lift(); // with the pack on a jump becomes a flight, also when the key was pressed before the pack was ready
+    this.body.update(dt, c); this.jet.tick(dt);
     const p = this.position, far = (o: THREE.Vector3) => Math.hypot(o.x - p.x, o.z - p.z); this.bike.show(this.riding || far(this.bike.position) < NEAR);
     for (const o of this.left.children) if (far(o.position) > NEAR) { this.left.remove(o); break; }
   }
@@ -92,7 +98,7 @@ export class Character {
 
   /** A bike within reach: the own one, one that was left behind, one in a stand. */
   private bikeHere(): Offer | null {
-    if (this.state !== 'walk' || this.walker.airborne) return null;
+    if (this.state !== 'walk' || this.walker.airborne || this.jet.worn) return null;
     const p = this.position, own = this.bike.position, near = (o: { x: number; y: number; z: number }) => Math.abs(o.y - p.y) < 1.5 ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity;
     let best = near(own), act = () => this.getOn(); 
     for (const o of this.left.children) if (near(o.position) < best) { best = near(o.position); act = () => this.takeLeft(o); }

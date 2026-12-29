@@ -62,7 +62,8 @@ export function buildTrunk(): THREE.BufferGeometry {
   // Stand-up collar, open towards the chin.
   const collar = place(turned([[0.08, -0.04], [0.0745, -0.015], [0.0705, 0.012], [0.0695, 0.021], [0.0665, 0.0235], [0.0635, 0.021], [0.063, -0.03]], { color: JACKET, rough: 0.72, kind: KIND.cloth, amount: 0.4 }, 36), [0, 1.507, -0.036], [0.3, 0, 0]);
   for (let i = 0, f = collar.getAttribute('finish'), p = collar.getAttribute('position'); i < f.count; i++) f.setY(i, p.getZ(i) > 0 ? p.getX(i) * 10 : 1);
-  return join(jacket, collar, seat, bag, bands, shine, ...buckles, strap);
+  // Backpack and straps come last: whoever wears something else on their back draws only what lies before `bag`.
+  const body = [jacket, collar, seat], all = join(...body, bag, bands, shine, ...buckles, strap); all.userData.bag = body.reduce((n, g) => n + (g.index ? g.index.count : g.getAttribute('position').count), 0); return all;
 }
 
 /** Head, hair and helmet around the pivot at the base of the neck. */

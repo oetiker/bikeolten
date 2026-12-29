@@ -50,6 +50,18 @@ export class Sound {
   step(v: number) { this.tone(95 + Math.random() * 30, 0.07, Math.min(0.05, 0.012 + v * 0.006), 0, 'triangle'); this.tone(420 + Math.random() * 160, 0.03, 0.006, 0.01, 'triangle'); }
   /** Wheels in shallow water. */
   wade() { for (let i = 0; i < 3; i++) this.tone(500 + Math.random() * 900, 0.09, 0.02, i * 0.04, 'triangle'); }
+  /** Last seconds of a flight. */
+  beep() { this.tone(980, 0.12, 0.05); }
+  private jet?: GainNode; private jetTone?: BiquadFilterNode;
+  /** The nozzles: rushing air with a growl below it; `thrust` 0 to 1. */
+  thrust(k: number) {
+    const c = this.ctx; if (!c || (!this.jet && k < 0.02)) return;
+    if (!this.jet) {
+      const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); let low = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; low += (w - low) * 0.06; d[i] = w * 0.35 + low * 2.4; }
+      const s = c.createBufferSource(), b = this.jetTone = c.createBiquadFilter(), g = this.jet = c.createGain(); s.buffer = n; s.loop = true; b.type = 'lowpass'; b.Q.value = 0.8; g.gain.value = 0; s.connect(b).connect(g).connect(c.destination); s.start();
+    }
+    this.jet.gain.setTargetAtTime(this.muted || k < 0.02 ? 0 : 0.03 + 0.11 * k, c.currentTime, 0.09); this.jetTone!.frequency.setTargetAtTime(260 + 1300 * k * k, c.currentTime, 0.12);
+  }
   splash() { for (let i = 0; i < 9; i++) this.tone(300 + Math.random() * 900, 0.2, 0.06, i * 0.03, 'triangle'); }
 
   update(dt: number, speed: number, coasting: boolean, train: number) {

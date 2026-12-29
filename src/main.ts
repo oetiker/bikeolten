@@ -15,6 +15,8 @@ import { Buildings } from './buildings';
 import { Ground } from './ground';
 import { estimate, lost, panel, told, type Groups } from './info';
 import { Input, press, touching } from './input';
+import { Jetpack } from './jetpack-flight';
+import { SQUARE } from './jetpack-station';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
@@ -31,6 +33,7 @@ import { Nature } from './nature';
 import { Parking } from './parking';
 import { plants } from './plants';
 import { Post } from './post';
+import { note } from './roofs';
 import { SEASONS, current, onSeason, setSeason, type Season } from './season';
 import { HOURS, Sky, type Hour } from './sky';
 import { Snow, less } from './snow';
@@ -75,10 +78,10 @@ async function main() {
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const walker = new Walker(world, bike), stands = new Stands(world), me = new Character(world, bike, walker, stands); scene.add(walker.group, stands.group, me.left);
+  const walker = new Walker(world, bike), stands = new Stands(world), jet = new Jetpack(world, walker), me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left);
   const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); };
+  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); note(t); };
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   lightHall(street.lampGlow); lightStation(street.lampGlow);
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
@@ -128,7 +131,7 @@ async function main() {
   let snap = true, away = false;
   const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); me.place(r.x, r.y, r.z, r.heading); snap = true; };
   const put = (x: number, z: number, y?: number, note?: () => void) => {
-    if (away) return;
+    if (away) return; if (jet.auto) { ui.toast('Der Jetpack steuert', 'Gleich kannst du wieder selber bestimmen.', 2.5); return; }
     if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - me.position.x, z - me.position.z) < 200)) { place(x, z, y); note?.(); return; }
     // A jump to a part of the town that has to be fetched first: the picture fades until it is there.
     away = true; document.body.classList.add('away'); ui.toast('Die Gegend wird nachgeladen', 'Einen Moment, bitte.', 8);
@@ -175,8 +178,21 @@ async function main() {
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
   me.onChange = state => {
-    ui.state(state); bike.light.intensity = state === 'ride' ? headlamp * 60 : 0; eyes.leave(bike); bumped = 1; sound.bump(1.2);
-    if (state === 'walk' && !explained) { explained = true; ui.toast('Zu Fuss', touching() ? 'Dein Velo bleibt hier stehen. Auch in den Veloständern der Stadt kannst du eines nehmen.' : 'Dein Velo bleibt hier stehen. E nimmt es wieder, auch eines aus den Veloständern der Stadt.', 5); }
+    ui.state(state); bike.light.intensity = state === 'ride' ? headlamp * 60 : 0; eyes.leave(bike); if (!jet.worn) { bumped = 1; sound.bump(1.2); }
+    if (state === 'walk' && !explained && !jet.worn && !bike.airborne) { explained = true; ui.toast('Zu Fuss', touching() ? 'Dein Velo bleibt hier stehen. Auch in den Veloständern der Stadt kannst du eines nehmen.' : 'Dein Velo bleibt hier stehen. E nimmt es wieder, auch eines aus den Veloständern der Stadt.', 5); }
+  };
+  jet.onTell = what => {
+    if (what === 'taken') ui.toast('Jetpack', touching() ? (told5 ? '5 Minuten, los!' : 'Hopp halten: abheben und steigen, oder den linken Daumen nach oben schieben. Links lenkst du, rechts geht es vorwärts und nach unten. In 5 Minuten fliegt er von selber heim.') : told5 ? '5 Minuten, los!' : 'Leertaste halten: abheben und steigen. W vorwärts, Umschalt schneller, A und D lenken, S bremsen und sinken. In 5 Minuten fliegt er von selber heim, mit E schon früher.', told5 ? 2 : 9), told5 = true;
+    else if (what === 'home') ui.toast('Es geht heim', 'Der Jetpack fliegt zum Zementi-Schulhaus. Schau dich um!', 4);
+    else if (what === 'late') ui.toast('Die 5 Minuten sind um', 'Der Jetpack fliegt dich zum Zementi-Schulhaus zurück.', 4.5);
+    else if (what === 'free') ui.toast('Gelandet', 'Der Jetpack wird aufgetankt und ist gleich wieder bereit.', 3);
+    else if (what === 'beep') sound.beep();
+    else { document.body.classList.toggle('away', what === 'fade'); if (what === 'clear') snap = true; }
+  }; let told5 = false;
+  jet.onEvent = (e, strength) => {
+    if (e === 'crash') sound.bump(strength); else if (e === 'land') sound.step(3 + strength); else if (edge > 0) return;
+    else if (e === 'wait') { edge = 5; ui.toast('Die Gegend wird nachgeladen', 'Gleich geht es weiter.', 2.5); }
+    else if (e === 'edge') { edge = 5; ui.toast('Hier ist die Gemeindegrenze', 'Weiter darf der Jetpack nicht.', 3.5); }
   };
   me.onRefuse = () => ui.toast('Hier ist kein Platz', 'Bitte ein paar Schritte weiter.', 1.8);
   walker.onStep = v => sound.step(v); let explained = false;
@@ -207,6 +223,11 @@ async function main() {
     const h = (firstPerson ? body.heading : camHeading) + back, s = Math.sin(h), c = Math.cos(h);
     if (firstPerson && foot) eyes.walk(dt, walker, back !== 0, snap, camera.aspect, want, aim);
     else if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
+    else if (jet.docking) { const s = Math.sin(SQUARE.heading), c = Math.cos(SQUARE.heading); want.set(SQUARE.x + s * 3.2 + c * 2.6, SQUARE.y + 2.4, SQUARE.z + c * 3.2 - s * 2.6); aim.set(p.x, p.y + 1.15, p.z); }
+    else if (me.state === 'fly') { // from behind and a little above, further away with speed; whoever is high sees more of the town below
+      let far = 4.3 + Math.min(4.5, body.speed * 0.13); const up = p.y + 1.7 + far * 0.2; for (let q = 0.9; q <= far; q += 0.5) if (jet.hard(p.x - s * q, p.z - c * q, up - 0.9)) { far = Math.max(1.2, q - 0.5); break; }
+      want.set(p.x - s * far, 0, p.z - c * far); want.y = Math.max(up, world.surface(want.x, want.z, up) + 0.6); aim.set(p.x + s * 5, p.y + 1.5 - Math.min(2.2, jet.height * 0.05), p.z + c * 5);
+    }
     else {
       let far = (foot ? 3.5 : 4.4) + Math.min(2, Math.abs(body.speed) * 0.13);
       let floor = p.y; // behind somebody who rides down stairs it rises
@@ -216,7 +237,7 @@ async function main() {
       aim.set(p.x + s * 3, p.y + 1.25 + body.jolt * 0.5, p.z + c * 3);
     }
     if (!firstPerson) want.y = Math.min(want.y, Math.min(world.bores.ceiling(want.x, want.z, p.y), lowRoof(want.x, want.z, p.y)) - 0.4);
-    const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);
+    const k = snap || firstPerson ? 1 : jet.docking ? 1 - Math.exp(-dt * 3) : me.state === 'fly' ? 1 - Math.exp(-dt * 16) : Math.min(1, dt * 11);
     eye.lerp(want, k); look.lerp(aim, k); snap = false;
     if (!firstPerson) world.bores.keep(eye, 0.4);
   };
@@ -226,11 +247,11 @@ async function main() {
     const open = document.querySelector('dialog[open]') !== null;
     if (open) input.release();
     if (playing && !open && !away) {
-      const wet = badi.under > 0; if (!wet) me.update(dt, input.read()); ui.offer(me.offer(), me.riding, me.speed, dt);
-      const bath = badi.update(dt, me.body, camera.position); if (bath === 'wade') sound.wade();
+      const wet = badi.under > 0; if (!wet) me.update(dt, input.read()); ui.offer(me.offer(), me.riding || me.state === 'fly' && !touching(), me.state === 'fly' ? jet.left < 60 ? 0 : me.speed : me.speed, dt); ui.flight(jet.worn ? jet.left : -1, jet.height, jet.auto);
+      const bath = badi.update(me.state === 'fly' ? 0 : dt, me.body, camera.position); if (bath === 'wade') sound.wade();
       if (bath === 'out') { const { season, snow } = current(); snap = true; ui.toast('Platsch!', season === 'winter' || snow ? 'Brrr, Winterschwimmen! Zurück am Beckenrand.' : 'Das Becken ist tief. Tropfnass zurück am Beckenrand.', 3); }
       if (me.body.isStuck) { ui.stuck(); me.speed = 0; }
-      for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - me.position.x, f[4] - me.position.z) < 3.4 && Math.abs(f[3] - me.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
+      if (me.state !== 'fly') for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - me.position.x, f[4] - me.position.z) < 3.4 && Math.abs(f[3] - me.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
     }
     else badi.update(0, me.body, camera.position);
     if (!open && !away && life.update(dt, me.position) && bumped <= 0 && playing) {
@@ -263,8 +284,8 @@ async function main() {
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
     if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
-    ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
-    contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
+    ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
+    contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
     sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
     post.render(scene, camera);
@@ -295,7 +316,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

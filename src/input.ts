@@ -34,8 +34,8 @@ export class Input {
   private steer = 0; private thumb: { id: number; middle: number } | null = null;
   /** Fingers on the two large buttons. */
   private feet = new Map<number, 'ride' | 'stop'>();
-  private sprint = false; private look = -1; private began = 0; private ended = 0; private tapped = false;
-  private hop = false;
+  private sprint = false; private look = -1; /** How far the left thumb is pushed upwards: climbing without the right one. */ private push = 0; private thumbY = 0; private began = 0; private ended = 0; private tapped = false;
+  private hop = false; private high = -1;
   private padHop = false; private padAct = false;
   private show: () => void = () => {};
   onKey: (code: string) => void = () => {};
@@ -70,12 +70,12 @@ export class Input {
       knob.style.transform = `translateX(${x * (stick.clientWidth / 2 - 31)}px)`;
     };
     zone.onpointerdown = e => {
-      if (this.thumb) return; this.onTouch(); zone.setPointerCapture(e.pointerId); this.thumb = { id: e.pointerId, middle: e.clientX };
+      if (this.thumb) return; this.onTouch(); zone.setPointerCapture(e.pointerId); this.thumb = { id: e.pointerId, middle: e.clientX }; this.thumbY = e.clientY; this.push = 0;
       stick.style.transform = ''; const r = stick.getBoundingClientRect(), z = zone.getBoundingClientRect(), hold = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
       stick.style.transform = `translate(${hold(e.clientX, z.left + r.width / 2 + 4, z.right - r.width / 2) - r.left - r.width / 2}px, ${hold(e.clientY, z.top + r.height / 2, z.bottom - r.height / 2 - 4) - r.top - r.height / 2}px)`;
       move(e); this.show();
     };
-    zone.onpointermove = e => { if (this.thumb?.id === e.pointerId) move(e); };
+    zone.onpointermove = e => { if (this.thumb?.id === e.pointerId) { move(e); this.push = (this.thumbY - e.clientY) / REACH; } };
     // Right thumb: whoever rolls from one button to the other changes over, whoever slides off keeps the button.
     const at = (e: PointerEvent) => within(ride, e) ? 'ride' : within(stop, e) ? 'stop' : undefined;
     feet.onpointerdown = e => {
@@ -85,15 +85,15 @@ export class Input {
     };
     feet.onpointermove = e => { const was = this.feet.get(e.pointerId), on = was && at(e); if (on && on !== was) { this.feet.set(e.pointerId, on); this.tapped = false; this.show(); } };
     const lift = (e: PointerEvent) => {
-      if (this.thumb?.id === e.pointerId) this.thumb = null;
+      if (this.thumb?.id === e.pointerId) { this.thumb = null; this.push = 0; }
       if (this.feet.get(e.pointerId) === 'ride') { this.ended = performance.now(); this.tapped = !this.sprint && this.ended - this.began < TWICE.tap; }
       if (this.look === e.pointerId) this.look = -1;
       this.feet.delete(e.pointerId); this.show();
     };
     back.onpointerdown = e => { back.setPointerCapture(e.pointerId); this.look = e.pointerId; this.show(); };
     for (const el of [zone, feet, back]) { quiet(el); el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift); el.addEventListener('lostpointercapture', lift); }
-    hop.onpointerdown = () => { this.onTouch(); this.hop = true; hop.classList.add('on'); }; quiet(hop);
-    hop.onpointerup = hop.onpointerleave = hop.onpointercancel = () => hop.classList.remove('on');
+    hop.onpointerdown = e => { this.high = e.pointerId; this.onTouch(); this.hop = true; hop.classList.add('on'); }; quiet(hop);
+    hop.onpointerup = hop.onpointerleave = hop.onpointercancel = () => { this.high = -1; this.push = 0; hop.classList.remove('on'); };
     // Nothing stays pressed when the phone is turned, a call comes in or the page goes to the background.
     const all = () => this.release();
     document.addEventListener('visibilitychange', all); addEventListener('pagehide', all); matchMedia('(orientation: portrait)').addEventListener('change', all);
@@ -101,7 +101,7 @@ export class Input {
   }
 
   /** Lets go of everything the fingers hold; a finger that is still down has to be lifted first. */
-  release() { if (!this.thumb && !this.feet.size && this.look < 0) return; this.thumb = null; this.feet.clear(); this.look = -1; this.tapped = false; this.show(); }
+  release() { this.high = -1; this.push = 0; if (!this.thumb && !this.feet.size && this.look < 0) return; this.thumb = null; this.feet.clear(); this.look = -1; this.tapped = false; this.show(); }
 
   held(...codes: string[]) { return codes.some(c => this.down.has(c)); }
   /** Looking over the shoulder. */
@@ -117,7 +117,7 @@ export class Input {
       brake: Math.max(this.held('KeyS', 'ArrowDown') || feet.includes('stop') ? 1 : 0, pad?.buttons[6]?.value ?? 0),
       steer: Math.max(-1, Math.min(1, (this.held('KeyA', 'ArrowLeft') ? 1 : 0) - (this.held('KeyD', 'ArrowRight') ? 1 : 0) - this.steer - axis)),
       sprint: this.held('ShiftLeft', 'ShiftRight') || this.sprint || (pad?.buttons[1]?.pressed ?? false),
-      hop: this.hop,
+      hop: this.hop, lift: this.push > 0.5, hold: this.held('Space') || this.high >= 0 || pushed,
     };
     this.hop = false;
     return c;

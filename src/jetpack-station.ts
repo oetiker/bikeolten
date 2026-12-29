@@ -34,9 +34,9 @@ const SQUARE_OUT = 4.35;
 /** Landing square: middle, height, half its side, heading of the side away from the wall. */
 export const SQUARE = { x: at(MIDDLE, SQUARE_OUT)[0], y: G + 0.03, z: at(MIDDLE, SQUARE_OUT)[1], half: 1.8, heading: HEADING };
 
-/** ready: green; away: red, the pack is out; busy: yellow, clamps open or close. */
-export type Lamp = 'ready' | 'busy' | 'away';
-const COLOR: Record<Lamp, number> = { ready: 0x2fe06a, busy: 0xffb52e, away: 0xff3b30 };
+/** ready: green; away: red, the pack is out; busy: yellow, clamps open or close; off: dark, for blinking. */
+export type Lamp = 'ready' | 'busy' | 'away' | 'off';
+const COLOR: Record<Lamp, number> = { ready: 0x2fe06a, busy: 0xffb52e, away: 0xff3b30, off: 0x3a2a14 };
 interface State { pack: boolean; lamp: Lamp }
 const state: State[] = [{ pack: true, lamp: 'ready' }, { pack: true, lamp: 'ready' }], live: { pack: THREE.Mesh; lamp: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }[] = [];
 export const dockState = (i: number): Readonly<State> => state[i];
