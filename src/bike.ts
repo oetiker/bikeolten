@@ -4,6 +4,7 @@ import { matter, matterMaterial } from './matter';
 import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
 import { mirror } from './sculpt';
 import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
+import { onSite, rideOn } from './pumptrack-plan';
 import { stair, tread } from './school-terrace';
 import { quayStair } from './things';
 import { type Season, current, onSeason } from './season';
@@ -17,13 +18,17 @@ const GRAVITY = 12;
 const SOFT = 3.1;
 /** m/s on stairs: up, up with all strength, down. A real bike is pushed up there, or rolls down with the brakes on. */
 const CLIMB = [1.9, 2.6, 3.2];
+/** m/s² with which the wheels follow a crest of the pumptrack: weight and what arms and legs take up. Where it takes more, the bike flies. */
+const PRESS = 18;
+/** Metres to either side between which the slope across is measured there. */
+const ASIDE = 0.3;
 
 export class Bike {
   readonly group = new THREE.Group();
   readonly position = new THREE.Vector3();
   heading = 0; speed = 0; pedalling = false; airborne = false; airTime = 0;
   onEvent: (e: BikeEvent, strength: number) => void = () => {};
-  private rise = 0; private steer = 0; private lean = 0; private pitch = 0; private crank = 0; private roll = 0; private stuck = 0;
+  private rise = 0; private climb = 0; private inside = 0; private fall = 0; private steer = 0; private lean = 0; private pitch = 0; private crank = 0; private roll = 0; private stuck = 0;
   /** What everything on the rider is drawn with; only gloves differ. */
   private skin!: THREE.Material;
   private frame = new THREE.Group(); private rake = new THREE.Group(); private front = new THREE.Group(); private trunk = new THREE.Group(); private head = new THREE.Group();
@@ -97,12 +102,13 @@ export class Bike {
 
   private free(x: number, z: number): boolean {
     if (this.world.blocked(x, z, this.position.y)) return false;
+    const track = onSite(x, z) && onSite(this.position.x, this.position.z);
     // A turn close to a corner swings the side or one end into the wall: from there they may roll out towards the other end, but never deeper.
     for (const [f, l] of [[0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]]) {
       const deep = this.caught(x, z, f, l);
       if (deep && !(this.speed * f <= 0 && deep <= this.caught(this.position.x, this.position.z, f, l))) return false;
     }
-    const y = this.position.y, h = this.world.surface(x, z, y);
+    const y = this.position.y, h = this.world.surface(x, z, y); if (track) return true; // no steps on the pumptrack, only slopes
     if (h < y && this.world.blocked(x, z, h)) return false; // beside a tunnel a wall may begin just below: down there it would be in it
     if (!this.airborne && h - y > 0.45) return false; // quay walls and steep banks
     if (this.airborne && h - y > 0.3) return false;
@@ -116,14 +122,15 @@ export class Bike {
   update(dt: number, c: Controls) {
     const w = this.world, p = this.position;
     const s = Math.sin(this.heading), k = Math.cos(this.heading);
-    const slope = this.airborne ? 0 : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
+    const track = onSite(p.x, p.z);
+    const slope = this.airborne ? 0 : track ? THREE.MathUtils.clamp(this.rests(p.x, p.z)[1], -1.4, 1.4) : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
     const steps = this.airborne ? null : stair(p.x, p.z, p.y) ?? quayStair(p.x, p.z, p.y);
     this.pedalling = c.pedal > 0.05;
     if (!this.airborne) {
       const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
       if (this.pedalling && this.speed < top) this.speed += c.pedal * push * Math.max(0.12, 1 - Math.max(0, this.speed) / (top * 1.08)) * dt;
-      this.speed -= slope * 6.2 * dt;
-      this.speed -= (0.12 + 0.0035 * this.speed * Math.abs(this.speed)) * Math.sign(this.speed) * dt * 1.4;
+      this.speed -= (track ? THREE.MathUtils.clamp(slope, -0.6, 0.6) : slope) * 6.2 * dt;
+      this.speed -= (0.12 + 0.0035 * this.speed * Math.abs(this.speed)) * Math.sign(this.speed) * dt * (track ? 0.8 : 1.4); // who rides waves pumps with arms and legs
       if (this.pedalling && this.speed < 1.8) this.speed += (1.8 - this.speed) * dt * 3; // always makes it up the hill
       if (c.brake > 0.05) this.speed = this.speed > 0.15 ? Math.max(0, this.speed - c.brake * 9 * dt) : Math.max(-1.6, this.speed - 2 * dt);
       else if (this.speed < 0 && !this.pedalling) this.speed = Math.min(0, this.speed + 3 * dt);
@@ -146,7 +153,9 @@ export class Bike {
     const pace = held && this.pedalling ? Math.max(1.2, Math.abs(this.speed)) : Math.abs(this.speed); // one can turn on the spot there
     const rate = 2.1 / (1 + pace * 0.13) * Math.min(1, pace / 1.4) * Math.sign(this.speed || 1);
     const turn = Math.max(-2.1, Math.min(2.1, this.steer * rate + aside)) * (this.airborne ? 0.5 : 1);
-    this.heading += turn * dt;
+    // A bank carries the bike round: steering down its slope turns faster.
+    const s1 = Math.cos(this.heading) * ASIDE, k1 = Math.sin(this.heading) * ASIDE, across = track && !this.airborne ? (rideOn(p.x + s1, p.z - k1) - rideOn(p.x - s1, p.z + k1)) / (2 * ASIDE) : 0;
+    this.heading += turn * dt * (1 + 1.7 * Math.min(1, Math.max(0, -across * Math.sign(turn))));
 
     const step = this.speed * dt, nx = p.x + Math.sin(this.heading) * step, nz = p.z + Math.cos(this.heading) * step;
     if (this.free(nx, nz)) { p.x = nx; p.z = nz; this.stuck = Math.max(0, this.stuck - dt); }
@@ -165,15 +174,24 @@ export class Bike {
       if (Math.abs(this.speed) > 0.5 || this.pedalling) this.stuck += dt * 2;
     }
 
-    const h = w.surface(p.x, p.z, p.y);
+    const on = onSite(p.x, p.z); this.inside = on ? this.inside + dt : 0; const h = on ? this.rests(p.x, p.z)[0] : w.surface(p.x, p.z, p.y);
     if (this.airborne) {
       this.airTime += dt; this.rise -= GRAVITY * dt; p.y += this.rise * dt;
+      if (on && p.y <= h) this.rise -= Math.max(-6, Math.min(6, this.rests(p.x, p.z)[1] * this.speed)); // a landing on the far slope is soft
       if (p.y <= h) { if (this.rise < -2) this.onEvent('land', -this.rise); p.y = h; this.airborne = false; this.rise = 0; }
+    } else if (on) {
+      // The wheels lie on the surface, unless it falls away faster than they can follow.
+      const climb = this.rests(p.x, p.z)[1] * this.speed, drop = (this.climb - climb) / Math.max(dt, 0.004);
+      this.fall += (drop - this.fall) * Math.min(1, dt * 30);
+      if (track && this.fall > PRESS && this.climb > 0.9 && this.speed > 4.5) { this.airborne = true; this.airTime = 0; this.rise = Math.min(4.3, this.climb); p.y = Math.max(h, p.y + this.rise * dt); this.fall = 0; }
+      else p.y += (h - p.y) * Math.min(1, dt * 22 + this.inside * 1.5); // whoever comes from outside still lags behind the slope a little
+      this.climb = climb;
     } else if (p.y - h > 0.22) { this.airborne = true; this.airTime = 0; this.rise = Math.min(3, Math.max(0, -slope) * 0 + slope * this.speed); }
     else p.y += (h - p.y) * Math.min(1, dt * (steps ? 50 : 22));
     if (w.inWater(p.x, p.z) && p.y - w.terrain(p.x, p.z) < 0.25 && w.deck(p.x, p.z, p.y + 0.5) === null) this.onEvent('splash', 1);
 
-    const lean = THREE.MathUtils.clamp(-turn * this.speed * 0.085, -0.55, 0.55);
+    let lean = THREE.MathUtils.clamp(-turn * this.speed * 0.085, -0.55, 0.55);
+    if (across) lean += (Math.atan(across) - lean) * 0.85 * THREE.MathUtils.smoothstep(Math.abs(this.speed), 0.3, 3); // on a bank the bike stands on its slope
     this.lean += (lean - this.lean) * Math.min(1, dt * 8);
     this.pitch += ((this.airborne ? -0.12 : -Math.atan(slope)) - this.pitch) * Math.min(1, dt * 12);
     this.roll += this.speed * dt / WHEEL;
@@ -182,6 +200,12 @@ export class Bike {
     this.braking += ((c.brake > 0.05 ? 1 : 0) - this.braking) * Math.min(1, dt * 13); this.struck += dt;
     this.turned += (this.steer * Math.min(1, 0.4 + Math.abs(this.speed) * 0.2) - this.turned) * Math.min(1, dt * 5);
     this.settle(c.sprint && this.pedalling ? 1 : 0);
+  }
+
+  /** How the bike lies on the smooth surface of the pumptrack: height between its wheels and slope along it, both from where the wheels touch. */
+  private rests(x: number, z: number): [height: number, slope: number] {
+    const s = Math.sin(this.heading), k = Math.cos(this.heading), a = rideOn(x + s * FRONT, z + k * FRONT), b = rideOn(x + s * REAR, z + k * REAR), slope = (a - b) / (FRONT - REAR);
+    return [b - REAR * slope, slope];
   }
 
   /** Stands the drawn bike with both wheels on the steps of a flight; seen from the saddle much softer. */

@@ -3,6 +3,8 @@ import { device } from './device';
 import { Far } from './far';
 import { Pace } from './kit';
 import { textures } from './textures';
+import { TRACK_COLOUR, TRACK_KIND, closePlan, openPlan, trackGeometry, trackPlan, trackThings } from './pumptrack';
+import { divide, nearTrack, onSite } from './pumptrack-plan';
 import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
@@ -37,9 +39,11 @@ export function away(p: number[], x: number, z: number): number {
 /** What is drawn for one tile. */
 interface Square { tile: Tile; paint: Paint | null; patches: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number }[]; deck: THREE.Mesh | null; rough: boolean;
   /** The whole tile in the coarse level. */
-  all: THREE.Mesh | null }
+  all: THREE.Mesh | null;
+  /** The surface of the pumptrack, in the one tile that has it. */
+  track?: THREE.Mesh[] }
 /** Textures and materials of one tile; used again for another one, so that the shaders are not looked up every time. */
-interface Paint { masks: Record<'maskA' | 'maskB' | 'aerial', { value: THREE.Texture | null }>; ground: THREE.Material; deck: THREE.Material }
+interface Paint { masks: Record<'maskA' | 'maskB' | 'aerial', { value: THREE.Texture | null }>; ground: THREE.Material; deck: THREE.Material; track: THREE.Material }
 /** Triangles in one tile, measured from its middle. */
 interface Faces { pos: number[]; nor: number[]; kind: number[] }
 
@@ -73,6 +77,7 @@ export class Ground implements Layer {
       q.patches.push({ near: make(1), far: make(4), x: tile.x0 + (a + w / 2) * 2, z: tile.z0 + (b + h / 2) * 2 }); yield;
     }
     if (q.patches.length) q.all = this.mesh(tile, this.patch(tile, c0, r0, c1 - c0, r1 - r0, 4), paint.ground);
+    if (nearTrack(tile.x0, tile.z0, tile.x0 + TILE, tile.z0 + TILE)) { renderer.initTexture(openPlan()); yield; q.track = [this.mesh(tile, trackGeometry(tile), paint.track)]; yield; for (const m of trackThings(tile)) { const o = this.mesh(tile, m.geometry, m.material as THREE.Material); o.castShadow = m.castShadow; q.track.push(o); } yield; }
     this.surfaces(q); this.far.cover(tile, true);
     // Neighbours whose decks end on ground that is known only now.
     for (const o of this.squares.values()) if (o.rough && Math.abs(o.tile.i - tile.i) <= 1 && Math.abs(o.tile.j - tile.j) <= 1) { yield; this.surfaces(o); }
@@ -108,7 +113,8 @@ export class Ground implements Layer {
   detach(tile: Tile) {
     const q = this.squares.get(tile); if (!q) return;
     this.squares.delete(tile); this.far.cover(tile, false);
-    for (const m of [...q.patches.flatMap(p => [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : [])]) this.free(m);
+    for (const m of [...q.patches.flatMap(p => [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : []), ...q.track ?? []]) this.free(m);
+    if (q.track) closePlan();
     for (const m of Object.values(q.paint!.masks)) { m.value?.dispose(); m.value = null; }
     this.idle.push(q.paint!);
   }
@@ -131,18 +137,18 @@ export class Ground implements Layer {
       const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3, at = (r + 1) * GRID + c + 1;
       const skirt = i === 0 || j === 0 || i === n - 1 || j === m - 1;
       pos[k] = (c + 0.5) * 2 - TILE / 2;
-      pos[k + 1] = base + H[at] / 100 - (skirt ? 4 : 0);
+      pos[k + 1] = base + H[at] / 100 - (skirt ? 4 : skip > 1 && onSite(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 2 : 0); // from afar the coarse ground stays below the pumptrack
       pos[k + 2] = (r + 0.5) * 2 - TILE / 2;
       const x = (H[at - 1] - H[at + 1]) / 100, z = (H[at - GRID] - H[at + GRID]) / 100, l = Math.hypot(x, 4, z);
       nor[k] = x / l; nor[k + 1] = 4 / l; nor[k + 2] = z / l;
     }
     const corners = (j: number, i: number) => [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]];
     const g = new THREE.BufferGeometry(), x0 = tile.x0 + c0 * 2 + 1, z0 = tile.z0 + r0 * 2 + 1;
-    const bank = nearBank(x0, z0, x0 + w * 2, z0 + h * 2);
-    if (bank || world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
+    const bank = nearBank(x0, z0, x0 + w * 2, z0 + h * 2), track = skip === 1 && nearTrack(x0, z0, x0 + w * 2, z0 + h * 2);
+    if (bank || track || world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
       const index: number[] = [], { cx, cz } = tile;
       for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) {
-        const whole = t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz] as Point); let left = world.bores.trim(whole);
+        const whole = t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz] as Point); let left = world.bores.trim(whole); if (track) { let met = false; const rest = (left ?? [whole]).flatMap(p => { const d = divide(p, true); if (d) met = true; return d?.beside ?? [p]; }); if (met) left = rest; }
         // At the Alte Brücke the ground has steps: its pieces there get their own heights.
         const high = (x: number, z: number) => { const u = (x - tile.x0) / 2 - 0.5, v = (z - tile.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), f = u - c, k = v - r, H0 = (r + 1) * GRID + c + 1, y = (e: number) => base + H[H0 + e] / 100;
           return f + k < 1 ? y(0) + (y(1) - y(0)) * f + (y(GRID) - y(0)) * k : y(GRID + 1) + (y(GRID) - y(GRID + 1)) * (1 - f) + (y(1) - y(GRID + 1)) * (1 - k); };
@@ -241,17 +247,20 @@ export class Ground implements Layer {
   /** The material of the terrain and that of the bridge decks. */
   private paint(): Paint {
     const core = this.world.data.core.map(v => v.toFixed(1)); const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
-    const [ground, deck] = [false, true].map(deck => {
+    const [ground, deck, track] = ['', 'DECK', 'TRACK'].map(kind => {
     const m = less(new THREE.MeshStandardMaterial({ roughness: 1 })); // lays its own snow
-    if (deck) m.defines = { ...m.defines, DECK: '' };
+    if (kind) m.defines = { ...m.defines, [kind]: '' };
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, uniforms, textures);
+      Object.assign(s.uniforms, uniforms, textures, trackPlan);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC;\n#ifdef DECK\nattribute float kind; flat varying float vKind;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position.xz; vC = modelMatrix[3].xz; vW = vec3(position.x + vC.x, position.y, position.z + vC.y); vN = normal;\n#ifdef DECK\nvKind = kind;\n#endif');
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
           #ifdef DECK
           flat varying float vKind;
+          #endif
+          #ifdef TRACK
+          uniform sampler2D trackMap;
           #endif
           // Edge of a surface: half covered is the border, blurred over one pixel; far away the coverage itself is right.
           vec3 edge(vec3 v){ vec3 e = clamp(fwidth(v) * .7, .02, .5); return smoothstep(.5 - e, .5 + e, v); }
@@ -284,6 +293,9 @@ export class Ground implements Layer {
           else { a = textureGrad(maskA, uvw, du, dv).rgb; b = textureGrad(maskB, uvw, du, dv).rgb; }
           raw = a.r; float lawn = smoothstep(.36, .64, a.b), shore = smoothstep(.36, .5, b.b);
           vec3 sharp = edge(vec3(a.r, a.g + a.r + b.g, 0.)); b = edge(b); a = vec3(sharp.rg, lawn);
+          #ifdef TRACK
+          photo = vec3(.17, .235, .1);${TRACK_KIND}
+          #endif
           #endif
           float fine = 1. - smoothstep(.04, .3, px), mid = 1. - smoothstep(.3, 2.5, px);
           float n1 = noise(p * 14.) - .5, n2 = noise(p * 1.7) - .5, n3 = noise(p * .13) - .5;
@@ -307,9 +319,15 @@ export class Ground implements Layer {
           lean = mix(lean, vec3(set_.r - .5, 0., .5 - set_.g) * 1.5, b.g); rough = mix(rough, .95 - .25 * smoothstep(.4, .55, set_.b), b.g); gap = 1. - smoothstep(.41, .49, set_.b);
           }
           col = mix(col, vec3(.21, .175, .15) * (1. + n1 * .9 * fine + n2 * .2 * mid), b.r);
+          #ifdef TRACK
+          float snowless = 1. - snowfall.x;${TRACK_COLOUR}
+          #endif
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
           // No street is steeper than 60 %: where the masks paint one on a bank, it is the wall of an abutment.
           wall = max(wall, max(a.r, a.g) * (1. - smoothstep(.72, .86, normalize(vN).y)));
+          #ifdef TRACK
+          wall = 0.; a = vec3(0., tarred + gritty, 1. - tarred - gritty); // nobody clears the snow there, wheels tread it down
+          #endif
           if (wall > .002) {
             // Masonry only where something is built or paved within a few metres; other steep places are earth and layered limestone between tufts of grass.
             float along = (p.x + p.y) * .9, built = 1.;
@@ -362,7 +380,7 @@ export class Ground implements Layer {
     };
     return m;
     });
-    return { masks, ground, deck };
+    return { masks, ground, deck, track };
   }
 
   update(camera: THREE.Vector3, dt: number) {
