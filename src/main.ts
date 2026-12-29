@@ -6,6 +6,7 @@ import { Contact } from './contact';
 import { Crows } from './crows';
 import { device, fault, finish, mark, restart, showInfo, step } from './device';
 import { Eyes } from './eyes';
+import { FineParts } from './fine';
 import { Buildings } from './buildings';
 import { Ground } from './ground';
 import { estimate, lost, panel, told, type Groups } from './info';
@@ -36,6 +37,7 @@ import { TILE } from './tile';
 import { Tiles, loadWorld, patient } from './tiles';
 import { TownSigns } from './town-signs';
 import { Toulouse } from './toulouse';
+import { TrimbachStation, clearHut, stationLights } from './trimbach-station';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
 import { Ui } from './ui';
@@ -67,8 +69,9 @@ async function main() {
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t);
+  const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+  tiles.onLoad = t => buildings.known(t); tiles.onPictures = clearHut;
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
@@ -118,7 +121,7 @@ async function main() {
     if (away) return;
     if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - bike.position.x, z - bike.position.z) < 200)) { place(x, z, y); note?.(); return; }
     // A jump to a part of the town that has to be fetched first: the picture fades until it is there.
-    away = true; document.body.classList.add('away'); ui.toast('Olten wird nachgeladen', 'Einen Moment, bitte.', 8);
+    away = true; document.body.classList.add('away'); ui.toast('Die Gegend wird nachgeladen', 'Einen Moment, bitte.', 8);
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
   step('tiles'); { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
@@ -139,7 +142,7 @@ async function main() {
     map: () => map(), road: () => put(bike.position.x, bike.position.z, bike.position.y),
     bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
-  const map = () => ui.openMap(bike.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier hört unser Olten auf', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
+  const map = () => ui.openMap(bike.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; actions[b.dataset.do!](); b.blur(); });
   press($('mini'), map); press($('count'), () => ui.openHelp());
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
@@ -163,8 +166,8 @@ async function main() {
     else if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
     else if (e === 'crash') sound.bump(strength);
     else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1).replace('.', ',')} Sekunden in der Luft`, 1.8); }
-    else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Olten wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
-    else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden, hinter dir gibt es noch viel zu entdecken.', 3.5); }
+    else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Die Gegend wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
+    else if (edge <= 0) { edge = 5; ui.toast('Hier ist die Gemeindegrenze', 'Bitte wenden, hinter dir gibt es noch viel zu entdecken.', 3.5); }
   };
   life.signals.onRemark = (title, text) => { if (playing) ui.toast(title, text, 4); };
   life.onGreet = (text, at) => ui.bubble(text, at);
@@ -230,19 +233,20 @@ async function main() {
     if (headlamp) {
       const { x, z } = bike.position, near: (readonly [number, number[]])[] = [];
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of [world.tile(x + a * TILE, z + b * TILE)?.objects]) for (const l of [...o?.lamp ?? [], ...o?.spotlamp ?? []]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
-      for (const l of [...mastLights(world), ...lights(world)]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
+      for (const l of [...mastLights(world), ...lights(world), ...stationLights()]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
     if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed, playing ? undefined : 10);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
-    contact.update(bike, world); parking.update(camera); snow.update(dt, camera.position, playing ? bike : null);
+    contact.update(bike, world); parking.update(camera); fine?.update(bike.position.x, bike.position.z); snow.update(dt, camera.position, playing ? bike : null);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, bike.position, bike.heading, bike.speed, camera);
     post.render(scene, camera);
   };
 
   bar.style.width = '90%'; step('shaders');
+  const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(bike.position.x, bike.position.z);
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits

@@ -15,7 +15,7 @@ const year = { x: SEASON.snow.value, y: SEASON.green.value, z: SEASON.autumn.val
 
 /**
  * Places below a roof where things stand that look up: middle x and z, direction of the length; half length, half width, lowest and highest point.
- * The ground does not need them, it sees all roofs in its masks. Alte Brücke, train shed, roofs of the platforms, Stadthaus, underpass at the Ländiweg, overhang of the Kantonsspital, link below the station Hammer.
+ * The ground does not need them, it sees all roofs in its masks. Alte Brücke, train shed, roofs of the platforms, Stadthaus, underpass at the Ländiweg, link below the station Hammer, overhang of the Kantonsspital.
  */
 const ROOFED: [x: number, z: number, dx: number, dz: number, long: number, wide: number, low: number, high: number][] = [
   [46.3, 100.4, 0.957, 0.291, 42.6, 4.2, 392, 397.7], [263.4, -186.3, 0.1037, -0.9946, 101, 20.4, 390, 403.6],
@@ -27,11 +27,15 @@ const ROOFED: [x: number, z: number, dx: number, dz: number, long: number, wide:
   [670.98, 280.30, 0.8331, 0.5531, 4.7, 4.7, 405, 412.6], // canopy of the Marienkirche
 ];
 const roofed = new Float32Array(ROOFED.flat());
+/** Small roofs that only the falling flakes know, which costs the other materials nothing: hall and shelter of the station of Trimbach. */
+const SMALL: typeof ROOFED = [[-27.4, -1739.28, -0.8728, 0.4882, 2.3, 1.75, 422, 426.3], [-45.19, -1728.99, -0.8728, 0.4882, 3.9, 1.8, 423, 426.7]];
+const EVERY = [...ROOFED, ...SMALL];
 
 const COLOURS = /* glsl */`
 uniform vec4 snowfall; uniform vec4 roofed[${ROOFED.length * 2}];
 const vec3 SNOW_WHITE = vec3(.77, .82, .89);
 float snowThin = 0.; // a material may set it: where the snow lies thinner, 0 to 1
+float snowFree = 0.; // 1 where none lies: below a roof, or swept
 float snowHash(vec2 p){ p = fract(mod(p, 509.) * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float snowNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(snowHash(i), snowHash(i + vec2(1, 0)), f.x), mix(snowHash(i + vec2(0, 1)), snowHash(i + vec2(1, 1)), f.x), f.y); }`;
@@ -56,7 +60,7 @@ THREE.ShaderChunk[body] = /* glsl */`
 #ifndef SNOW
 #define SNOW 1.
 #endif
-if (snowfall.x > 0. && SNOW > 0.) {
+if (snowfall.x > 0. && SNOW > 0. && snowFree < .5) {
 	float up_ = dot(nonPerturbedNormal, viewMatrix[1].xyz); if (dot(nonPerturbedNormal, vViewPosition) < 0.) up_ = -up_; // some faces are wound the wrong way round
 	if (up_ > .2) {
 		vec3 at_ = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz; float away_ = dot(vViewPosition, vViewPosition);
@@ -93,8 +97,8 @@ export class Snow {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
       g.setAttribute('seed', new THREE.InstancedBufferAttribute(seed, 4, true)); g.instanceCount = count;
       this.flakes = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
-        uniforms: { from: { value: new THREE.Vector3() }, clock: { value: 0 }, share: { value: 0 }, tone: { value: new THREE.Color() }, roofed: { value: roofed } },
-        vertexShader: /* glsl */`attribute vec4 seed; uniform vec3 from; uniform float clock, share; uniform vec4 roofed[${ROOFED.length * 2}]; varying vec2 p; varying float strength; ${UNDER}
+        uniforms: { from: { value: new THREE.Vector3() }, clock: { value: 0 }, share: { value: 0 }, tone: { value: new THREE.Color() }, roofed: { value: new Float32Array(EVERY.flat()) } },
+        vertexShader: /* glsl */`attribute vec4 seed; uniform vec3 from; uniform float clock, share; uniform vec4 roofed[${EVERY.length * 2}]; varying vec2 p; varying float strength; ${UNDER.replace(`< ${ROOFED.length};`, `< ${EVERY.length};`)}
           void main(){
             vec3 q = mod(seed.xyz * ${SIDE.toFixed(1)} + from + vec3(0., -clock * (seed.w * .5), 0.) + .35 * sin(clock * (.6 + seed.yzx) + seed.zxy * 40.) * vec3(1., .15, 1.), ${SIDE.toFixed(1)}) - ${(SIDE / 2).toFixed(1)};
             vec4 v = viewMatrix * vec4(q, 0.); float d = length(q), size = .008 + .014 * fract(seed.w * 7.3), least = d / (projectionMatrix[1][1] * 420.);
@@ -123,7 +127,7 @@ export class Snow {
     this.group.visible = year.x > 0; if (!this.group.visible) return;
     if (this.flakes) {
       const { world } = this, u = this.flakes.material.uniforms, { x, y, z } = eye, wrap = (v: number) => (v % SIDE + SIDE) % SIDE;
-      const inside = world.bores.ceiling(x, z, y) < Infinity || ROOFED.some(([a, b, dx, dz, long, wide, low, high]) => Math.abs((x - a) * dx + (z - b) * dz) < long && Math.abs((z - b) * dx - (x - a) * dz) < wide && y > low && y < high) || (world.deck(x, z) ?? -1e9) > y + 1;
+      const inside = world.bores.ceiling(x, z, y) < Infinity || EVERY.some(([a, b, dx, dz, long, wide, low, high]) => Math.abs((x - a) * dx + (z - b) * dz) < long && Math.abs((z - b) * dx - (x - a) * dz) < wide && y > low && y < high) || (world.deck(x, z) ?? -1e9) > y + 1;
       this.open += THREE.MathUtils.clamp((inside ? 0 : 1) - this.open, -dt * 3, dt * 3); this.clock = (this.clock + dt) % 3600;
       const gust = 0.5 + 0.5 * Math.sin(this.clock * 0.21); this.drift.x = wrap(this.drift.x + dt * (0.35 + 0.5 * gust)); this.drift.y = wrap(this.drift.y - dt * 0.95); this.drift.z = wrap(this.drift.z + dt * 0.25 * gust);
       (u.from.value as THREE.Vector3).set(wrap(this.drift.x - x), wrap(this.drift.y - y), wrap(this.drift.z - z)); u.clock.value = this.clock; u.share.value = year.x * this.open;

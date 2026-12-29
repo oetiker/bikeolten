@@ -134,7 +134,7 @@ near_to = lambda s, p: math.dist(s[:2], p) < 3
 def lane_line(out, pts, width, whole=False):
     """Unbroken near the stop line, long dashes further back."""
     cut = len(pts) if whole else min(len(pts), SOLID); out["lines"].append([WHITE, width, 0, 0, *flat(pts[:cut:3] + ([pts[cut - 1]] if (cut - 1) % 3 else []))])
-    if len(pts) - cut > 4: out["lines"].append([WHITE, width, 3, 3, *flat(pts[cut + 2::3])])
+    if len(pts) - cut > 5: out["lines"].append([WHITE, width, 3, 3, *flat(pts[cut + 2::3])])
 
 
 def stopline(out, line, rims, lane=0, at=1, a=None, b=None):

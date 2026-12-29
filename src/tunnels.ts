@@ -66,8 +66,13 @@ export class Bores {
   readonly link: boolean;
   private holes: { parts: Point[][]; ring: number[]; box: number[] }[] = [];
 
-  constructor(readonly all: Tunnel[], private x0: number, private z0: number, x1: number, z1: number, private land: (x: number, z: number) => number) {
-    this.wide = Math.ceil((x1 - x0) / CELL) + 1; this.zone = new Uint8Array(this.wide * (Math.ceil((z1 - z0) / CELL) + 1)); this.link = all.some(t => t.open);
+  constructor(readonly all: Tunnel[], private x0: number, private z0: number, private land: (x: number, z: number) => number) {
+    // The grid covers only the tunnels; its cells lie as those of the whole world would.
+    const box = [Infinity, Infinity, -Infinity, -Infinity], add = (x: number, z: number, r: number) => { box[0] = Math.min(box[0], x - r); box[1] = Math.min(box[1], z - r); box[2] = Math.max(box[2], x + r); box[3] = Math.max(box[3], z + r); };
+    for (const t of all) { for (let i = 0; i < t.p.length; i += 3) add(t.p[i], t.p[i + 2], Math.max(t.w[0][i / 3], t.w[1][i / 3]) + 3); for (const g of [...t.pads, ...(t.roof ? [t.roof] : [])]) { const [a, b, c, d] = bounds(g.ring); add(a, b, 1); add(c, d, 1); } }
+    if (!all.length) box.fill(0);
+    x0 = this.x0 = x0 + Math.floor((box[0] - x0) / CELL) * CELL; z0 = this.z0 = z0 + Math.floor((box[1] - z0) / CELL) * CELL;
+    this.wide = Math.floor((box[2] - x0) / CELL) + 1; this.zone = new Uint8Array(this.wide * (Math.floor((box[3] - z0) / CELL) + 1)); this.link = all.some(t => t.open);
     all.forEach((t, k) => {
       if (t.roof) for (let i = 0; i < t.s.length; i++) if (within(t.roof.ring, t.p[i * 3], t.p[i * 3 + 2])) this.free = t.s[i];
       const mark = (x: number, z: number, r: number) => { for (let i = Math.floor((x - r - x0) / CELL); i <= (x + r - x0) / CELL; i++) for (let j = Math.floor((z - r - z0) / CELL); j <= (z + r - z0) / CELL; j++) this.zone[j * this.wide + i] = k + 1; };
@@ -83,7 +88,7 @@ export class Bores {
   }
 
   /** The tunnel near a point; nearly everywhere there is none, and one look into the grid must do. */
-  near(x: number, z: number): Tunnel | undefined { if (x < this.x0) return undefined; const k = this.zone[Math.floor((z - this.z0) / CELL) * this.wide + Math.floor((x - this.x0) / CELL)]; return k ? this.all[k - 1] : undefined; }
+  near(x: number, z: number): Tunnel | undefined { const i = Math.floor((x - this.x0) / CELL); if (i < 0 || i >= this.wide) return undefined; const k = this.zone[Math.floor((z - this.z0) / CELL) * this.wide + i]; return k ? this.all[k - 1] : undefined; }
 
   /** Place along and across the tunnel nearby, also beside it and in front of it; the result is reused by the next call. */
   find(x: number, z: number): Spot | null {

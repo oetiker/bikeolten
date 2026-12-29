@@ -33,7 +33,7 @@ export interface Profile {
 }
 const PROFILES: Record<Kind, Profile> = {
   full: { kind: 'full', ratio: 2, shadow: 2048, level: 2, direct: false, coarse: 1, near: 0, far: 0, shrink: 1, paint: 1, fronts: true, crowd: 1, workers: 3 },
-  phone: { kind: 'phone', ratio: 2, shadow: 1024, level: 1, direct: true, coarse: 1, near: 330, far: 450, shrink: 2, paint: 0.5, fronts: true, crowd: 0.7, workers: 1 },
+  phone: { kind: 'phone', ratio: 2, shadow: 1024, level: 1, direct: true, coarse: 1, near: 330, far: 400, shrink: 2, paint: 0.5, fronts: true, crowd: 0.7, workers: 1 },
   safe: { kind: 'safe', ratio: 1.25, shadow: 512, level: 0, direct: true, coarse: 2, near: 200, far: 300, shrink: 4, paint: 0.25, fronts: false, crowd: 0.35, workers: 1 },
 };
 

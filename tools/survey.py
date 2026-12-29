@@ -151,10 +151,10 @@ class Deck:
 
     def edges(self, raw_ground):
         """Sort the outline: land where the ground goes on at the same height, open where it falls off, else a hillside above it."""
-        ring = shapely.geometry.polygon.orient(self.shape).exterior  # counterclockwise: the outside is on the right
-        n = int(ring.length / 0.5)
-        p = np.array([ring.interpolate(i / n, normalized=True).coords[0] for i in range(n)])
-        q = np.array([ring.interpolate((i + 0.5) / n, normalized=True).coords[0] for i in range(n)])
+        outline = shapely.geometry.polygon.orient(self.shape).exterior  # counterclockwise: the outside is on the right
+        ring, n = np.array(outline.coords), int(outline.length / 0.5)
+        p = np.array([outline.interpolate(i / n, normalized=True).coords[0] for i in range(n)])
+        q = np.array([outline.interpolate((i + 0.5) / n, normalized=True).coords[0] for i in range(n)])
         d = np.roll(p, -1, axis=0) - p
         d /= np.maximum(np.linalg.norm(d, axis=1), 1e-9)[:, None]
         out = np.column_stack([d[:, 1], -d[:, 0]])
@@ -174,8 +174,14 @@ class Deck:
             kind[shapely.contains_xy(self.joints, q[:, 0], q[:, 1])] = 3
         self.land, self.open, self.seam = [], [], []
         for a, b, flag in runs(kind, p):
-            line = LineString(p[np.arange(a, b + 1) % n]).simplify(0.03)
-            if kind[a % n] == 3:
+            what, c = kind[a % n], p[np.arange(a, b + 1) % n]
+            if self.joints is not None and what == 0:  # up to the corner at the next piece of the bridge, or side and railing have a gap there
+                for i, q in ((0, (a - 1) % n), (-1, b % n)):
+                    corner = ring[np.hypot(*(ring - (p[q] + p[(q + 1) % n] if i == 0 else p[q] + p[q - 1]) / 2).T).argmin()] if kind[q] == 3 else c[i]
+                    if np.hypot(*(corner - c[i])) < 0.6:
+                        c[i] = corner
+            line = LineString(c).simplify(0.03)
+            if what == 3:
                 self.seam.append(line)
             elif flag < 2:
                 (self.land if flag else self.open).append(line)

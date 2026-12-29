@@ -41,6 +41,7 @@ import quay  # noqa: E402
 import suedwest  # noqa: E402
 import tiles  # noqa: E402
 import town_map  # noqa: E402
+import trimbach_station  # noqa: E402
 import tunnels  # noqa: E402
 
 options = argparse.ArgumentParser(description=__doc__)
@@ -779,6 +780,9 @@ for key, (attr, tris) in walls.items():
     foot = shapely.union_all(shapely.buffer(shapely.polygons(keep), 0.02)) if len(keep) else Polygon()
     if foot.is_empty:
         continue
+    if WHOLE and not core_box.intersects(foot) and any(d.kind == "road" and d.shape.intersection(foot).area > 0.7 * foot.area for d in decks_at(foot)):
+        log("a building that is the bridge itself, left out", key, foot.centroid)
+        continue
     mid = foot.representative_point()
     hit = [osm_buildings[i][0] for i in osm_tree.query(mid) if osm_buildings[i][1].contains(mid)]
     tag = hit[0] if hit else {}
@@ -802,6 +806,9 @@ for key, (attr, tris) in walls.items():
         style = 4
     elif art == "Hochhaus" or kind in ("office", "school", "train_station", "hospital", "public") or (foot.area > 900 and height > 9):
         style = 3
+    elif WHOLE and len(prepared) >= len(before["houses"]) and (kind in ("farm", "barn", "farm_auxiliary") or height <= 13 and foot.area > 320 and kind in ("house", "detached", "semidetached_house")
+                                                              or height <= 16 and foot.area < 170 and kind != "apartments"):
+        style = 0  # outside the core: farms, and one-family houses on a slope, whose height counts from the lowest ground: no balconies and never a shop
     elif kind == "apartments" or height > 13 or foot.area > 320:
         style = 2
     else:
@@ -965,6 +972,8 @@ if WHOLE:
 bridged = [line.buffer(w / 2 + 0.5) for _, line, w, _ in plain] + [d.full for d in decks]
 water = plans.dry(streets, water, bridged, log, where, outer=False)
 water = plans.dry(streets, water, bridged, log, where) if WHOLE else water
+if WHOLE:  # a stream crosses the tracks in a pipe, unless there is a bridge
+    water = water.difference(survey.all["rail"].difference(unary_union([core_box.buffer(20), *bridged])))
 
 
 def on_ground(r):
@@ -981,10 +990,100 @@ def on_ground(r):
     return [(t, p[off], w[off])]
 
 
-dem = track_bed(stairs(clear_below(at_houses(ramped(settle(level_streets(quay.clean(natural, E0, N1), water, [(*q, LineString(r["p"]).is_ring) for r in streets for q in on_ground(r)], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))))
+# The station of Trimbach has a builder of its own (tools/trimbach_station.py): nothing below changes the ground or the houses around it.
+RESERVED = Point(OE - 26, ON + 1740).buffer(150)
+
+
+def roomy(r, t, p, w):
+    """Outside the core the ground is level a metre further out: a corner of the 2 m mesh just beside the asphalt stood up in it like a saw-tooth."""
+    return t, p, w + 2 if r["outer"] and not RESERVED.intersects(LineString(r["p"])) else w
+
+
+dem = track_bed(stairs(clear_below(at_houses(ramped(settle(level_streets(quay.clean(natural, E0, N1), water, [(*roomy(r, *q), LineString(r["p"]).is_ring) for r in streets for q in on_ground(r)], [(r["t"], r["p"], float(np.median(r["w"]))) for r in streets])))))))
 levelled = dem.copy() if not WHOLE else None
 dem = with_core(dem, before["dem"], unary_union([d.shape for d in decks if not d.in_core])) if WHOLE else dem
 dem = dug(dem)
+
+
+def ramps_up(dem):
+    """Outside the core: where a path or track rolls onto the side or the end of a deck and finds a small step, the ground beside the deck comes up to it."""
+    dem, done = dem.copy(), []
+    for r in streets if WHOLE else ():
+        if not r["outer"] or r["t"]["highway"] in (*CARS, "steps") or r["t"].get("bridge") not in (None, "no"):
+            continue
+        p, _ = finer(r)
+        for d in decks_at(LineString(r["p"])):
+            on = shapely.contains_xy(d.full, *p.T)
+            for k in np.flatnonzero(on[1:] != on[:-1]):
+                a, b = (k + 1, k) if on[k + 1] else (k, k + 1)  # the last point on the deck and the first beside it
+                level = float(d.height(*p[a][:, None])[0])
+                step = level - float(ground(*p[b][:, None], dem)[0])
+                if core_box.contains(Point(p[a])) or not 0.2 < step < 1:
+                    continue
+                i, j, e, n = cells(Point(p[a]).buffer(6).bounds)
+                gap = np.hypot(e - p[a][0], n - p[a][1])
+                want = level - 0.04 - 0.14 * np.maximum(gap - 2.5, 0)
+                near = (gap < 6) & (dem[i, j] < want) & (dem[i, j] > level - 1.4) & ~shapely.contains_xy(water, e, n)
+                want = np.where(shapely.contains_xy(d.shape, e, n), np.minimum(want, d.height(e, n) - 0.06), want)
+                dem[i[near], j[near]] = np.maximum(dem[i[near], j[near]], want[near])
+                done.append((*map(round, (p[a][0] - OE, ON - p[a][1])), round(step, 2)))
+    log("steps at decks evened out", len(done), done[:40])
+    return dem
+
+
+def smoother(dem):
+    """Outside the core, where neither street, house nor bridge holds the ground: small pits between a street and a house are filled, and a cliff at the water,
+    which the mesh of 2 m would draw as a row of teeth, becomes an even steep bank. Below a deck that lies on a dam the ground stays out of sight."""
+    dem = dem.copy()
+    ii, jj = np.indices(dem.shape, sparse=True)
+    e, n = E0 + (jj + 0.5) * STEP, N1 - (ii + 0.5) * STEP
+    free = ((e < CORE[0] - 2) | (e > CORE[2] + 2) | (n < CORE[1] - 2) | (n > CORE[3] + 2)) & (np.hypot(e - OE + 26, n - ON - 1740) > 150)
+    tf = from_origin(E0, N1, STEP, STEP)
+    fill = lambda shapes, all_=True: rasterize(shapes, out_shape=dem.shape, transform=tf, default_value=1, dtype="uint8", all_touched=all_) > 0
+    wet = fill([water], False)
+    river = [g for g in getattr(water, "geoms", [water]) if g.area > 20000]  # the Aare
+    cars = fill([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 0.7) for r in streets if r["t"]["highway"] in CARS])
+    ways_ = fill([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 1.5) for r in streets])
+    houses, tracks_ = fill([f.buffer(2) for f in footprints]), fill([survey.all["rail"].buffer(1)])
+    under_ = fill([q for d in decks if not (q := d.shape.difference(d.ends.buffer(3.5))).is_empty], False)  # nothing to keep there but the ground of a way below, which is in `beside_`
+    beside_ = fill([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 1.5) for r in streets if not any(above_street(d, r) for d in decks_at(LineString(r["p"])) if d.shape.intersects(LineString(r["p"])))])
+    held = fill([d.full.buffer(1.5) for d in decks])
+
+    def window(a, k, pick):
+        """Largest or smallest value within k cells."""
+        for axis in (0, 1):
+            wide = np.pad(a, [(k, k) if q == axis else (0, 0) for q in (0, 1)], mode="edge")
+            a = pick.reduce([wide[(slice(None),) * axis + (slice(q, q + a.shape[axis]),)] for q in range(2 * k + 1)])
+        return a
+
+    near = window(houses, 2, np.maximum) & window(cars, 3, np.maximum)
+    closed_ = window(window(dem, 3, np.maximum), 3, np.minimum)
+    pit = free & near & ~(wet | cars | held | tracks_) & (closed_ - dem > 0.9) & (closed_ - dem < 2.2)
+    dem[pit] = closed_[pit]
+    surface = window(np.where(fill(river, False), dem, np.inf).astype(np.float32), 4, np.minimum)
+    keep = houses | tracks_ | np.where(under_, beside_, ways_ | held)
+    i, j = np.nonzero(free & np.isfinite(surface) & ~(wet | keep))
+    level = surface[i, j]
+    d = shapely.distance(unary_union(river), shapely.points(E0 + (j + 0.5) * STEP, N1 - (i + 0.5) * STEP))
+    most = level + 0.3 + 1.1 * d + 1.5 * np.maximum(d - 5, 0) ** 1.5
+    low = (dem[i, j] > most) & (d < 8) & ((dem[i, j] - most < 5) | under_[i, j])  # high rock stays rock
+    dem[i[low], j[low]] = most[low]
+    sunk = 0
+    for q in decks:
+        if not q.in_core:
+            a, b, x, y = cells(q.full.bounds)
+            top = q.height(x, y) - np.where(shapely.contains_xy(q.shape.buffer(-1.5), x, y), 0.3, 0.06)
+            on = shapely.contains_xy(q.full, x, y) & free[a, b] & (dem[a, b] > top)
+            dem[a[on], b[on]] = top[on]
+            sunk += int(on.sum())
+    log("cells: pits filled", int(pit.sum()), "cliffs at the water", int(low.sum()), "sunk below decks", sunk)
+    return dem
+
+
+dem = smoother(ramps_up(dem)) if WHOLE else dem
+if WHOLE:  # needs the lines of the tracks as the game gets them
+    _lines = [dict(p=np.c_[q[:, 0] - OE, tracks.height(k, q), ON - q[:, 1]].ravel().tolist()) for k, t, c, _, outer in both_sides() if t.get("railway") == "rail" and not under(t) for a in clip_lines(c, outer) for q in [densify(a, 6)]]
+    dem = trimbach_station.ground(dem, E0 - OE, ON - N1, STEP, _lines)
 bank = quay.Bank(dem, natural, E0, N1)
 ground = bank.over(ground)  # from here on with an upright wall along the Aare
 log("streets levelled")
@@ -1022,8 +1121,36 @@ def local(pts, h):
     return np.column_stack([pts[:, 0] - OE, h, ON - pts[:, 1]]).round(2)
 
 
+def until_walls(r):
+    """Paths outside the core: a short end that the map draws on beyond a wall (under the foot of stairs, from a bridge down to the lower street) is left out."""
+    p, _ = finer(r)
+    s, over = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))], [d for d in decks_at(LineString(r["p"]))]
+    levels = np.column_stack([ground(*p.T)] + [np.where(shapely.contains_xy(d.full, *p.T), d.height(*p.T), np.nan) for d in over])
+    for turn in (1, -1):
+        q, at = levels[::turn], s if turn > 0 else s[-1] - s[::-1]
+        here = np.nanmin(q[0])
+        for k in range(1, len(q)):
+            low = q[k][q[k] < here + 0.55]
+            top = low.max() if len(low) else here
+            edge = ((q[k][1:] > here + 0.55) & (q[k][1:] < here + 1.9)).any()  # a deck too low to pass under
+            fall = top < here - 0.9 and np.isfinite(q[k - 1][1:]).any()  # off the side of a deck
+            if (edge or fall) and at[-1] - at[k] < 5 and at[k] > 2:
+                old = np.r_[0, np.cumsum(np.hypot(*np.diff(r["p"], axis=0).T))]
+                keep = old < at[k] - 1 if turn > 0 else old > old[-1] - at[k] + 1
+                if keep.sum() < 2:
+                    return False
+                log("path ends before a wall", r["t"]["highway"], (p[::turn][k] - (OE, ON)).round() * (1, -1), "below a deck" if edge else "off a deck")
+                for key in ("p", "w", "island", "raw"):
+                    r[key] = np.asarray(r[key])[keep]
+                return True
+            here = top
+    return False
+
+
 roads, rails = [], []
 for r in streets:
+    if WHOLE and r["outer"] and r["foot"] and r["t"]["highway"] != "steps" and r["t"].get("bridge") in (None, "no") and len(decks_at(LineString(r["p"]))):
+        until_walls(r)
     t, on_bridge = r["t"], r["t"].get("bridge") not in (None, "no")
     h = lift(r["p"], "road", LineString(r["c"]), on_bridge, t["highway"] in CARS or r["outer"] and on_bridge)
     gaps = [[int(a), int(b)] for a, b in np.flatnonzero(np.diff(np.r_[0, r["island"], 0])).reshape(-1, 2)]
@@ -1036,8 +1163,54 @@ for k, t, c, _, outer in both_sides():
         for line in clip_lines(c, outer):
             pts = densify(line, 6)
             rails.append(dict(m=int(t.get("service") is None), p=local(pts, tracks.height(k, pts)).ravel().tolist()))
+if WHOLE:
+    trimbach_station.lift(roads, rails)
 log("roads", len(roads), "rails", len(rails))
 
+
+# --- posts of open roofs ---
+
+
+def posts(roof, foot):
+    """Outside the core: the posts below a roof that has no walls at all, as wall triangles, about every 6 m along its edge and clear of every street."""
+    line = max(getattr(foot, "geoms", [foot]), key=lambda g: g.area).simplify(0.6)
+    line = line.buffer(-0.5)
+    if line.is_empty or line.geom_type != "Polygon":
+        return []
+    c = np.array(line.simplify(0.5).exterior.coords)
+    spots = np.concatenate([np.linspace(a, b, max(1, int(np.hypot(*(b - a)) / 6.5)), endpoint=False) for a, b in zip(c[:-1], c[1:]) if np.hypot(*(b - a)) > 0.6] or [np.zeros((0, 2))])
+    out, taken_ = [], []
+    lanes_ = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 0.6) for r in streets_at(foot, 6)])
+    for x, y in spots:
+        if any(math.hypot(x - a, y - b) < 2.5 for a, b in taken_) or lanes_.distance(Point(x, y)) < 0.2 or water.distance(Point(x, y)) < 0.3:
+            continue
+        a, b, c_ = roof[:, 0], roof[:, 1], roof[:, 2]
+        det = (b[:, 1] - c_[:, 1]) * (a[:, 0] - c_[:, 0]) + (c_[:, 0] - b[:, 0]) * (a[:, 1] - c_[:, 1])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u = ((b[:, 1] - c_[:, 1]) * (x - c_[:, 0]) + (c_[:, 0] - b[:, 0]) * (y - c_[:, 1])) / det
+            v = ((c_[:, 1] - a[:, 1]) * (x - c_[:, 0]) + (a[:, 0] - c_[:, 0]) * (y - c_[:, 1])) / det
+        hit = (np.abs(det) > 0.02) & (u >= -0.01) & (v >= -0.01) & (u + v <= 1.01)
+        if not hit.any():
+            continue
+        top = float((u * a[:, 2] + v * b[:, 2] + (1 - u - v) * c_[:, 2])[hit].min())
+        low = float(ground(np.array([x]), np.array([y]))[0])
+        if not 1.8 < top - low < 14:
+            continue
+        taken_.append((x, y))
+        h = 0.11 if top - low < 6 else 0.16
+        ring = [(x - h, y - h), (x + h, y - h), (x + h, y + h), (x - h, y + h)]  # counterclockwise from above: the fronts look outwards
+        for (px, py), (qx, qy) in zip(ring, ring[1:] + ring[:1]):
+            A, B, C, D = (px, py, low - 0.3), (qx, qy, low - 0.3), (qx, qy, top), (px, py, top)
+            out += [(A, B, C), (A, C, D)]
+    return out
+
+
+if WHOLE:
+    stood = 0
+    for k, (key, wall, roof, foot, style, height) in enumerate(prepared):
+        if k >= len(before["houses"]) and style == 9 and not len(wall) and len(roof) and not RESERVED.intersects(foot) and (made := posts(roof, foot)):
+            prepared[k], stood = (key, np.array(made, dtype=roof.dtype), roof, foot, style, height), stood + len(made) // 8
+    log("posts below open roofs", stood)
 
 # --- walls of open buildings ---
 # A roof on posts stays open. But where walls of such a building, or a wall on its own, stand on the ground, nobody rides through them;
@@ -1151,6 +1324,20 @@ r, g, b = air
 lush = np.clip((2 * g - r - b) / 24 + 0.15, 0, 1) * 255
 k = int(STEP / MASK)
 lush = np.repeat(np.repeat(lush, k, 0), k, 1).astype(np.uint8)
+
+
+def fallow(lush, tint, barren):
+    """Fallow land outside the core (gravel, dry grass, young shrubs) is green only where the plants close: a weak tint of green is still
+    bare ground there. Fades in from 8 to 88 m beyond the core: no edge shows, and the core with the margin of its tiles stays as it is."""
+    e, n = E0 + (np.arange(tint.shape[1]) + 0.5) * STEP, N1 - (np.arange(tint.shape[0]) + 0.5) * STEP
+    beyond = np.hypot(np.maximum(np.maximum(CORE[0] - e, e - CORE[2]), 0)[None], np.maximum(np.maximum(CORE[1] - n, n - CORE[3]), 0)[:, None])
+    beyond = np.clip((beyond - 8) / 80, 0, 1).astype(np.float32)
+    thin = ((np.clip(tint / 24 + 0.15, 0, 1) * (1 - beyond) + np.clip(tint / 56, 0, 1) * beyond) * 255).astype(np.uint8)
+    wide = lambda a: np.repeat(np.repeat(a, k, 0), k, 1)
+    return np.where(wide(beyond > 0) & (barren > 127), wide(thin), lush)
+
+
+sparse = fallow(lush, 2 * g - r - b, cover([survey.all["bare"]])) if WHOLE else lush
 islands = []
 for shape in survey.cover["island"]:
     x0, y0, x1, y1 = shape.bounds
@@ -1177,10 +1364,15 @@ road = unary_union([survey.all["road"], survey.all["parking"], unary_union(gap_f
 paved = unary_union([survey.all["pavement"]] + [s for s, grass in islands if not grass] + [p for p in paths if p is not None]).difference(unary_union([deck_union, road, water]))
 yard = unary_union([survey.all["yard"], survey.all["house"].buffer(0.3), *bare]).difference(deck_union)
 rail = survey.all["rail"].difference(unary_union([deck_union] + [p for p in paths if p is not None]))
+if WHOLE:
+    road, rail = trimbach_station.paving(road, rail, OE, ON)
+    # The forecourt of St. Mauritius in Trimbach is laid with slabs (photo); the survey only calls it a yard.
+    _slabs = survey.all["yard"].intersection(box(OE - 712, ON + 1404, OE - 661, ON + 1457)).difference(unary_union([road, survey.all["parking"], survey.all["house"]]))
+    paved = paved.union(_slabs)
 m_road, m_paved = cover([road] + [x[1] for x in lower]), cover([paved] + [x[2].difference(x[1]) for x in lower])
 m_ballast, m_sett, m_water = cover([rail]), cover([sett.difference(deck_union)]), cover([water])
 m_hard = np.maximum.reduce([cover([yard]), m_road, m_paved, m_ballast, m_sett, cover([x[0] for x in lower])])
-m_green = np.minimum(np.maximum(cover(green + [survey.all["green"], survey.all["forest"], grass_island]), np.where(cover([hard]) > 0, 0, lush)), 255 - m_hard)
+m_green = np.minimum(np.maximum(cover(green + [survey.all["green"], survey.all["forest"], grass_island]), np.where(cover([hard]) > 0, 0, sparse)), 255 - m_hard)
 log("masks", m_road.shape)
 # The forecourt of the Kantonsspital is asphalt, not paving; its light island is drawn by src/hospital-grounds.ts.
 _court = cover([Polygon([(x + OE, ON - z) for x, z in [(-105.5, -692.5), (-49, -685), (-46, -703), (-44, -703.2), (-42.5, -715), (-50, -720.5), (-50, -728), (-60, -737), (-84, -737), (-99, -739), (-106, -712)]])])
@@ -1296,6 +1488,9 @@ def facades(job):
 
 PLASTER = [0xEFE6D3, 0xE9DCC0, 0xF2EEE4, 0xE4D3B0, 0xDDD8CC, 0xEAD9C6, 0xD9CDB8, 0xF0E3B8, 0xD8DAD3, 0xE8E4DC]
 OLD = [0xE8CF9A, 0xE9DDC2, 0xD9A98A, 0xC9CDB4, 0xEFE4CC, 0xD8B779, 0xC8D0D2, 0xE6C3A6, 0xF1ECDD, 0xCBB391]
+# Outside the core: cream 9, white 8, yellow 1, grey 1, pink or blue 1 of 20 houses; blocks: white 9, cream 5, salmon 3, grey 2, yellow 1.
+SUBURB = [0xEFE6D3, 0xE9DCC0, 0xEAE0CB, 0xE4D9C2, 0xEDE3CE, 0xE6D8BC, 0xEAD9C6, 0xDDD2BC, 0xF0E8D6, 0xF2EEE4, 0xEFEDE6, 0xE8E6DF, 0xF1F0EB, 0xECE8DD, 0xE6E4DE, 0xEEEBE1, 0xF0ECE2, 0xEBD9A0, 0xCFCFC9, 0xDDB9A6]
+BLOCKS = [0xEFEDE6, 0xE8E6DF, 0xF1F0EB, 0xECE8DD, 0xE6E4DE, 0xEEEBE1, 0xF0ECE2, 0xE3E1DA, 0xEAE8E2, 0xE9DCC0, 0xE4D9C2, 0xEFE6D3, 0xDDD2BC, 0xE6D8BC, 0xD9AE98, 0xD2A08A, 0xDDB9A6, 0xC9C9C4, 0xB9BBB8, 0xE6D09A]
 MODERN = [0xD5D2CA, 0xC4C2BC, 0xE6E3DB, 0xB9B4AA, 0xCFC4B2, 0xA9ABAA]
 # Real fronts, read by eye from street photos: colours, storeys, metres per window axis, window width, ground floor.
 GROUND = ["windows", "shop", "arches", "bands", "bands-glazed", "calm", "calm-glazed", "single"]  # from "bands" on: whole fronts of Olten SuedWest, `banded` in src/buildings.ts
@@ -1347,6 +1542,11 @@ wall_pos, wall_info, roof_pos, meta, extra, owner = [], [], [], [], [], []  # ow
 # faces_out: every wall face, for tools that match street photos to buildings
 n_core = len(before["houses"]) if WHOLE else len(prepared)
 fronts_core = sum(len(observed[p[0]].get("fronts", {})) for p in prepared[:n_core] if p[0] in observed)
+first_extra, core_owner = n_core, []
+# Shutters and soffits go by the number: the fronts of houses that came into facades.json after the first 315 stand behind the others.
+rank = {key: i for i, key in enumerate(observed)}
+fronts_first = sum(len(observed[p[0]].get("fronts", {})) for p in prepared[:n_core] if rank.get(p[0], 315) < 315)
+newer, newer_owner = [], []
 number_of = [*range(n_core), *range(n_core + fronts_core, len(prepared) + fronts_core)]  # the fronts of their own stand after the houses of the core
 # Houses of the old town and those built as real geometry: their gables above lower neighbours are fire walls, read from photos where windows are known.
 kept_shut = {p[0] for p in prepared if p[4] == 1} | {k for k, q in observed.items() if q.get("detail")}
@@ -1357,11 +1557,15 @@ faces_out = [face for _, faces in analysed.values() for face in faces]
 roof_ids, wall_ids = [], []
 for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
     if at == n_core:
-        meta += extra
+        meta += extra + newer  # those of the houses outside the core go to the very end, so that no number of the core changes
+        core_owner, extra, owner, newer, newer_owner, first_extra = owner + newer_owner, [], [], [], [], len(prepared) + fronts_core
     bid = number_of[at]
     mid = foot.representative_point()
     pal = OLD if style == 1 else MODERN if style in (3, 4) else PLASTER
     color = pal[int(chance(mid.x, mid.y, 1) * len(pal))]
+    if at >= n_core and style in (0, 2):  # the mixture counted on 166 houses of the right bank (photo), in twentieths
+        mix = SUBURB if style == 0 else BLOCKS
+        color = mix[int(chance(mid.x, mid.y, 1) * len(mix))]
     if style == 5:
         color = 0xE9E3D4
     elif style == 6:
@@ -1385,9 +1589,6 @@ for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
         paint, tiles_ = measured[key]
         entry[:2] = [hexa(paint) if paint and key not in observed else entry[0], aerial(tiles_) if tiles_ else entry[1]]
     real = observed.pop(key, None)
-    if real and at >= n_core:
-        log("WARNING facades.json: no fronts of their own outside the core:", key)
-        real = {k: v for k, v in real.items() if k != "fronts"}
     if real:
         entry = describe(entry, real)
         # Fronts of the same building that look different are matched by width and get an entry of their own at the end.
@@ -1396,17 +1597,18 @@ for at, (key, wall, roof, foot, style, height) in enumerate(prepared):
             here = names(width_, info[:, 1], info[:, 3]) & (info[:, 4] == 0)
             if not here.any():
                 log("WARNING facades.json: no front", width_, "on", key)
-            ids[here] = n_core + len(extra)
+            late = at < n_core and rank[key] >= 315
+            ids[here] = first_extra + (fronts_first + len(newer) if late else len(extra))
             part = describe(entry, {**real, **front_})
             if real.get("detail"):
                 part[4][7]["of"] = bid  # the house this wall belongs to
-            extra.append(part)
-            owner.append(bid)
+            (newer if late else extra).append(part)
+            (newer_owner if late else owner).append(bid)
     meta.append(entry)
-if n_core == len(prepared):
-    meta += extra
+meta += extra + newer
 stands_on = np.arange(len(meta))
-stands_on[n_core:n_core + len(extra)] = owner
+stands_on[first_extra:first_extra + len(extra) + len(newer)] = owner + newer_owner
+stands_on[n_core:n_core + len(core_owner)] = core_owner
 if observed:
     log("WARNING facades.json names unknown buildings:", list(observed))
 wall_pos, wall_info, wall_ids = np.concatenate(wall_pos), np.concatenate(wall_info), np.concatenate(wall_ids)
@@ -1427,6 +1629,8 @@ info_q = np.column_stack([wall_info[:, 0] * 100, wall_info[:, 1] * 100, (wall_in
 
 # --- trees and street objects --------------------------------------------------------
 taken = np.maximum.reduce([m_road, m_paved, m_ballast, m_sett, m_water]) > 90
+if WHOLE:
+    taken &= cover([_slabs]) <= 90  # the trees between the slabs stay
 taken |= solid > 0
 taken |= rasterize([bridge_union.buffer(2)], out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0
 
@@ -1560,9 +1764,25 @@ def beside(xy, a, t):
 
 
 moved = defaultdict(int)
+STAND = np.array([(0, 0), (0.9, 0), (-0.9, 0), (0, 0.9), (0, -0.9)])
+
+
+def off_asphalt(xy):
+    """A bench outside the core that stands partly on the asphalt of a way steps back to the nearest place beside it, up to 4 m."""
+    clear = lambda p: ~(blocked(*(p[:, None] + STAND).reshape(-1, 2).T, np.maximum(m_road, m_water) > 100) | blocked(*(p[:, None] + STAND).reshape(-1, 2).T, solid)).reshape(-1, 5).any(axis=1)
+    p = np.array([xy])
+    if core_box.contains(Point(xy)) or clear(p)[0]:
+        return xy
+    p = p + RING[np.hypot(*RING.T) <= 4]
+    p = p[clear(p)]
+    return tuple(p[0].tolist()) if len(p) else xy
+
+
 for t, xy in nodes:
     if not area.contains(Point(xy)):
         continue
+    if WHOLE and t.get("amenity") == "bench":
+        xy = off_asphalt(xy)
     if t.get("highway") == "street_lamp" and blocked(*xy, m_water > 100):  # drawn a little beside its bridge
         near = [d.shape.buffer(-0.35) for d in decks_at(Point(xy), 4) if d.kind != "rail" and not d.shape.buffer(-0.35).is_empty]
         if near and not any(q.contains(Point(xy)) for q in near):
@@ -1738,7 +1958,7 @@ for d in decks:
     for kind, shape in (*d.more, *TOPS):
         part = rest.intersection(shape)
         rest = rest.difference(shape)
-        if kind == ROAD and not d.cars:
+        if kind == ROAD and not d.cars and d.in_core:  # outside, the way before and behind the deck has the asphalt of the survey, too
             kind = PAVED
         tri = strips(part, d)
         if len(tri):

@@ -89,10 +89,10 @@ class Ground:
 def lot(g, zone, add, aisles):
     """Rows on a large lot: the direction and the distances that hold the most bays, cars seen there count more, and rows stand along
     the mapped aisles."""
-    ring = np.array(zone.exterior.simplify(0.4).coords)
+    ring = np.array(shapely.set_precision(zone.exterior, 0.01).normalize().simplify(0.4).coords)  # the same first corner whatever area is built
     d = np.diff(ring, axis=0)
     turn, long = np.degrees(np.arctan2(d[:, 1], d[:, 0])) % 90, np.hypot(*d.T)
-    order, tried, best = np.argsort(-long), [], (0, None)
+    order, tried, best = np.argsort(-long.round(1), kind="stable"), [], (0, None)
     for k in order[:12]:
         if all(min(abs(turn[k] - t), 90 - abs(turn[k] - t)) > 4 for t in tried) and long[k] > 6 and len(tried) < 4:
             tried.append(turn[k])
@@ -149,7 +149,7 @@ def lot(g, zone, add, aisles):
         cross = sum(np.hypot(*w) for w in aisles if abs(w @ u) < 0.97 * np.hypot(*w)) / (sum(np.hypot(*w) for w in aisles) or 1)
         val[nb] *= 1 - 0.4 * cross
         end = max((0, 1) if not small else (0, 1, 2, 3), key=lambda s: val[nb, s])
-        if val[nb, end] > best[0]:
+        if val[nb, end] > best[0] + 0.01:  # not decided by the last digits
             r, s, chosen = nb, end, []
             while (r, s) in back and r > 0:
                 r, s, _, row = back[r, s]
@@ -186,7 +186,7 @@ def bays(raw, cover, lv95, air, roads, houses, trees, zebras, rails, things, sol
     none = unary_union(none)
     known = unary_union([s for _, s in osm]) if osm else Polygon()
     rest = cover["parking"].intersection(area).difference(known.buffer(1.0)).buffer(-0.6).buffer(0.6)
-    zones = osm + [({"parking": "surveyed"}, s) for s in getattr(rest, "geoms", [rest]) if s.area > 25]
+    zones = osm + [({"parking": "surveyed"}, s) for s in sorted(getattr(rest, "geoms", [rest]), key=lambda s: (round(s.centroid.x), round(s.centroid.y))) if s.area > 25]
     light = np.asarray(air, np.float32).mean(0)
     asphalt = draw([cover["road"], cover["parking"], known])
     hard = asphalt[1::4, 1::4][:light.shape[0], :light.shape[1]]
@@ -268,7 +268,7 @@ def bays(raw, cover, lv95, air, roads, houses, trees, zebras, rails, things, sol
         """Bays of a narrow outline: one row that follows the street beside it."""
         c = zone.representative_point()
         d, i = min((nearest(q, CARS, 18) for q in (c, zone.centroid)), key=lambda q: q[0])
-        frame = np.array(zone.minimum_rotated_rectangle.exterior.coords)[:3]
+        frame = np.array(shapely.set_precision(zone, 0.01).normalize().minimum_rotated_rectangle.exterior.coords)[:3]
         k = int(np.hypot(*(frame[1] - frame[0])) < np.hypot(*(frame[2] - frame[1])))
         axis = (frame[k + 1] - frame[k]) / np.hypot(*(frame[k + 1] - frame[k]))
         guide = LineString([np.array(zone.centroid.coords[0]) - axis * 80, np.array(zone.centroid.coords[0]) + axis * 80])

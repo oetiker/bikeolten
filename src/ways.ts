@@ -25,8 +25,9 @@ export const PEDESTRIAN = NAMES.indexOf('pedestrian');
 export class Ways {
   // Nodes and edges stand in plain arrays: as objects those of the whole town took 30 MB. An edge goes one way; those that leave node i are
   // out[first[i]] to out[first[i] + count[i] - 1], and enter[enters[i]] ... are the nodes from which one came to it at the beginning.
-  private nx: Float64Array; private ny: Float64Array; private nz: Float64Array;
-  private to: Int32Array; private kind: Uint8Array; private wide: Float64Array; private piece: Int32Array;
+  // Once everything is joined the places are kept in 32 bits, right to half a millimetre.
+  private nx: Float64Array | Float32Array; private ny: Float64Array | Float32Array; private nz: Float64Array | Float32Array;
+  private to: Int32Array; private kind: Uint8Array; private wide: Float32Array; private piece: Int32Array;
   private first: Int32Array; private out: Int32Array; private count: Int32Array; private enters: Int32Array; private enter: Int32Array;
   /** The node at the first point of every piece of street, -1 where nobody cycles. */
   private at: Int32Array;
@@ -59,8 +60,8 @@ export class Ways {
       if (degree[i] > 1) continue; const hit = this.near(nx[i], ny[i], nz[i], 3.2, j => j === i || only.get(i)!.includes(j)), before = edges;
       if (hit >= 0) { link(i, hit, kind, w, true); if (edges > before) { only.get(i)!.push(hit); only.get(hit)?.push(i); } }
     }
-    this.nx = nx.slice(0, nodes); this.ny = ny.slice(0, nodes); this.nz = nz.slice(0, nodes); bins.close(nodes);
-    this.to = to.slice(0, edges); this.kind = kinds.slice(0, edges); this.wide = wide.slice(0, edges); this.piece = piece.slice(0, edges);
+    this.nx = Float32Array.from(nx.subarray(0, nodes)); this.ny = Float32Array.from(ny.subarray(0, nodes)); this.nz = Float32Array.from(nz.subarray(0, nodes)); bins.close(nodes);
+    this.to = to.slice(0, edges); this.kind = kinds.slice(0, edges); this.wide = Float32Array.from(wide.subarray(0, edges)); this.piece = piece.slice(0, edges);
     const sorted = (by: Int32Array, value: (e: number) => number, order?: Int32Array) => {
       const first = new Int32Array(nodes + 1), list = new Int32Array(edges); for (let e = 0; e < edges; e++) first[by[e] + 1]++; for (let i = 0; i < nodes; i++) first[i + 1] += first[i];
       const next = first.slice(); for (let k = 0; k < edges; k++) { const e = order ? order[k] : k; list[next[by[e]]++] = value(e); } return [first, list] as const;

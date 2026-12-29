@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="description" content="Mit dem Velo durch Olten: über die Alte Brücke, durch die Altstadt und hinauf zum Känzeli. Direkt im Browser.">
+<meta name="description" content="Mit dem Velo durch Olten und Trimbach: über die Alte Brücke, durch die Altstadt, hinauf zum Känzeli und bis an die Gemeindegrenzen. Direkt im Browser.">
 <meta name="theme-color" content="#24343a">
 <title>Velo Olten</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23c4252d'/><g fill='none' stroke='white' stroke-width='2'><circle cx='9' cy='20' r='5'/><circle cx='23' cy='20' r='5'/><path d='M9 20l5-9h7l2 9M14 11l3 9h-8'/></g></svg>">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body class="intro">
-<canvas id="view" tabindex="0" aria-label="Velofahrt durch Olten"></canvas>
+<canvas id="view" tabindex="0" aria-label="Velofahrt durch Olten und Trimbach"></canvas>
 <div id="bubbles"></div>
 <div id="hud">
   <div id="street"></div>
@@ -35,7 +35,7 @@
   <button id="go" disabled>Lädt …</button>
   <div id="bar"><i></i></div>
 </section>
-<dialog id="map" aria-label="Karte von Olten">
+<dialog id="map" aria-label="Karte von Olten und Trimbach">
   <div id="sheet"><canvas id="big" tabindex="0" aria-label="Karte: Pfeiltasten verschieben, Plus und Minus vergrössern und verkleinern, Enter bringt dich zum Kreuz in der Mitte"></canvas>
     <div id="zoom"><button data-zoom="in" title="Näher" aria-label="Näher">+</button><button data-zoom="out" title="Weiter weg" aria-label="Weiter weg">−</button><button data-zoom="me" title="Zu deinem Velo" aria-label="Zu deinem Velo">◎</button></div></div>
   <p><span id="mapHint"></span><button data-close>Schliessen</button></p>

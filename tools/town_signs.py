@@ -29,8 +29,8 @@ SIGNS = [
 ]
 # Between the two towns: x, z; main road; front for those who ride in the direction (dx, dz); name on the back
 BETWEEN = [(-258, -675, 1, "Trimbach", "Olten", (0, -1)), (101, -671, 0, "Trimbach", "Olten", (0, -1)), (202, -870, 0, "Trimbach", "Olten", (0, -1))]
-# Crossings where nothing fits by rule: the place itself [x, z, angle], or None = no sign (the bridge to Winznau has no room beside it)
-OTHER = {(1195, -1986): None, (-1511, 527): [-1467.27, 518.74, -1.262]}
+# Crossings where nothing fits by rule: the place itself [x, z, angle], None = no sign, or other distances to try (the border lies on the bridge to Winznau: the sign stands on the pavement behind it)
+OTHER = {(1195, -1986): [1044.0, -1949.2, 1.857], (-1511, 527): range(4, 60, 2)}
 STREETS = ("primary", "secondary", "tertiary", "unclassified", "residential", "living_street")
 
 head, _ = read_town(FOLDER)
@@ -142,6 +142,8 @@ for x, z, main, name, below, back in SIGNS:
     print(f"{r['k'][:5]:6}{r['n'] or '-':28}{name:9}{str(back):42} ({best[1][0]:.0f}, {best[1][1]:.0f}) beside {best[0]:.1f} {'right' if best[2] > 0 else 'LEFT'}  to the edge {edge.exterior.distance(Point(best[1])):.0f}")
 for x, z, main, name, back, inward in BETWEEN:
     r, d, best = spot(x, z, np.array(inward), (0, 6, -6, 12, -12, 18, -18, 26, -26, 34, -34))
+    if best is None:  # the border lies on a bridge
+        r, d, best = spot(x, z, np.array(inward), [k * s for k in range(38, 100, 4) for s in (-1, 1)])
     if best is None:
         print("NO ROOM", x, z, r["n"])
         continue

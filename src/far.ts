@@ -70,7 +70,10 @@ export class Far implements Layer {
           vec2 q = (vP / ${TILE.toFixed(1)} - squares.xy) / squares.zw, at = (vP - extent.xy) * extent.zw;
           if (q == clamp(q, 0., 1.) && textureLod(taken, q, 0.).r > .5) discard;
           diffuseColor.rgb = mix(land(texture2D(hills, (vP - wide.xy) * wide.z).rgb), texture2D(photo, at).rgb, there); float wet = smoothstep(.3, .7, texture2D(shine, at).r) * there; diffuseColor.rgb = yearly(diffuseColor.rgb, wet);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .12, wet);');
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .12, wet);')
+        // The mirror as dim as that of the near water (src/ground.ts), or a pale edge shows where the tiles end.
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+          if (wet > 0.) { float up = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix).y; reflectedLight.indirectSpecular *= mix(vec3(1.), mix(vec3(.20, .21, .17), vec3(.62, .68, .74), smoothstep(.10, .34, up)), wet); }`);
     };
     const at = (i: number, j: number) => base + h[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))] / 100;
     let whole: THREE.BufferAttribute | null = null; // the index of a full block, the same for all of them

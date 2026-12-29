@@ -5,7 +5,7 @@ import type { World } from './world';
 
 const WAGON = 25, MOST = 10, LONGEST = 6, BEYOND = 350; // metres, trains, wagons, metres the line goes on straight behind its ends
 /** Platforms: Olten, Olten Hammer, Trimbach. */
-const STATIONS = [[190, -190], [-560, 130], [470, -1900]];
+const STATIONS = [[190, -190], [-560, 130], [-63, -1712]];
 interface Train { path: Float64Array; at: Float64Array; n: number; s: number; v: number; top: number; wait: number; stops: number[]; i: number }
 
 export class Trains {

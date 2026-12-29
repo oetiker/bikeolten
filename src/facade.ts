@@ -901,7 +901,8 @@ function makeSolid(): THREE.Material {
         varying vec4 vTint, vCell; varying vec3 vP, vN; flat varying float vSkin; varying vec2 vAbove; ${SURFACE} uniform sampler2D tileMap, asphaltMap;
         vec2 bend = vec2(0.); float rough = .9, metal = 0.;`)
       .replace('#include <color_fragment>', /* glsl */`
-        int skin = int(vSkin + .5); vec3 col = pow(vTint.rgb, vec3(2.2)), wn = normalize(vN) * (gl_FrontFacing ? 1. : -1.); vec2 m = onWall(vP, wn);
+        int skin = int(vSkin + .5); if (skin > 15) { skin -= 16; snowFree = 1.; } // + 16: below a roof, no snow
+        vec3 col = pow(vTint.rgb, vec3(2.2)), wn = normalize(vN) * (gl_FrontFacing ? 1. : -1.); vec2 m = onWall(vP, wn);
         float px = max(length(fwidth(m)), 1e-4), near = 1. - smoothstep(.004, .03, px);
         vec4 tex = texture2D(grainMap, m / 1.1);
         if (skin == ${Skin.Plaster}) { col = plaster(col, m, vAbove.x, vAbove.y, px); bend = (tex.rg - .5) * .35 * near + trowel(m) * 1.1; }

@@ -97,6 +97,8 @@ export class Tiles {
   longest = 0; longestFrame = 0; longestStep = 0;
   /** Called for every tile as soon as it is unpacked, before anything else sees it. */
   onLoad: (t: Tile) => void = () => {};
+  /** Phones: called when a tile has got its walls and roofs again, before they are drawn. */
+  onPictures: (t: Tile) => void = () => {};
   /** What has to look once at every tile that comes, drawn or not. */
   private arrived: Generator<void>[] = [];
   private attached = new Set<Tile>(); private asked = new Set<number>(); private failed = new Map<number, Wait>();
@@ -174,7 +176,7 @@ export class Tiles {
     for (const t of this.world.loaded) if (!t.maskA && !this.attached.has(t) && this.now?.tile !== t && !this.painting.has(t) && this.wanted(t)) { const r = this.rank(t.i, t.j); if (r < best) { best = r; tile = t; } }
     if (!tile) return;
     const t = tile; this.painting.add(t);
-    this.fetcher.pictures(t).then(p => { if (this.wanted(t)) Object.assign(t, p); else p.aerial?.close(); }, (e: unknown) => console.warn('pictures', t.i, t.j, e)).finally(() => this.painting.delete(t));
+    this.fetcher.pictures(t).then(p => { if (this.wanted(t)) { Object.assign(t, p); this.onPictures(t); } else p.aerial?.close(); }, (e: unknown) => console.warn('pictures', t.i, t.j, e)).finally(() => this.painting.delete(t));
   }
 
   /** Takes the picture of a tile away; the world keeps knowing it. */

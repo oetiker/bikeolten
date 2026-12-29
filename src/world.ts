@@ -13,6 +13,7 @@ import { portalWall } from './portals';
 import { linkDepth } from './hammer';
 import { terrace, terraceWall } from './school-terrace';
 import { guardFurniture, quayFloor, thingWall } from './things';
+import { guardStation, stationDeck, stationWall } from './trimbach-station';
 import { bankLevel, bridgeTile, bridgeWall } from './woodbridge';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
@@ -137,7 +138,7 @@ export class World {
   // Tiles by place: looked up thousands of times a frame.
   private gi: number; private gj: number; private gw: number; private gh: number; private grid: (Tile | undefined)[]; private known: Uint8Array;
   private bins: Cells; private decks: (DeckSegment[] | undefined)[]; private plates: (Deck[] | undefined)[];
-  private names: Sorted; private named: { x: Float64Array; y: Float64Array; z: Float64Array; n: string[] };
+  private names: Sorted; private named: { x: Float32Array; y: Float32Array; z: Float32Array; n: string[] };
   private wide: Cells; private points: Sorted; private pointRoad: Int32Array; private pointAt: Int32Array;
 
   constructor(town: TownFile) {
@@ -149,19 +150,28 @@ export class World {
     this.grid = new Array<Tile | undefined>(this.gw * this.gh).fill(undefined); this.known = new Uint8Array(this.gw * this.gh);
     for (const [i, j] of data.tiles) this.known[(j - this.gj) * this.gw + i - this.gi] = 1;
     for (const r of data.roads) if (r.t && data.tunnels?.[r.t - 1].open) { delete r.t; r.below = true; }
-    this.bores = new Bores(data.tunnels ?? [], this.minX, this.minZ, this.maxX, this.maxZ, (x, z) => this.terrain(x, z));
+    this.bores = new Bores(data.tunnels ?? [], this.minX, this.minZ, (x, z) => this.terrain(x, z));
     this.bins = new Cells(data.box, BIN); this.decks = new Array(this.bins.count).fill(undefined); this.plates = new Array(this.bins.count).fill(undefined);
     for (const b of data.bridges) if (b.k !== 'rail') this.addDeck(b);
     for (const d of data.decks) this.addPlate(d);
+    ({ names: this.names, named: this.named } = this.listNames()); ({ wide: this.wide, points: this.points, pointRoad: this.pointRoad, pointAt: this.pointAt } = this.listPoints());
+  }
+
+  // Lists for building stand in functions of their own: what the constructor makes beside a function that stays is never freed.
+  private listNames() {
+    const { data } = this;
     const alte = data.decks.filter(d => d.k === 'alte').map(d => ({ n: d.n, p: d.h.flatMap((h, i) => [d.o[0] + d.o[2] * (d.s + i * d.step), h, d.o[1] + d.o[3] * (d.s + i * d.step)]) }));
     const x: number[] = [], y: number[] = [], z: number[] = [], n: string[] = [];
     for (const r of [...data.roads, ...data.bridges, ...alte]) if (r.n) for (let i = 0; i < r.p.length; i += 6) { x.push(r.p[i]); y.push(r.p[i + 1]); z.push(r.p[i + 2]); n.push(r.n); }
-    this.named = { x: Float64Array.from(x), y: Float64Array.from(y), z: Float64Array.from(z), n };
-    this.names = new Sorted(this.bins.count, x.map((v, i) => this.bins.at(v, z[i])));
+    return { named: { x: Float32Array.from(x), y: Float32Array.from(y), z: Float32Array.from(z), n }, names: new Sorted(this.bins.count, x.map((v, i) => this.bins.at(v, z[i]))) };
+  }
+
+  private listPoints() {
+    const { data } = this, wide = new Cells(data.box, WIDE);
     // Points where one can be put on the street; the last one of a line has no direction.
-    const road: number[] = [], at: number[] = [], cell: number[] = []; this.wide = new Cells(data.box, WIDE);
-    data.roads.forEach((r, k) => { if (r.k !== 'steps') for (let i = 0; i + 5 < r.p.length; i += 3) if (this.rideable(r.p[i], r.p[i + 2], 30)) { road.push(k); at.push(i); cell.push(this.wide.at(r.p[i], r.p[i + 2])); } });
-    this.pointRoad = Int32Array.from(road); this.pointAt = Int32Array.from(at); this.points = new Sorted(this.wide.count, cell);
+    const road: number[] = [], at: number[] = [], cell: number[] = [];
+    data.roads.forEach((r, k) => { if (r.k !== 'steps') for (let i = 0; i + 5 < r.p.length; i += 3) if (this.rideable(r.p[i], r.p[i + 2], 30)) { road.push(k); at.push(i); cell.push(wide.at(r.p[i], r.p[i + 2])); } });
+    return { wide, pointRoad: Int32Array.from(road), pointAt: Int32Array.from(at), points: new Sorted(wide.count, cell) };
   }
 
   /** An array of town.bin. */
@@ -179,7 +189,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -253,6 +263,7 @@ export class World {
     }
     const school = terrace(x, z, limit); if (school !== null && (best === null || school > best)) best = school;
     const quay = quayFloor(x, z, limit, this.surveyed); if (quay !== null && (best === null || quay > best)) best = quay;
+    const stop = stationDeck(x, z); if (stop !== null && stop <= limit && (best === null || stop > best)) best = stop;
     const roof = this.bores.roof(x, z); if (roof !== null && roof <= limit && (best === null || roof > best)) best = roof;
     return best;
   }
@@ -266,7 +277,7 @@ export class World {
 
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
-    const wall = thingWall(x, z, y) ?? portalWall(x, z, y) ?? terraceWall(x, z, y) ?? bridgeWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
+    const wall = thingWall(x, z, y) ?? portalWall(x, z, y) ?? terraceWall(x, z, y) ?? bridgeWall(x, z, y) ?? stationWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
     const t = this.tile(x, z); if (!t) return true;
     const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;

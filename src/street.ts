@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { device, once } from './device';
 import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
+import { arch, isArch, slim } from './bridges';
 import { HILLSIDE, hausmatt, isHausmatt, mastsIn } from './portals';
 import { covered, painted } from './markings';
 import { less } from './snow';
@@ -117,7 +118,7 @@ export class Street implements Layer {
     this.rails = through(data.rails, r => r.p, 4);
     for (const b of data.bridges) this.span(b.p.filter((_, i) => i % 3 !== 1), b.w / 2, { draw: s => this.bridge(b, s), material: this.solid, shadow: true });
     for (const d of data.decks) if (isHausmatt(d)) this.span([...d.ring, ...HILLSIDE], 0, { *draw(s) { hausmatt(world, d, s); }, material: concrete(), shadow: true });
-    else if (!d.own) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
+    else if (!d.own) this.span([...d.ring, d.ring[0], d.ring[1], ...d.piers.flat()], 0, { draw: isArch(d) ? (s, pace) => this.arched(world, d, s, pace) : (s, pace) => this.body(world, d, s, pace), material: this.solid, shadow: true, dense: d.roof !== null });
     this.pools = this.kinds();
   }
 
@@ -258,6 +259,8 @@ export class Street implements Layer {
       if (y - t > 2.5) s.box(x, t - 2, y - 0.4, z, dx, dz, 0.9, b.w / 2 - 0.4, paint(0x9c978c));
     }
   }
+
+  private *arched(world: World, d: Deck, s: Strips, pace: Pace): Generator<void> { yield* this.body(world, slim(d), s, pace); yield* arch(world, d, s, pace); }
 
   /** Everything of a surveyed bridge except its street, which src/ground.ts draws. */
   private *body(world: World, d: Deck, s: Strips, pace: Pace): Generator<void> {

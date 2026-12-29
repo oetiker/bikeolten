@@ -1,6 +1,6 @@
 # Velo Olten
 
-Ride a bike through Olten in the browser: station, Bahnhofbrücke, Alte Brücke, old town and beyond (about 1.6 x 1.5 km).
+Ride a bike through all of Olten and Trimbach in the browser, up to the borders of the two communes (about 5 x 8 km): station, Bahnhofbrücke, Alte Brücke, old town, the slopes of the Hauenstein, the Säli and the south-west.
 Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 
     pnpm install
@@ -20,8 +20,9 @@ The generated city (`public/world/`) is ready to use. To rebuild it from the ope
 
 The world comes in tiles of 256 m: `public/world/town.bin` once, `public/world/t/` around the rider; [docs/tiles.md](docs/tiles.md) describes the files.
 `far.bin` holds the town as it looks from afar (houses as boxes, trees, a computed picture of the ground); `tools/far.py <folder>` makes it anew by itself.
-`tools/check_tiles.py` compares them with an older world. `build_world.py --area whole --out <folder>` builds all of Olten and Trimbach, still in a rough form
-(150 s, 7.6 GB of memory); `?world=<folder>` opens such a folder in the development server.
+`tools/check_tiles.py` compares them with an older world. The published world is all of Olten and Trimbach: `build_world.py --area whole --out public/world`
+(5 minutes, 7.6 GB of memory; run `tools/markings.py` afterwards). Without `--area` only the middle of Olten, the area of the first version, is built, which is quicker for trying things out; `?world=<folder>` opens such a folder in the development server.
+On phones the small parts of hand-made buildings far away lie packed in memory (`src/fine.ts`) and come back before one is near enough to see them.
 `tools/town_map.py <folder>` is its last step and also runs alone: picture for the map, names of districts, border of the two communes.
 
 ## Streets and bridges
@@ -86,9 +87,9 @@ with its plan `src/laendiweg-plan.json`, which `tools/quay.py` reads as well to 
 ## Churches
 
 `src/churches.ts` draws churches outside the centre that come and go with their tile, so they cost nothing elsewhere: Friedenskirche with its parish house (`src/church-frieden.ts`), Marienkirche (`src/church-marien.ts`) and Pauluskirche with its
-rideable terrace floor and bell frame (`src/church-paulus.ts`). The two churches of Trimbach are prepared there and in `tools/facades.json`, but stand outside today's area. Outline and heights are surveyed, the rest is read from photos;
+rideable terrace floor and bell frame (`src/church-paulus.ts`). The two churches of Trimbach are drawn there too (see Trimbach below). Outline and heights are surveyed, the rest is read from photos;
 the sides no photo shows are guessed. `tools/churches_solid.json` tells the build what is open below a roof and what stops the bike; it changes together with these files. `src/church-roofs.ts` keeps the camera below low roofs and opens the forecourts on the device `safe`, which does not draw what stands there.
-The Friedenskirche reaches 9 m over the edge of today's area; `OVER_EDGE` in `build_world.py` keeps it.
+The Friedenskirche reaches 9 m over the edge of the first version; `OVER_EDGE` in `build_world.py` keeps it in a world of the middle alone.
 
 `src/clock.ts` has one time for each of the four times of the day (08:36, 13:18, 19:12, 22:48); all clocks with moving hands ask there: Stadtturm, tower of the station, churches.
 
@@ -96,7 +97,13 @@ The Friedenskirche reaches 9 m over the edge of today's area; `OVER_EDGE` in `bu
 
 `src/town-signs.ts` puts signs with the name of the town where streets reach the border of the communes and where Olten and Trimbach meet, in the form of the Swiss rules (white on blue on main roads,
 black on white elsewhere). Places and names are in `src/town-signs.json`, written by `tools/town_signs.py <folder of the whole world>`; its table lists the crossings.
-In the published area stand two, at Baslerstrasse and Amthausquai. The names come from OpenStreetMap, the spots beside the roadway are found by rule, not surveyed.
+Thirty stand in the whole area. The names come from OpenStreetMap, the spots beside the roadway are found by rule, not surveyed.
+
+## Trimbach
+
+`src/trimbach-station.ts` draws the railway station (platform, waiting house, shelter, clock, crossing) and closes the edge of the platform for the bike; `src/trimbach-plan.json` holds its sizes, read from a photo and the
+official survey, and `tools/trimbach_station.py` gives them to the build (ground, street, masks). `src/churches.ts` draws the reformed church and St. Mauritius; they come with their tile, further away far.bin shows nave and tower.
+In a world of the middle of Olten alone nothing of this is drawn.
 
 ## Traffic lights
 `src/signals.ts` runs the lights: cars, cyclists and people on foot obey them, whoever plays gets a friendly remark for riding over red. `src/signals.json`, written by
