@@ -22,6 +22,7 @@ import { Riversouth } from './riversouth';
 import { Life } from './life';
 import { light } from './glass';
 import { Nature } from './nature';
+import { Parking } from './parking';
 import { plants } from './plants';
 import { Post } from './post';
 import { SEASONS, current, onSeason, setSeason, type Season } from './season';
@@ -63,9 +64,9 @@ async function main() {
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
-  const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far, townSigns]);
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
+  const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, life.layer, ground.far, townSigns]);
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
@@ -234,7 +235,7 @@ async function main() {
     }
     if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
-    contact.update(bike, world); snow.update(dt, camera.position, playing ? bike : null);
+    contact.update(bike, world); parking.update(camera); snow.update(dt, camera.position, playing ? bike : null);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, bike.position, bike.heading, bike.speed, camera);
     post.render(scene, camera);
@@ -245,7 +246,7 @@ async function main() {
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
-  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Raben', crows.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
+  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
   let since = 0, frames = 0, pace = 0, ridden = 0, turns = 0;
   const line = () => `${Math.round(memory.reduce((n, m) => n + m[1], 0))} MB, ${pace} Bilder/s, Punkte x${ratio.toFixed(2)}, q${post.level}, ${tiles.count} Kacheln`;
@@ -264,7 +265,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

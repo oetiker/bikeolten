@@ -3,6 +3,7 @@
  * shop fronts, arches, gutters. A building gets this treatment when its entry in tools/facades.json has "detail": true;
  * all measures come from the wall faces of the generated city and from the entry's `Look`.
  */
+import { built } from './bays';
 import * as THREE from 'three';
 import { device, once } from './device';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -294,7 +295,7 @@ export class Facades {
       // The outside is the side with more open air, as in tools/build_world.py.
       let score = 0;
       for (const d of [0.9, 1.7, 2.6]) for (const a of [-0.3, 0, 0.3]) for (const e of [1, -1])
-        if (world.blocked(cx + dx * a * width - dz * d * e, cz + dz * a * width + dx * d * e)) score -= e;
+        if (built(world, cx + dx * a * width - dz * d * e, cz + dz * a * width + dx * d * e)) score -= e;
       // Walls between houses are shut on both sides; there only the house itself can tell its inside.
       const own = Math.abs(score) < 5 && this.outside(raw & 0x7fff, key, cx, cz, dx, dz, width, footY, (top - foot) / 100);
       const e = own || (score >= 0 ? 1 : -1), nx = -dz * e, nz = dx * e, rx = nz, rz = -nx, same = rx * dx + rz * dz > 0;
@@ -402,7 +403,7 @@ export class Facades {
       if (best.length < 5) continue;
       const a = best[0] - part.a < 0.3 ? part.a : best[0], b = part.b - best[best.length - 1] < 0.45 ? part.b : best[best.length - 1];
       const mid = f.at((a + b) / 2, 0, 0); let gap = 3;
-      while (gap < 40 && !this.world.blocked(mid[0] + f.n[0] * gap, mid[2] + f.n[1] * gap)) gap += 0.5;
+      while (gap < 40 && !built(this.world, mid[0] + f.n[0] * gap, mid[2] + f.n[1] * gap)) gap += 0.5;
       gaps.set(part, gap);
       this.openings(face, part, a, b, gap, holes, ground);
     }

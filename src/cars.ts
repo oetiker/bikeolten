@@ -511,6 +511,17 @@ uniform vec3 wallSun, wallSoft; uniform float night, rich, dark;
 uniform sampler2D skin, what; uniform vec4 viewA, viewB, room, seats; uniform vec4 bounds, axles;
 varying vec3 vAt, vLocal, vEye; varying vec2 vPlate; flat varying float vPart; flat varying vec4 vPaint, vState; flat varying float vOpen;
 float ch(float n){ return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
+#ifdef PARKED
+  #define LIT 0.
+  #define SEATS 16.
+  #define DRIVER false
+  #define SPOKES ${device.kind === 'full' ? '9.' : '0.'} // where src/parking.ts draws the form with plain wheels
+#else
+  #define LIT max(dark, vCave.x)
+  #define SEATS 45.
+  #define DRIVER true
+  #define SPOKES 24.
+#endif
 
 /** What a car sees around it: road, a ragged row of houses and the sky above. In the open the row is low and far away. */
 vec3 surroundings(vec3 d, float rough){
@@ -574,7 +585,7 @@ vec3 cabin(vec3 o, vec3 d){
     float x = (k & 1) == 0 ? .36 : -.36, z = k > 1 ? back - .84 : back; if (z < room.w + .1) continue;
     THING(vec3(x, sit + .33, z - .05), vec3(.25, .36, .09), cloth)
     THING(vec3(x, sit + .755, z - .12), vec3(.115, .08, .05), cloth)
-    if (k == 0 || (k == 1 && ch(seed + 5.) > .72)) {
+    if (DRIVER && (k == 0 || (k == 1 && ch(seed + 5.) > .72))) {
       float f = float(k) * 3.; vec3 skin = mix(vec3(.62, .4, .29), vec3(.2, .11, .07), pow(ch(seed + 7. + f), 2.)), hair = mix(vec3(.05, .035, .025), vec3(.42, .36, .3), step(.6, ch(seed + 8. + f)));
       vec3 coat = .05 + .3 * mix(vec3(ch(seed + 9. + f)), vec3(ch(seed + 9.5 + f), ch(seed + 10. + f), ch(seed + 11. + f)), .4);
       THING(vec3(x, sit + .32, z + .1), vec3(.215, .33, .13), coat)
@@ -589,9 +600,10 @@ vec3 cabin(vec3 o, vec3 d){
   return col + vec3(.02, .05, .09) * dark * .3 * smoothstep(.3, .0, abs(o.y + d.y * best - seats.z)) * step(seats.w - .3, o.z + d.z * best);
 }`;
 
-function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
-  const s = shape.s, [skin, what] = picture.textures(), van = s.kind === 'van', bus = s.kind === 'bus', zf = shape.zf;
-  const m = new THREE.MeshStandardMaterial();
+/** `parked`: nobody inside, lamps off, blank plates, wheels that do not roll, and snow that lies as on everything that stands. */
+function material(shape: Shape, picture: Picture, [skin, what]: THREE.Texture[], parked: boolean): THREE.MeshStandardMaterial {
+  const s = shape.s, van = s.kind === 'van', bus = s.kind === 'bus', zf = shape.zf;
+  const m = new THREE.MeshStandardMaterial(); if (parked) m.defines = { ...m.defines, PARKED: '', SNOW: '0.' };
   const tall = picture.tall, uniforms = {
     ...light, dark, skin: { value: skin }, what: { value: what },
     // Scale and origin of the four views in the picture; see Picture.view.
@@ -605,7 +617,12 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
   m.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', /* glsl */`#include <common>
-      attribute float part; attribute vec2 plate; attribute vec4 paint, state; attribute vec2 cave; varying vec2 vCave; attribute float open; uniform vec4 axles;
+      attribute float part; attribute vec2 plate; attribute vec4 paint, state; varying vec2 vCave; uniform vec4 axles;
+      #ifdef PARKED
+        uniform vec4 snowfall; const vec2 cave = vec2(0.); const float open = .6;
+      #else
+        attribute vec2 cave; attribute float open;
+      #endif
       varying vec3 vAt, vLocal, vEye; varying vec2 vPlate; flat varying float vPart; flat varying vec4 vPaint, vState; flat varying float vOpen;
       vec3 turned(vec3 v, float roll, float steer){ float s = sin(roll), c = cos(roll); v = vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z); s = sin(steer); c = cos(steer); return vec3(c * v.x + s * v.z, v.y, c * v.z - s * v.x); }`)
       .replace('#include <beginnormal_vertex>', /* glsl */`#include <beginnormal_vertex>
@@ -613,7 +630,7 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
       vec3 hub = vec3(sign(position.x) * axles.w, axles.z, axle < 1.5 ? axles.x : axles.y);
       if (axle > .5) { objectNormal = turned(objectNormal, state.y, axle < 1.5 ? state.x : 0.); vAt = position - hub; }
       vEye = (cameraPosition - instanceMatrix[3].xyz) * mat3(instanceMatrix);`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n if (axle > .5) transformed = hub + turned(position - hub, state.y, axle < 1.5 ? state.x : 0.);');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n if (axle > .5) transformed = hub + turned(position - hub, state.y, axle < 1.5 ? state.x : 0.);\n#ifdef PARKED\n if (part < 1.5) transformed.y += .06 * snowfall.x * smoothstep(.55, .95, normal.y);\n#endif');
     const lookup = 'vec4 envMapColor = textureLod( envMap, envMapRotation * reflectVec, roughnessToMip( roughness ) );', ibl = THREE.ShaderChunk.envmap_physical_pars_fragment;
     if (!ibl.includes(lookup)) console.warn('three.js changed its reflections; see src/cars.ts');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n varying vec2 vCave; vec3 transformDirection_(vec3 d);\n${CAR}`)
@@ -637,9 +654,12 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
           vec4 a; vec3 b; picture(a, b); float l = dot(a.rgb, vec3(.33));
           c = c * (1. - a.a) + a.rgb; metal *= 1. - a.a;
           float plain = step(.95, a.a) * smoothstep(.009, .012, l) * (1. - smoothstep(.02, .026, l)); coat = 1. - plain; rough = mix(rough, .75, plain);
-          shine += (bounds.z > .5 ? a.rgb : vec3(1., .96, .88)) * b.g * (.55 * (1. - night) + 7. * max(dark, vCave.x)) + vec3(1., .035, .02) * b.b * b.b * (.05 + 1.1 * max(dark, vCave.x) + 1.7 * vState.z);
+          #ifdef PARKED
+          b.gb *= vec2(.5, .3) * (1. - night);
+          #endif
+          shine += (bounds.z > .5 ? a.rgb : vec3(1., .96, .88)) * b.g * (.55 * (1. - night) + 7. * LIT) + vec3(1., .035, .02) * b.b * b.b * (.05 + 1.1 * LIT + 1.7 * vState.z);
           if (b.r > .01) {
-            vec3 in_ = far_ < 45. && rich > .5 ? cabin(vAt, normalize(vAt - vEye)) : vec3(.05, .055, .06) * wallSoft + (bounds.z > .5 ? vec3(.5, .5, .46) * dark * .6 : vec3(0.));
+            vec3 in_ = far_ < SEATS && rich > .5 ? cabin(vAt, normalize(vAt - vEye)) : vec3(.05, .055, .06) * wallSoft + (bounds.z > .5 ? vec3(.5, .5, .46) * dark * .6 : vec3(0.));
             float tint = bounds.z > .5 ? .8 : vAt.z < bounds.w - .05 && vPaint.a > .2 ? .38 : .72;
             c *= 1. - b.r; shine += in_ * tint * b.r; rough = mix(rough, 1., b.r); metal *= 1. - b.r;
           }
@@ -655,11 +675,21 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
         } else if (vPart < 4.5) {
           float r = length(vAt.yz) / axles.z, g = atan(vAt.y, vAt.z); c = mix(vec3(.42, .43, .45), vec3(.09, .092, .1), step(.8, ch(vState.w))); rough = .32; metal = .75; coat = .3;
           if (bounds.y > .5 || bounds.z > .5) { c = vec3(.3); metal = .3; rough = .5; vec2 q = vec2(fract(g / 6.2832 * 10.) - .5, r - .47) * vec2(.295, 1.); c *= 1. - .92 * smoothstep(.042, .034, length(q)); q = vec2(fract(g / 6.2832 * 8.) - .5, r - .19) * vec2(.15, 1.); c *= 1. - .5 * smoothstep(.02, .015, length(q)); }
-          else if (far_ > 24.) c *= mix(.16, 1., max(smoothstep(.16, .24, abs(fract(g / 6.2832 * 5.) - .5)), max(step(r, .2), step(.62, r)))); // spokes from afar
+          else if (far_ > SPOKES) c *= mix(.16, 1., max(smoothstep(.16, .24, abs(fract(g / 6.2832 * 5.) - .5)), max(step(r, .2), step(.62, r)))); // spokes from afar
         } else if (vPart < 5.5) { c = vec3(.008); rough = 1.; coat = 0.; metal = 0.; }
+        #ifdef PARKED
+        else if (vPart < 6.5) { c = vec3(.62); rough = .5; coat = .3; metal = 0.; }
+        #endif
         else if (vPart < 6.5) { c = texture2D(skin, (vec2(1922. + vPlate.x * 124., 608. + vPlate.y * 106.)) / vec2(2048., viewB.w)).rgb; rough = .4; coat = .3; metal = 0.; shine = c * dark * .22 * step(vLocal.z, 0.); }
         else if (vPart < 7.5) { c = vec3(.02); mirror = 1.; }
         else if (vPart > 8.5) { c = vec3(.12, .004, .004); metal = 0.; shine = vec3(1., .03, .02) * vState.z * 1.8; }
+        #ifdef PARKED
+        // Snow on bonnet, roof and boot, in a rim on the panes, and none on the sides.
+        if (snowfall.x > 0. && vPart < 1.5) {
+          vec2 q = vAt.xz + vState.w; float n = far_ > 60. ? .5 : snowNoise(q * 2.3) * .6 + snowNoise(q * 9.) * .4, lies = snowfall.x * smoothstep(.42, .62, vLocal.y + (n - .5) * .3);
+          c = mix(c, SNOW_WHITE * (.94 + .1 * n), lies); rough = mix(rough, .95, lies); coat *= 1. - lies; metal *= 1. - lies; shine *= 1. - lies;
+        }
+        #endif
         diffuseColor.rgb = c;
       }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metal;')
@@ -682,9 +712,31 @@ function material(shape: Shape, picture: Picture): THREE.MeshStandardMaterial {
 // ------------------------------------------------------------------------------------------------------------ traffic
 
 /** Paints as seen on Swiss roads: mostly white, grey and black. Colour, how metallic, share. */
-const PAINTS: [color: number, metallic: number, share: number][] = [
+export const PAINTS: [color: number, metallic: number, share: number][] = [
   [0xe9eae8, 0, 22], [0x8d9296, 1, 13], [0x54595e, 1, 14], [0x15171a, 1, 14], [0x0c0d0e, 0, 8], [0xb9bdbf, 1, 9], [0x1d3557, 1, 6], [0x3d5f86, 1, 4], [0x8f1a1d, 1, 4], [0xa81c1c, 0, 2], [0x4a5145, 1, 2], [0x9b8f7c, 1, 2],
 ];
+
+/** One type of car. Moving and parked ones share its shapes and pictures on the graphics card. */
+export interface Model { readonly spec: Spec; readonly shape: Shape; look(parked: boolean): THREE.MeshStandardMaterial; geometry(detail: number): THREE.BufferGeometry }
+let made: Model[] | null = null;
+/** All types, the bus last; made once. `geometry` gives a new one that shares its buffers and has room for attributes of its own. */
+export function models(): Model[] {
+  return made ??= SPECS.map(spec => {
+    const shape = new Shape(spec), picture = paintCar(shape), textures = picture.textures(), full: THREE.BufferGeometry[] = [];
+    return { spec, shape, look: parked => material(shape, picture, textures, parked), geometry: detail => {
+      let from = full[detail]; if (!from) { from = full[detail] = geometry(shape, detail); from.computeBoundingSphere(); } // now: the corners are given away after the upload (src/device.ts)
+      const g = new THREE.BufferGeometry(); g.boundingSphere = from.boundingSphere; for (const name of ['position', 'normal', 'part', 'plate']) g.setAttribute(name, from.getAttribute(name)); return g.setIndex(from.index);
+    } };
+  });
+}
+
+/** Soft shade below cars: one flat piece for each, `size` holds half width and half length. */
+export function shade(count: number, size: THREE.InstancedBufferAttribute): THREE.InstancedMesh {
+  const o = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).setAttribute('size', size), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+    vertexShader: 'attribute vec2 size; varying vec2 p, s; void main(){ s = size; p = position.xz * 2. * (size + .45); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p.x, .012, p.y, 1.); }',
+    fragmentShader: /* glsl */`varying vec2 p, s; void main(){ vec2 q = abs(p) - s + vec2(.32, .4); float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.); gl_FragColor = vec4(0., 0., 0., .74 * smoothstep(.62, -.25, d)); }` }), count);
+  o.frustumCulled = false; o.renderOrder = 1; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return o;
+}
 
 interface Vehicle { type: number; slot: number; x: number; z: number; y: number; heading: number; pitch: number; speed: number; steer: number; roll: number; brake: number; open: number; openTo: number; paint: THREE.Color; metallic: number; seed: number }
 interface Kind { shape: Shape; meshes: THREE.InstancedMesh[]; paint: THREE.InstancedBufferAttribute[]; state: THREE.InstancedBufferAttribute[]; open: THREE.InstancedBufferAttribute[]; cave: THREE.InstancedBufferAttribute[] }
@@ -704,10 +756,10 @@ export class Traffic {
       let r = rnd() * total; const p = PAINTS.find(q => (r -= q[2]) < 0) ?? PAINTS[0], white = type === 5 || (type === 4 && rnd() < 0.75);
       return { type, slot: 0, x: 1e4, z: 1e4, y: 0, heading: 0, pitch: 0, speed: 0, steer: 0, roll: rnd() * 6, brake: 0, open: 0.5, openTo: 0.5, paint: new THREE.Color(white ? 0xe9eae8 : p[0]), metallic: white ? 0 : p[1], seed: Math.floor(rnd() * 900) + 1 };
     });
-    this.kinds = SPECS.map((spec, t) => {
-      const shape = new Shape(spec), look = material(shape, paintCar(shape)), n = Math.max(1, this.all.filter(c => c.type === t).length), k: Kind = { shape, meshes: [], paint: [], state: [], open: [], cave: [] };
+    this.kinds = models().map((model, t) => {
+      const { shape } = model, look = model.look(false), n = Math.max(1, this.all.filter(c => c.type === t).length), k: Kind = { shape, meshes: [], paint: [], state: [], open: [], cave: [] };
       for (let d = 0; d < 3; d++) {
-        const g = geometry(shape, d), mesh = new THREE.InstancedMesh(g, look, n), attribute = (name: string, size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; };
+        const g = model.geometry(d), mesh = new THREE.InstancedMesh(g, look, n), attribute = (name: string, size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; };
         k.paint.push(attribute('paint', 4)); k.state.push(attribute('state', 4)); k.open.push(attribute('open', 1)); k.cave.push(attribute('cave', 2));
         mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         k.meshes.push(mesh); this.group.add(mesh);
@@ -723,11 +775,8 @@ export class Traffic {
       lampF.setXYZ(i, s.W * (s.kind === 'bus' ? 0.78 : 0.76), s.lampY, s.L / 2 - 0.1); lampR.setXYZ(i, s.W * (s.kind === 'van' ? 0.95 : 0.8), s.kind === 'van' ? 1.3 : s.kind === 'bus' ? 0.95 : shape.belt(-shape.zf) - 0.09, -s.L / 2 + 0.12);
     });
     const depth = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }, fog = THREE.UniformsUtils.clone(THREE.UniformsLib.fog);
-    const make = (g: THREE.BufferGeometry, material: THREE.ShaderMaterial, order: number) => { const o = new THREE.InstancedMesh(g, material, count); o.frustumCulled = false; o.renderOrder = order; if (this.below) o.instanceMatrix = this.below.instanceMatrix; this.group.add(o); return o; };
-    this.below = make(flat(1, 1, 0).setAttribute('size', size), new THREE.ShaderMaterial({ ...depth,
-      vertexShader: 'attribute vec2 size; varying vec2 p, s; void main(){ s = size; p = position.xz * 2. * (size + .45); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p.x, .012, p.y, 1.); }',
-      fragmentShader: /* glsl */`varying vec2 p, s; void main(){ vec2 q = abs(p) - s + vec2(.32, .4); float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.); gl_FragColor = vec4(0., 0., 0., .74 * smoothstep(.62, -.25, d)); }` }), 1);
-    this.below.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const make = (g: THREE.BufferGeometry, material: THREE.ShaderMaterial, order: number) => { const o = new THREE.InstancedMesh(g, material, count); o.frustumCulled = false; o.renderOrder = order; o.instanceMatrix = this.below.instanceMatrix; this.group.add(o); return o; };
+    this.below = shade(count, size); this.group.add(this.below);
     this.pool = make(flat(1, 1, 0).setAttribute('size', size), new THREE.ShaderMaterial({ ...depth, blending: THREE.AdditiveBlending, uniforms: { dark },
       vertexShader: 'attribute vec2 size; varying vec2 p; void main(){ p = vec2(position.x * 9., (position.z + .5) * 17.); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p.x, .03, size.y - .25 + p.y, 1.); }',
       // Two cones that run into each other, with the sharp upper edge of a dipped beam.

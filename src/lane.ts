@@ -2,6 +2,7 @@
  * The way of a car or bus through the town: right of the middle of the street, between kerb and traffic islands, round the corners in a
  * curve. It is worked out some way ahead, so that both axles can follow it exactly.
  */
+import { parked } from './bays';
 import type { Deck, Road, World } from './world';
 
 const REACH = 11, FINE = 0.25; // how far a cross-section looks to each side, and in which steps
@@ -31,7 +32,7 @@ export class Asphalt {
     this.decks = world.data.decks.map(d => { const x = d.ring.filter((_, i) => !(i & 1)), z = d.ring.filter((_, i) => i & 1); return { d, box: [Math.min(...x), Math.min(...z), Math.max(...x), Math.max(...z)] }; });
   }
 
-  /** Whether one can drive at a point `off` metres beside a street at height `y`: on asphalt, and not where the ground falls down a wall. */
+  /** Whether one can drive at a point `off` metres beside a street at height `y`: on asphalt, not where the ground falls down a wall, and not where a car is parked. */
   at(x: number, z: number, y: number, off = 0): boolean {
     const { world } = this;
     const q = world.bores.find(x, z); if (q && q.s > -1 && q.s < q.t.s[q.t.s.length - 1] + 1 && Math.abs(q.y - y) < 1) return q.v > -q.kl && q.v < q.kr; // in a tunnel the picture shows the hill above
@@ -39,7 +40,7 @@ export class Asphalt {
       const u = (t[i + 2] - t[i]) * (z - t[i + 1]) - (t[i + 3] - t[i + 1]) * (x - t[i]), v = (t[i + 4] - t[i + 2]) * (z - t[i + 3]) - (t[i + 5] - t[i + 3]) * (x - t[i + 2]), w = (t[i] - t[i + 4]) * (z - t[i + 5]) - (t[i + 1] - t[i + 5]) * (x - t[i + 4]);
       if ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0)) return kind === 0 || kind === 4;
     }
-    return (world.asphalt(x, z) || world.cobbled(x, z)) && Math.abs(world.terrain(x, z) - y) < 0.3 + 0.12 * Math.abs(off);
+    return (world.asphalt(x, z) || world.cobbled(x, z)) && Math.abs(world.terrain(x, z) - y) < 0.3 + 0.12 * Math.abs(off) && !parked(world, x, z, 0.15);
   }
 }
 

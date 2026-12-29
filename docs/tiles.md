@@ -34,7 +34,7 @@ of `far`), `width`, `height` (picture of 4 m), `ox`, `oz`, `squares`, `houses`. 
 | `houseEaves`, `houseRise`, `houseKind` | u1 | eaves in 0.25 m above `World.coarse`, ridge in 0.125 m above the eaves, 0 flat, 1 gable, 2 hip, 3 gable across, + 4 a neighbour's house that no tile has |
 | `houseWall`, `houseRoof` | u2 | colours as 5-6-5 bits, only for houses without the 4; the others borrow one |
 
-**Tile**: head = `i`, `j`, `buildings` [[wall, roof, style, front, look?], ...] of this tile, `objects` {kind: [[x, y, z, ...], ...]} and `signs` in absolute coordinates.
+**Tile**: head = `i`, `j`, `buildings` [[wall, roof, style, front, look?], ...] of this tile, `objects` {kind: [[x, y, z, ...], ...]} and `signs` in absolute coordinates. `parking`: [x, 0, z, heading, code], see `tools/parking.py`.
 | array | type | content |
 |---|---|---|
 | `height` | u2 | 131 x 131, cm above base. Sample (r, c) sits at x = 256 i + (c - 1 + 0.5) * 2, z likewise: one cell of the neighbours before, two behind. Coded: first `d = h - left neighbour`, then `d - d above`, modulo 65536; the reader sums up |

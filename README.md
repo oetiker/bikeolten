@@ -32,6 +32,7 @@ OpenStreetMap. `build_world.py` puts the two together:
 - `tools/survey.py` loads the survey and makes a deck of every bridge: outline, height profile, edges that end on land or in the air.
 - `tools/centre.py` moves every OpenStreetMap line to the middle of the surveyed street, at most 4 m, and measures the width at each point.
 - `tools/kerbs.py` finds the kerbs, lowered where a zebra or a line crosses, on traffic islands only for zebras and footways. They are for the eye only, the bike rolls over them.
+- `tools/parking.py` lays parking bays into the outlines of OpenStreetMap and the ground the survey calls "Parkplatz"; about 70 % of them hold a car, which is solid. The single bay, whether it is taken, and the car in it are made up (fixed by the place), only the outlines are real. `src/bays.ts` reads them, `src/parking.ts` draws the cars with the shapes of `src/cars.ts`, and the lines.
 - The houses keep the ground they were built on (`house_ground()`), so that streets can move without moving a front.
 - `RAMPS` in `build_world.py` lists bridges whose end the terrain model blurs, with the height read by hand.
 

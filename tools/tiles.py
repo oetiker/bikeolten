@@ -121,10 +121,11 @@ def coarse(a, box, step, far):
 
 
 def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, wall_info, wall_id, wall_party, roofs, roof_id, trees, planted, kerb,
-          objects, signs, arrays, core=CORE, tiles=None):
+          objects, signs, arrays, core=CORE, tiles=None, parked=None):
     """head: what town.bin carries besides `arrays`; `box` gives the extent. height u2 in cm, solid 0/1, masks: road, paved, green, ballast, sett,
     water, aerial: rows x cols x RGB. owner: for every entry of `buildings` the house it stands on (itself; a front of its own: its house).
     walls, roofs, trees: whole numbers of 0.05 m from ORIGIN / base (trees: + height in cm, negative for needles); kerb: 1/32 m, cm, mm.
+    parked: cells that are solid only because of a parked car, a tree beside them keeps its kind.
     tiles: which to write, all of the box if left out. Files of tiles that no longer exist are left alone, the list in town.bin counts."""
     global cut  # the processes below get it by forking
     x0, z0, x1, z1 = head["box"]
@@ -167,7 +168,8 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
     def blocked(x, z):
         c, r = np.floor((x - x0) / MASK).astype(int), np.floor((z - z0) / MASK).astype(int)
         inside = (c >= 0) & (r >= 0) & (c < solid.shape[1]) & (r < solid.shape[0])
-        return ~inside | (solid[r.clip(0, solid.shape[0] - 1), c.clip(0, solid.shape[1] - 1)] > 0)
+        r, c = r.clip(0, solid.shape[0] - 1), c.clip(0, solid.shape[1] - 1)
+        return ~inside | (solid[r, c] > 0) & (parked is None or ~parked[r, c])
 
     kind = tree_kinds(trees[:, 0] / 20, trees[:, 2] / 20, np.abs(trees[:, 3]) / 100, trees[:, 3] < 0, np.asarray(planted, bool), blocked)
     kind[np.asarray(planted) == 2] = STREET_TREE  # young trees

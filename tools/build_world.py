@@ -36,6 +36,7 @@ from swissbuildings import RAW, read_layer  # noqa: E402
 import bridges as plans  # noqa: E402
 from rails import Rails  # noqa: E402
 import hammer  # noqa: E402
+import parking  # noqa: E402
 import quay  # noqa: E402
 import tiles  # noqa: E402
 import town_map  # noqa: E402
@@ -1693,6 +1694,13 @@ finds.append(["Kantonsschule", "Viel Beton, viele Treppen. Auf die grosse Terras
 castle = lv95.transform(7.91885, 47.33502)
 back = np.load(os.path.join(RAW, "backdrop.npz"))
 
+# --- parked cars -----------------------------------------------------------------------
+parked = solid > 0
+objects["parking"] = parking.bays(RAW, survey.all, lv95, air, roads, [p[3] for p in prepared], tree_out, objects["zebra"], rails, _things,
+                                  solid, m_green, m_water, mask_tf, (E0, N0, E1, N1), OE, ON, area, dem, STEP)
+parked = (solid > 0) & ~parked
+log("parking", len(objects["parking"]), "bays,", sum(b[4] >> 7 & 1 for b in objects["parking"]), "taken")
+
 # --- write -----------------------------------------------------------------------------
 TOPS = [(SETT, sett), (ROAD, unary_union([survey.all["road"], survey.all["parking"]])), (PAVED, survey.all["pavement"]), (ISLAND, survey.all["island"]),
         (BALLAST, survey.all["rail"]), (YARD, area)]
@@ -1838,7 +1846,7 @@ if len(r):
     m_green[r, c] = np.maximum(m_green[r, c], bank)
     m_ballast[r, c] -= bank.astype(np.uint8)
     log("banks of the railway in green", round(float(bank.sum()) / 255 * MASK ** 2), "m2 of", round(float(len(r)) * MASK ** 2))
-tiles.write(OUT, head, height=((dem - BASE) * 100).round().astype("<u2"), solid=solid, masks=[m_road, m_paved, m_green, m_ballast, m_sett, m_water],
+tiles.write(OUT, head, height=((dem - BASE) * 100).round().astype("<u2"), solid=solid, parked=parked, masks=[m_road, m_paved, m_green, m_ballast, m_sett, m_water],
             aerial=np.moveaxis(air, 0, 2).astype(np.uint8), buildings=meta, owner=stands_on, walls=q3(wall_pos), wall_info=info_q,
             wall_id=wall_ids, wall_party=wall_info[:, 4] > 0, roofs=q3(roof_pos), roof_id=roof_ids, trees=tree_out[:, :4], planted=tree_out[:, 4],
             kerb=kerb_out.round().astype(int),  # x and z in 1/32 m, height in cm above BASE, lift in mm; 1000 more starts a new line
