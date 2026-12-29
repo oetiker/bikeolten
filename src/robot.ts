@@ -80,11 +80,11 @@ export async function robot(world: World, budget = 50, both = false): Promise<Ri
 
 /** Flood-fills from a point over everything rideable and lists the finds that cannot be reached. */
 export function unreachable(world: World, x0: number, z0: number): string[] {
-  const [minX, minZ, maxX, maxZ] = world.data.core, w = Math.floor(maxX - minX), h = Math.floor(maxZ - minZ), height = new Float32Array(w * h).fill(NaN);
+  const [minX, minZ, maxX, maxZ] = world.data.box, w = Math.floor(maxX - minX), h = Math.floor(maxZ - minZ), height = new Float32Array(w * h).fill(NaN);
   const at = (i: number) => [minX + (i % w) + 0.5, minZ + Math.floor(i / w) + 0.5];
-  const first = Math.floor(z0 - minZ) * w + Math.floor(x0 - minX), queue = [first];
+  const first = Math.floor(z0 - minZ) * w + Math.floor(x0 - minX), queue = new Uint32Array(w * h); let count = 1; queue[0] = first;
   height[first] = world.surface(x0, z0);
-  for (let q = 0; q < queue.length; q++) {
+  for (let q = 0; q < count; q++) {
     const i = queue[q];
     for (const j of [i - 1, i + 1, i - w, i + w]) {
       if (j < 0 || j >= w * h || Math.abs(i % w - j % w) > 1 || !Number.isNaN(height[j])) continue;
@@ -92,10 +92,10 @@ export function unreachable(world: World, x0: number, z0: number): string[] {
       if (!world.inside(x, z, 14) || world.blocked(x, z, height[i])) continue;
       const y = world.surface(x, z, height[i]);
       if (y - height[i] > 0.65 || height[i] - y > 0.9 || (world.inWater(x, z) && world.deck(x, z, y + 0.5) === null)) continue;
-      height[j] = y; queue.push(j);
+      height[j] = y; queue[count++] = j;
     }
   }
-  return world.data.finds.filter(([, , x, , z]) => x > minX && x < maxX && z > minZ && z < maxZ).filter(([, , x, y, z]) => {
+  return world.data.finds.filter(([, , x, y, z]) => {
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
       const v = height[Math.floor(z + dz - minZ) * w + Math.floor(x + dx - minX)];
       if (Math.hypot(dx, dz) < 3 && Math.abs(v - y) < 4) return false;

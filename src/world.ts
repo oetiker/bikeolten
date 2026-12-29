@@ -39,7 +39,8 @@ export interface Deck {
   /** Drawn by another file than src/street.ts. */
   own?: 1;
 }
-export type Find = [name: string, text: string, x: number, y: number, z: number];
+/** `tour`: 1 for the finds of the great tour, missing for those of the first round. */
+export type Find = [name: string, text: string, x: number, y: number, z: number, tour?: number];
 /** A front as seen in street photos; colours are 0xRRGGBB or -1 for none, ground is 0 windows, 1 shop, 2 arches. */
 export type Look = [storeys: number, bay: number, window: number, ground: number, shutter: number, frame: number, base: number, detail?: Detail];
 /** Present on fronts that are built as real geometry (src/facade.ts); see "detail" in tools/facades.json. */

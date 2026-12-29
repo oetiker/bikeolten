@@ -31,7 +31,7 @@
 </div>
 <section id="cover">
   <h1>Velo Olten</h1>
-  <p>Vom Bahnhof über die Aare in die Altstadt. Über zwanzig goldene Tannen warten.</p>
+  <p>Vom Bahnhof über die Aare in die Altstadt. Über vierzig goldene Tannen warten, auch in Trimbach und oben auf den Hügeln.</p>
   <button id="go" disabled>Lädt …</button>
   <div id="bar"><i></i></div>
 </section>
@@ -43,8 +43,10 @@
 <dialog id="help">
   <h2>So fährst du</h2>
   <dl id="keys"></dl>
-  <h2>Funde</h2>
-  <ol id="finds"></ol>
+  <h2>Stadtrunde <small id="findsCount"></small></h2>
+  <ol id="finds" class="finds"></ol>
+  <h2>Grosse Runde <small id="tourCount"></small></h2>
+  <ol id="tour" class="finds"></ol>
   <p class="small">Gebäude, Gelände, Brückenhöhen und Luftbild: © swisstopo. Formen der Strassen, Trottoirs und Brücken: <a href="https://geo.so.ch" target="_blank" rel="noopener">Amtliche Vermessung Kanton Solothurn</a>, Amt für Geoinformation, Stand Dezember 2026. Strassennamen und Verkehrswege, Bäume und Orte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL). 3D-Technik: Three.js. Fassaden der Altstadt und der Strassen darum herum: nach Strassenfotos von <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> (CC BY-SA) nachgezeichnet. Alle anderen Fassaden und die Ladenschilder sind erfunden. Angeregt von <a href="https://bikearoundnyc.com" target="_blank" rel="noopener">Bike Around NYC</a>.</p>
   <div class="end"><button data-close autofocus>Weiterfahren</button> <button id="again">Funde zurücksetzen</button></div>
 </dialog>

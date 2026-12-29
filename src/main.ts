@@ -83,8 +83,8 @@ async function main() {
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = less(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 }));
   const tree = model(piece(tube(0.09, 0.12, 0.5), 0xffc93c, 0, 0.25), ...[[0.75, 0.9, 0.85], [0.58, 0.8, 1.35], [0.4, 0.75, 1.85]].map(([r, h, y]) => piece(new THREE.ConeGeometry(r, h, 10), 0xffc93c, 0, y)));
-  // Laid over what lies behind, not added to it: before a bright sky the sum was a pure white mast. It fades towards its top.
-  const beam = new THREE.MeshBasicMaterial({ color: 0xffb52e, transparent: true, opacity: 0.7, vertexColors: true, depthWrite: false, side: THREE.DoubleSide }), shaft = new THREE.CylinderGeometry(0.5, 0.9, 40, 12, 4, true).translate(0, 20, 0);
+  // Laid over what lies behind, not added to it: before a bright sky the sum was a pure white mast. It fades towards its top. Only its outside is drawn, so a camera within it sees nothing of it.
+  const beam = new THREE.MeshBasicMaterial({ color: 0xffb52e, transparent: true, opacity: 0.85, vertexColors: true, depthWrite: false }), shaft = new THREE.CylinderGeometry(0.5, 0.9, 40, 12, 4, true).translate(0, 20, 0);
   shaft.setAttribute('color', new THREE.Float32BufferAttribute(Array.from(shaft.getAttribute('position').array).flatMap((y, i) => i % 3 === 1 ? [1, 1, 1, 1 - y / 40] : []), 4));
   const finds = world.data.finds.map(f => {
     const g = new THREE.Group(); g.position.set(f[2], f[3], f[4]);
@@ -159,7 +159,9 @@ async function main() {
   const begin = () => {
     if (playing) return;
     playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
-    ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
+    const outer = ui.open(true);
+    if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
+    else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
@@ -272,7 +274,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), bike.position.x, bike.position.z); }, world, tiles, bike, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

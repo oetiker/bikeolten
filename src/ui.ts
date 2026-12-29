@@ -47,13 +47,17 @@ export class Ui {
     }
   }
 
-  private count() { $('count').textContent = `🌲 ${this.found.size} / ${this.world.data.finds.length}`; }
+  private count() { const all = this.world.data.finds.length; $('count').textContent = `🌲 ${all - this.open()} / ${all}`; }
 
   collect(name: string, text: string) {
     this.found.add(name); this.save(); this.count();
-    const all = this.found.size === this.world.data.finds.length;
-    this.toast(name, all ? 'Das war die letzte goldene Tanne. Olten gehört dir!' : text, 5.5);
+    const open = this.open(), first = this.open(false), tour = this.world.data.finds.find(f => f[0] === name)?.[5];
+    if (!open) this.toast(name, 'Das war die letzte goldene Tanne. Olten und Trimbach gehören dir!', 8);
+    else if (!first && !tour) this.toast(name, `Die Stadtrunde ist komplett, Olten gehört dir! Auf der grossen Runde ${open > 1 ? `warten noch ${open} Tannen` : 'wartet noch eine Tanne'}.`, 8);
+    else this.toast(name, text, 5.5);
   }
+  /** Finds still to be made: of the first round (false), of the great tour (true), or of both. Stored names that no longer exist do not count. */
+  open(tour?: boolean) { return this.world.data.finds.filter(f => !this.found.has(f[0]) && (tour === undefined || !!f[5] === tour)).length; }
   reset() { this.found.clear(); this.save(); this.count(); }
   private save() { try { localStorage.setItem(STORE, JSON.stringify([...this.found])); } catch { /* private mode: finds last for this visit */ } }
 
@@ -69,7 +73,10 @@ export class Ui {
   }
 
   openHelp() {
-    $('finds').replaceChildren(...this.world.data.finds.map(([n]) => { const li = document.createElement('li'); li.textContent = (this.found.has(n) ? '🌲 ' : '') + n; if (!this.found.has(n)) li.className = 'open'; return li; }));
+    for (const [id, tour] of [['finds', false], ['tour', true]] as const) {
+      const of = this.world.data.finds.filter(f => !!f[5] === tour); $(id + 'Count').textContent = `${of.length - this.open(tour)} / ${of.length}`;
+      $(id).replaceChildren(...of.map(([n]) => { const li = document.createElement('li'); li.textContent = (this.found.has(n) ? '🌲 ' : '') + n; if (!this.found.has(n)) li.className = 'open'; return li; }));
+    }
     $<HTMLDialogElement>('help').showModal(); if (touching()) $('help').scrollTop = 0;
   }
 

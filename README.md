@@ -3,6 +3,11 @@
 Ride a bike through all of Olten and Trimbach in the browser, up to the borders of the two communes (about 5 x 8 km): station, Bahnhofbrücke, Alte Brücke, old town, the slopes of the Hauenstein, the Säli and the south-west.
 Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 
+- 654 km of streets and paths, with the real hills, houses, bridges and the river, on a computer or a phone.
+- Four times of the day, four seasons, snow and the fog of Olten, switched while riding.
+- Cars, trains, cyclists and people on foot, who obey the traffic lights.
+- 43 golden firs to find, a map, and signs with the names of the streets.
+
     pnpm install
     pnpm dev        # development server
     pnpm build      # static site in dist/, can be hosted anywhere
@@ -21,7 +26,7 @@ The generated city (`public/world/`) is ready to use. To rebuild it from the ope
 The world comes in tiles of 256 m: `public/world/town.bin` once, `public/world/t/` around the rider; [docs/tiles.md](docs/tiles.md) describes the files.
 `far.bin` holds the town as it looks from afar (houses as boxes, trees, a computed picture of the ground); `tools/far.py <folder>` makes it anew by itself.
 `tools/check_tiles.py` compares them with an older world. The published world is all of Olten and Trimbach: `build_world.py --area whole --out public/world`
-(5 minutes, 7.6 GB of memory; run `tools/markings.py` afterwards). Without `--area` only the middle of Olten, the area of the first version, is built, which is quicker for trying things out; `?world=<folder>` opens such a folder in the development server.
+(6 minutes, 7.6 GB of memory; run `tools/markings.py` afterwards). Without `--area` only the middle of Olten, the area of the first version, is built, which is quicker for trying things out; `?world=<folder>` opens such a folder in the development server.
 On phones the small parts of hand-made buildings far away lie packed in memory (`src/fine.ts`) and come back before one is near enough to see them.
 `tools/town_map.py <folder>` is its last step and also runs alone: picture for the map, names of districts, border of the two communes.
 
@@ -105,7 +110,15 @@ Thirty stand in the whole area. The names come from OpenStreetMap, the spots bes
 official survey, and `tools/trimbach_station.py` gives them to the build (ground, street, masks). `src/churches.ts` draws the reformed church and St. Mauritius; they come with their tile, further away far.bin shows nave and tower.
 In a world of the middle of Olten alone nothing of this is drawn.
 
+## Finds
+
+`FINDS` in `tools/build_world.py` is the first round (23 golden firs in Olten, two of them added below the list), `TOUR` the great tour (20 more, up to the Froburg, the Born and the bend of the Aare in the south).
+Those of the tour carry a 1 as sixth value in `town.bin`; the help window lists both rounds, and each has its own message at the end (`collect` in `src/ui.ts`).
+The browser remembers finds by name (`velo-olten-funde` in the local storage): a find that gets a new name is lost to everybody who has it. New ones can be added at any time.
+A text says only what the map data or a published source supports, or what one sees there.
+
 ## Traffic lights
+
 `src/signals.ts` runs the lights: cars, cyclists and people on foot obey them, whoever plays gets a friendly remark for riding over red. `src/signals.json`, written by
 `tools/signals.py` from `data/raw/osm/area.json`, holds the installations (stop lines, crossings, green times); no world build is needed. Places come from OpenStreetMap, the times are invented,
 arms and arrow plates at City-Kreuzung and Postkreuzung follow photographs. The state follows from the clock of the game alone. The posts find the kerb themselves.
@@ -119,9 +132,9 @@ The Stadtteilverbindung Hammer is still being built in reality; the game shows i
 build (ground, bridges, streets, collision), `src/hammer.ts` answers where floor, walls, ceiling and light are, `src/hammer-look.ts` draws it. Both sides read the same file, so that what one sees is what one rides on.
 Guessed: clear height, depth of the dip, the ground behind the bridge over the Gäustrasse. The stairs to the platforms are scenery.
 
-## Snow and seasons of the land
+## Seasons and snow
 
-`src/season.ts` holds the season as shared uniforms, `?season=winter&snow=1` sets the start. `src/snow.ts` adds snow to every `MeshStandardMaterial` in one place, by the normal;
+The game starts with the season chosen last, at first with that of the calendar; keys J and F or the menu change season and snow. `src/season.ts` holds the season as shared uniforms, `?season=winter&snow=1` sets the start. `src/snow.ts` adds snow to every `MeshStandardMaterial` in one place, by the normal;
 `less(material, share)` gives a material less or none (what moves, road markings, rails). The ground lays its own snow by its surfaces, and none below roofs and bridges: `shelter()` in `src/ground.ts`
 draws those into the unused fourth channel of the masks. For things that stand below a roof `ROOFED` in `src/snow.ts` lists the few places by hand.
 Lower sun, winter mist and the light of a snowy day are the tables `YEAR` and `WHITE` in `src/sky.ts`.
@@ -144,7 +157,7 @@ In the console of the development server:
 - `velo.look([x, z, height], [x, z, height])` looks from a fixed spot, `velo.look()` returns to the bike; `velo.quality(0..2)` sets the level.
 - `await velo.leaks()` renders the old town from all streets and lists walls that are seen from their inside.
 - Key I shows and copies a link to the spot where the bike stands, to point out faults.
-- `await velo.unreachable()` lists finds that cannot be reached from the current position.
+- `await velo.unreachable()` loads all tiles and lists finds that cannot be reached from the current position.
 
 ## Data
 

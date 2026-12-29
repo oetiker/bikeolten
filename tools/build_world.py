@@ -1905,10 +1905,33 @@ FINDS = [
     ("Platanen am Schäntzli", "Schatten, Kies und die Aare gleich daneben.", 47.34508, 7.90385),
     ("Toulouse", "Aufrecht auf grünem Stein, mit goldener Krone: der König von Olten.", 47.349729, 7.904301),
 ]
+# The great tour: the finds beyond the first round. They carry a 1 as sixth value. The game stores finds by name: never rename one, or it is lost to those who have it.
+TOUR = [
+    ("Kantonsspital", "Viel Glas und noch mehr Fenster. Schön, wenn man nur zum Velofahren herkommt.", 47.356619, 7.904671),
+    ("Badi", "Rutschbahnen in allen Farben. Fürs Velo gilt: Beckenrand beachten.", 47.347825, 7.903999),
+    ("Römermatte", "Mauern einer römischen Villa, ausgegraben 1961. Ein Veloständer war nicht dabei.", 47.351677, 7.892187),
+    ("Kiesgrube Olten SüdWest", "Früher Kies, heute vor allem Platz. Schatten bitte selber mitbringen.", 47.346404, 7.890567),
+    ("Schulhaus Kleinholz", "Schule ist hier seit August 2024. Wer klingelt, hat Pause.", 47.341837, 7.901247),
+    ("Skulpturenweg", "Eule, Jäger und Krokodil stehen in Wirklichkeit am Weg. Hier wacht eine Tanne.", 47.339898, 7.902633),
+    ("Ecce-Homo-Kapelle", "Im Quartier heisst sie Käppeli. Klein, aber bremsen lohnt sich.", 47.349479, 7.917632),
+    ("Gheidbrunnen", "Trinkwasser für alle, die es bis ins Gheid geschafft haben.", 47.343627, 7.887553),
+    ("Bahnhof Trimbach", "Ein kleiner Halt an der Linie durch den Hauenstein. Den Tunnel weiter oben gibt es seit 1858.", 47.366002, 7.904435),
+    ("Johanneskirche", "Die reformierte Kirche von Trimbach, eingeweiht 1951. Viel Wand, klare Kante.", 47.362559, 7.901652),
+    ("St. Mauritius", "Die römisch-katholische Kirche von Trimbach, halb versteckt hinter Bäumen.", 47.363502, 7.895200),
+    ("Stauwehr Winznau", "Seit 1917 wird die Aare hier gestaut. Das meiste Wasser biegt in den Kanal ab, du nicht.", 47.364682, 7.921422),
+    ("Dickenbännli", "Schon in der Jungsteinzeit eine gute Wohnlage. Durch die Bäume sieht man bis Olten.", 47.359942, 7.896877),
+    ("Rumpel", "Der Name passt: Nach diesem Aufstieg rumpelt es in den Beinen.", 47.358964, 7.873029),
+    ("Ruine Froburg", "Hier wohnten die Grafen von Frohburg. Mit dem Velo kam damals niemand herauf.", 47.379254, 7.889826),
+    ("Alpenpanorama", "In Wirklichkeit erklärt hier eine Tafel die Alpen. Den Nebel musst du selber ausschalten.", 47.383682, 7.893823),
+    ("Unter dem Säli-Schlössli", "Das Schlössli selber steht schon jenseits der Gemeindegrenze. Der Aufstieg zählt trotzdem.", 47.337185, 7.917164),
+    ("Ruttigen", "Ein Hof, ein Hügel, die Aare. Mehr braucht eine Velotour nicht.", 47.330994, 7.897978),
+    ("Born", "690 Meter über Meer, alles selber hinaufgetreten. Ab hier rollt es.", 47.323829, 7.887757),
+    ("Höfli", "Weit im Süden, wo die Aare einen Bogen macht. Du darfst hier auch wenden.", 47.320362, 7.895744),
+]
 walkable = shapely.STRtree([LineString(np.array(rd["p"]).reshape(-1, 3)[:, [0, 2]]) for rd in roads if rd["k"] != "steps"])
 road_lines = list(walkable.geometries)
 finds = []
-for name, text, lat, lon in FINDS:
+for name, text, lat, lon in FINDS + TOUR:
     e, n = lv95.transform(lon, lat)
     x, z = e - OE, ON - n
     # The ruin itself stands on a steep mound, so its find sits on the path below.
@@ -1925,7 +1948,7 @@ for name, text, lat, lon in FINDS:
         else:
             log("WARNING no free place for", name)
     h = float(lift(np.array([[x + OE, ON - z]]), "road")[0])
-    finds.append([name, text, round(x, 2), round(h, 2), round(z, 2)])
+    finds.append([name, text, round(x, 2), round(h, 2), round(z, 2), *([1] if len(finds) >= len(FINDS) else [])])
 # On a terrace of the building, which the ground of the world does not know (src/school-terrace.ts).
 finds.append(["Stadtteilverbindung Hammer", "Unter den Gleisen hindurch nach Olten SüdWest: in Wirklichkeit noch im Bau, im Spiel schon offen.", *hammer.FIND])
 finds.append(["Kantonsschule", "Viel Beton, viele Treppen. Auf die grosse Terrasse geht es am oberen Platz auch ohne Stufen.", 592.0, 447.55, -481.0])
