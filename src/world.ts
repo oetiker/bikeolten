@@ -1,5 +1,6 @@
 /** The town: what is global from town.bin, and the squares that are loaded. Answers questions about both; places without a square are answered coarsely. */
 import { Border } from './border';
+import { openForecourts } from './church-roofs';
 import { guard } from './landmarks';
 import { lengthen } from './lists';
 import { guardStatue } from './toulouse';
@@ -177,7 +178,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); openForecourts(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */

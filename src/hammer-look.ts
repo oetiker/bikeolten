@@ -1,6 +1,7 @@
 /** What one sees of the Stadtteilverbindung Hammer: shell, floors, stairs, rails, lamps, lift towers, the walls around its mouths. Where things are: src/hammer.ts. */
 import * as THREE from 'three';
 import plan from './hammer-plan.json';
+import { followTime } from './clock';
 import { device, once } from './device';
 import { ALONG, ARC, BANKS, CEILING, COVER, END, LAMPS, LANDING, ORIGIN, REACH, SHARE, UNDER, WELLS, dip, left, level, mid, right, wing } from './hammer';
 import { four, random } from './kit';
@@ -138,13 +139,13 @@ function things(): Shape {
     const [u0, u1, w2, w3] = q, foot = level(u0) - 0.05, roof = h + 3.1, m = (u0 + u1) / 2; s.box(u0, u1, foot, h - 0.1, w2, w3, PALE, Kind.Plain); s.box(u0, u1, h - 0.1, roof, w2, w3, STEEL, Kind.Metal); s.box(u0 - 0.12, u1 + 0.12, roof, roof + 0.14, w2 - 0.12, w3 + 0.12, IRON, Kind.Iron);
     for (const base of [foot + 0.05, h]) { s.box(m - 0.62, m + 0.62, base, base + 2.25, w2 - 0.03 * side, w2, STEEL, Kind.Metal); s.box(m - 0.5, m + 0.5, base, base + 2.12, w2 - 0.045 * side, w2, DOOR, Kind.Metal); } for (const [u, e] of [[u0, -1], [u1, 1]]) s.box(Math.min(u, u + e * 0.02), Math.max(u, u + e * 0.02), h + 0.5, roof - 0.35, w2 + 0.3, w3 - 0.3, DOOR, Kind.Metal);
   }
-  // The clock on the tower of the station, towards the town: twelve strokes and two hands on the bare wall. The game knows no minutes; it stands at nine past ten like the one of the Stadtturm.
+  // The clock on the tower of the station, towards the town: twelve strokes on the bare wall; the two hands are in `hands`.
   const { u: cu, y: cy, v: cv, r: cr } = plan.clock, stroke = (turn: number, r0: number, r1: number, w: number, out: number) => {
     const a = turn * Math.PI * 2, at = (r: number, q: number, d: number): P => [cu - d, cy + Math.cos(a) * r - Math.sin(a) * q, cv + Math.sin(a) * r + Math.cos(a) * q], ring = [[r0, -w], [r1, -w], [r1, w], [r0, w]];
     s.face(ring.map(([r, q]) => at(r, q, out)), [-1, 0, 0], IRON, Kind.Iron); const c = at((r0 + r1) / 2, 0, 0);
     ring.forEach(([r, q], i) => { const [t, o] = ring[(i + 1) % 4], m = at((r + t) / 2, (q + o) / 2, 0); s.face([at(r, q, -0.05), at(t, o, -0.05), at(t, o, out), at(r, q, out)], [0, m[1] - c[1], m[2] - c[2]], IRON, Kind.Iron); });
   };
-  for (let i = 0; i < 12; i++) stroke(i / 12, cr * 0.72, cr, 0.045, 0.05); stroke(10.15 / 12, -0.14, cr * 0.5, 0.055, 0.09); stroke(9 / 60, -0.18, cr * 0.8, 0.04, 0.12);
+  for (let i = 0; i < 12; i++) stroke(i / 12, cr * 0.72, cr, 0.045, 0.05);
   // Beside the way from the town: retaining wall with a hedge, planted foot, and the face of the old stone bridge.
   const tall = 402.35; s.box(-15, 0.4, 400, tall, -4.95, -4.6, PALE, Kind.Board); s.box(-15, 0.4, tall, tall + 0.08, -5, -4.55, CAP, Kind.Plain); s.box(0.1, 0.45, 398, 402.7, -6.2, -4.55, PALE, Kind.Plain);
   const rnd = random(208), bush = (u: number, y: number, v: number, r: number, h: number, c: THREE.Color) => { const g = new THREE.IcosahedronGeometry(1, 2), a = g.getAttribute('position'), n = new Map<string, number>(); const at = (i: number): P => { const k = [a.getX(i), a.getY(i), a.getZ(i)], id = k.map(e => e.toFixed(2)).join(), f = n.get(id) ?? n.set(id, 0.82 + rnd() * 0.36).get(id)!; return [u + k[0] * r * f, y + k[1] * h * f, v + k[2] * r * f]; }; for (let i = 0; i < a.count; i += 3) { const p = [at(i), at(i + 1), at(i + 2)]; if (p[0][1] > y - h * 0.6) s.face(p, [p[0][0] - u, p[0][1] - y, p[0][2] - v], c, Kind.Leaf, [u, y - h * 0.4, v]); } g.dispose(); };
@@ -240,10 +241,18 @@ function signs(): THREE.Mesh {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide }));
 }
 
+/** Hands of the clock on the tower of the station, in the axes of the plan. */
+function hands(): THREE.Mesh[] {
+  const { u, y, v, r } = plan.clock, iron = new THREE.MeshStandardMaterial({ color: IRON, roughness: 0.7 });
+  return ([[-0.14, r * 0.5, 0.11, 0.07], [-0.18, r * 0.8, 0.08, 0.1]] as const).map(([r0, r1, w, out], i) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, r1 - r0, 0.03).translate(0, (r0 + r1) / 2, 0), iron); m.position.set(u - out, y - Y0, v); m.rotation.y = -Math.PI / 2; followTime(m, i as 0 | 1, -Math.PI / 2); return m;
+  });
+}
+
 /** The whole link, or nothing in a world without it. */
 export function hammer(world: World): THREE.Group {
   const all = new THREE.Group(); if (!world.bores.link) return all;
   all.matrix.set(ALONG[0], 0, -ALONG[1], ORIGIN[0], 0, 1, 0, Y0, ALONG[1], 0, ALONG[0], ORIGIN[1], 0, 0, 0, 1); all.matrixAutoUpdate = false;
   const look = material(), body = new THREE.Mesh(shell().build(), look), rest = new THREE.Mesh(things().build(), look), board = signs(); for (const m of [body, rest]) { m.castShadow = m.receiveShadow = true; }
-  all.add(body, rest, board); for (const m of [body, rest, board]) { m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); } all.updateMatrixWorld(true); return all;
+  all.add(body, rest, board, ...hands()); for (const m of [body, rest, board]) { m.matrixAutoUpdate = false; m.geometry.computeBoundingSphere(); } all.updateMatrixWorld(true); return all;
 }

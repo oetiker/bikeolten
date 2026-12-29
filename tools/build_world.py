@@ -759,12 +759,15 @@ shop_tree = shapely.STRtree([Point(xy) for _, xy in shops])
 solid = np.zeros((int((N1 - N0) / MASK), int((E1 - E0) / MASK)), np.uint8)
 mask_tf = from_origin(E0, N1, MASK, MASK)
 prepared, footprints = [], []
+OVER_EDGE = "{46EA96C8-926A-4136-99F8-32E522FF3E41}"  # the Friedenskirche stands 9 m over the edge of the core and belongs into it all the same
+if not WHOLE and OVER_EDGE in walls:
+    walls[OVER_EDGE] = walls.pop(OVER_EDGE)  # last, so that the draws of all other houses stay the same
 for key, (attr, tris) in walls.items():
     wall = np.concatenate(tris) if tris else np.zeros((0, 3, 3))
     roof = np.concatenate(roofs[key]) if key in roofs else np.zeros((0, 3, 3))
     both = np.concatenate([wall, roof])
     xy = both[..., :2]
-    if xy[..., 0].min() < E0 or xy[..., 0].max() > E1 or xy[..., 1].min() < N0 or xy[..., 1].max() > N1:
+    if key != OVER_EDGE and (xy[..., 0].min() < E0 or xy[..., 0].max() > E1 or xy[..., 1].min() < N0 or xy[..., 1].max() > N1):
         continue
     if WHOLE and not area.contains(Point(xy[:, 0].mean(0))):
         continue
@@ -840,6 +843,12 @@ def low_walls(wall, ground):
         if ends and np.hypot(*(ends[1] - ends[0])) > 0.02:
             out.append(ends)
     return np.array(out).reshape(-1, 2, 2)
+
+
+# Arcades of the churches of Olten that one can ride into, then their piers and the steps before the doors (src/church-*.ts; written by hand from the same numbers).
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "churches_solid.json")) as f:
+    for _what, _rings in json.load(f).items():
+        solid[rasterize([Polygon([(x + OE, ON - z) for x, z in ring]) for ring in _rings], out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = _what == "shut"
 
 
 def blocked(e, n, grid):
@@ -1497,6 +1506,8 @@ _lot = Polygon([(x + OE, ON - z) for x, z in _new["cleared"]])
 _young = [(x + OE, ON - z, 0, h, 2) for x, z, h in _new["young"] if E0 + 3 < x + OE < E1 - 3 and N0 + 3 < ON - z < N1 - 3]
 if _young:
     tr = np.vstack([tr[~shapely.contains_xy(_lot, *tr[:, :2].T)], _young])
+# Two young trees before the Marienkirche that the survey does not know (src/church-marien.ts).
+tr = np.vstack([tr, [(x + OE, ON - z, 0, 5.5, 1) for x, z in ((664.9, 275.7), (665.2, 278.4))]])
 tree_out = np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
                             tr[:, 3] * 100 * np.where(tr[:, 2] > 0, -1, 1), tr[:, 4]]).round().astype(int)
 

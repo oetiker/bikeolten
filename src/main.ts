@@ -14,6 +14,7 @@ import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
 import { hammer } from './hammer-look';
+import { lowRoof } from './church-roofs';
 import { Landmarks } from './landmarks';
 import { Riverfront } from './riverfront';
 import { Riverside } from './riverside';
@@ -185,7 +186,7 @@ async function main() {
       want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, Math.max(floor, p.y + 1)) + 0.7) + bike.jolt * 0.5;
       aim.set(p.x + s * 3, p.y + 1.25 + bike.jolt * 0.5, p.z + c * 3);
     }
-    if (!firstPerson) want.y = Math.min(want.y, world.bores.ceiling(want.x, want.z, p.y) - 0.4);
+    if (!firstPerson) want.y = Math.min(want.y, Math.min(world.bores.ceiling(want.x, want.z, p.y), lowRoof(want.x, want.z, p.y)) - 0.4);
     const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);
     eye.lerp(want, k); look.lerp(aim, k); snap = false;
     if (!firstPerson) world.bores.keep(eye, 0.4);

@@ -250,7 +250,7 @@ class Bank:
             steps.append((ring, on.buffer(1.15, cap_style="flat").union(ring.buffer(-0.45))))
         open_ = unary_union([*doors, *(s for _, s in steps)])
         fountain = Point(PLAN["fountain"][:2]).buffer(PLAN["fountain"][2] + 0.05)
-        posts = unary_union([*(Point(q["at"]).buffer(0.32) for q in PLAN["pits"]), *(Point(q).buffer(0.2) for q in PLAN["lamps"]), *(Point(q).buffer(0.35) for q in [*PLAN["bins"], PLAN["drink"]])])
+        posts = unary_union([*(Point(q["at"]).buffer(0.32) for q in PLAN["pits"]), *(Point(q[:2]).buffer(0.2) for q in PLAN["lamps"]), *(Point(q).buffer(0.35) for q in [*PLAN["bins"], PLAN["drink"]])])
         rail = unary_union([EDGE.buffer(0.45), LineString(PLAN["squareEdge"]).buffer(0.45)])
         shut = unary_union([FACE.buffer(0.42), rail, *BEDS, fountain, posts, *(r.exterior.buffer(0.3) for r, _ in steps)]).difference(open_)
         shut = shut.difference(box(97, 99.6, 105, 102))  # the way on to the south

@@ -75,6 +75,15 @@ with its plan `src/laendiweg-plan.json`, which `tools/quay.py` reads as well to 
 
 `tools/hospital_solid.json` and `tools/hospital_trees.json` tell the build where cars, blocks and hedges stop the bike and where the young trees stand; they belong to `src/hospital-grounds.ts` and change together with it.
 
+## Churches
+
+`src/churches.ts` draws churches outside the centre that come and go with their tile, so they cost nothing elsewhere: Friedenskirche with its parish house (`src/church-frieden.ts`), Marienkirche (`src/church-marien.ts`) and Pauluskirche with its
+rideable terrace floor and bell frame (`src/church-paulus.ts`). The two churches of Trimbach are prepared there and in `tools/facades.json`, but stand outside today's area. Outline and heights are surveyed, the rest is read from photos;
+the sides no photo shows are guessed. `tools/churches_solid.json` tells the build what is open below a roof and what stops the bike; it changes together with these files. `src/church-roofs.ts` keeps the camera below low roofs and opens the forecourts on the device `safe`, which does not draw what stands there.
+The Friedenskirche reaches 9 m over the edge of today's area; `OVER_EDGE` in `build_world.py` keeps it.
+
+`src/clock.ts` has one time for each of the four times of the day (08:36, 13:18, 19:12, 22:48); all clocks with moving hands ask there: Stadtturm, tower of the station, churches.
+
 ## Town signs
 
 `src/town-signs.ts` puts signs with the name of the town where streets reach the border of the communes and where Olten and Trimbach meet, in the form of the Swiss rules (white on blue on main roads,

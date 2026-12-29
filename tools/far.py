@@ -99,6 +99,15 @@ def split(shape, depth=3):
     return [(c[0], c[1], long / 2, wide / 2, np.arctan2(a[1], a[0]))]
 
 
+def steeple(roof):
+    """Tower and nave of a church apart, so that each gets its own box: the triangles above the widest gap in height."""
+    h = roof[:, :, 2].mean(1)
+    s = np.sort(h)
+    gap = np.diff(s)
+    cut = s[gap.argmax()] + gap.max() / 2
+    return [roof[h < cut], roof[h > cut]] if gap.max() > 3 else [roof]
+
+
 def boxes(roof):
     """Boxes with roofs for one house, from its roof triangles (n, 3, 3) in metres, third value the height: rows of
     x, y, half length, half width, angle, eaves, rise of the ridge, kind (0 flat, 1 gable, 2 hip; ridge along the length, 3 gable across)."""
@@ -214,9 +223,11 @@ def write_far(out):
         ids = ids.reshape(-1, 3)[:, 0] if len(ids) == 3 * len(pos) else ids
         for b in np.unique(ids):
             entry = head["buildings"][b]
-            if entry[2] == 8 or len(entry) > 5:  # the covered bridge; buildings that src/town-buildings.ts always draws
+            church = len(entry) > 5 and str(entry[5]).startswith("church-")  # src/churches.ts draws them with their tile only
+            if entry[2] == 8 or len(entry) > 5 and not church:  # the covered bridge; buildings that src/town-buildings.ts always draws
                 continue
-            for q in boxes(pos[ids == b][:, :, [0, 2, 1]]):
+            roof = pos[ids == b][:, :, [0, 2, 1]]
+            for q in (q for part in (steeple(roof) if church else [roof]) for q in boxes(part)):
                 rows.append((*q, entry[0], entry[1], entry[2]))
     own = len(rows)
 

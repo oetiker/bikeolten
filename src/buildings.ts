@@ -3,6 +3,7 @@ import { Facades, type Town } from './facade';
 import { GLASS, SKY, light } from './glass';
 import { Pace, four, occlude } from './kit';
 import { castleHouses } from './castle';
+import { Churches } from './churches';
 import { OLD_TILES, taken } from './landmarks';
 import { SURFACE, grain } from './surface';
 import { textures } from './textures';
@@ -34,6 +35,8 @@ export class Buildings implements Layer {
   private walls = this.wallMaterial(); private roofs = this.roofMaterial();
   /** Which marked buildings src/town-buildings.ts draws; without the detailed fronts (device `safe`) only those of PLAIN, the tiles go on drawing the others. */
   private shaped: (special: string | undefined) => boolean = () => false;
+  /** Churches that come and go with their tile; not on the device `safe`, where the tiles draw them as surveyed. */
+  private churches: Churches | null = null;
   /** Device `safe`: the marked buildings of a tile as plain boxes, seen while the tile is not drawn, because far.bin leaves these buildings out. */
   private boxes = new Map<string, THREE.Mesh>();
   /** Signs that hang on the detailed fronts. */
@@ -55,8 +58,8 @@ export class Buildings implements Layer {
     for (const s of all) if (!left.has(s)) this.hung.add(name(s));
     for (const t of some) this.known(t);
     this.detailed = fronts.ids; this.group.add(fronts.group);
-    const special = tiles.filter(t => t.buildings.some(b => b[5]));
-    this.shaped = special => special !== undefined;
+    const special = tiles.filter(t => t.buildings.some(b => b[5] && !Churches.draws(b[5])));
+    this.shaped = special => special !== undefined; this.churches = new Churches(this.world); this.group.add(this.churches.group);
     if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
   }
 
@@ -71,7 +74,7 @@ export class Buildings implements Layer {
     for (const t of tiles) {
       const pos: number[] = [], col: number[] = [];
       const take = (from: Int16Array, id: Uint16Array, which: 0 | 1) => id.forEach((v, i) => {
-        const b = t.buildings[v & 0x7fff]; if (!b[5] || this.shaped(b[5])) return;
+        const b = t.buildings[v & 0x7fff]; if (!b[5] || Churches.draws(b[5]) || this.shaped(b[5])) return;
         pos.push(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]); col.push(...c.setHex(b[which]).toArray());
       });
       take(t.wallPos, t.wallId, 0); take(t.roofPos, t.roofId, 1); if (!pos.length) continue;
@@ -83,9 +86,9 @@ export class Buildings implements Layer {
 
   *attach(tile: Tile): Generator<void> {
     const { buildings: list, houseId, wallId: all } = tile, pace = new Pace(), { base } = this.world.data, gone = new Set([...taken(tile), ...castleHouses(tile)]); this.meshes.set(tile, []);
-    const special = list.some(b => this.shaped(b[5]));
+    const special = list.some(b => this.shaped(b[5])); if (special && this.churches) yield* this.churches.attach(tile);
     /** Whether src/town-buildings.ts draws something else in place of the triangle that corner i belongs to. */
-    const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; const name = list[id[i] & 0x7fff][5]; return this.shaped(name) && TownBuildings.hides(name, base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05); };
+    const other = (pos: Int16Array, id: Uint16Array, i: number) => { const t = i - i % 3; const name = list[id[i] & 0x7fff][5]; return this.shaped(name) && (Churches.draws(name) || TownBuildings.hides(name, base + Math.max(pos[t * 3 + 1], pos[t * 3 + 4], pos[t * 3 + 7]) * 0.05)); };
     const plain = Uint8Array.from(houseId, (id, i) => this.detailed.has(id) || gone.has(i) ? 0 : 1), keep = new Uint32Array(all.length); let n = 0;
     for (let i = 0; i < all.length; i++) if (plain[all[i] & 0x7fff] && !(special && other(tile.wallPos, all, i))) keep[n++] = i;
     if (n) {
@@ -147,6 +150,7 @@ export class Buildings implements Layer {
   }
 
   detach(tile: Tile) {
+    this.churches?.detach(tile);
     for (const mesh of this.meshes.get(tile) ?? []) { this.group.remove(mesh); mesh.geometry.dispose(); }
     this.meshes.delete(tile);
     const box = this.boxes.get(`${tile.i},${tile.j}`); if (box) box.visible = true;

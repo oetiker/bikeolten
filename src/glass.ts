@@ -89,11 +89,15 @@ vec4 goods(vec2 p, float pitch, float tall, float seed, float w){
 
 /**
  * view: from eye to pane, right / up / into the house. q: position on the pane from its centre, half_: half its size.
- * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark.
+ * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark, -3 a milky pane, -4 a darker one.
  */
 Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3 P, vec3 N, float gap, float ground){
   Pane o; vec3 V = normalize(P - cameraPosition);
   float r1 = gh(seed), r2 = gh(seed + 1.7), r3 = gh(seed + 5.3), r4 = gh(seed + 9.1);
+  if (kind < -2.5) { // milky pane, lit from behind in the evening
+    o.inside = vec3(1., .80, .54) * night * (.44 + .07 * r1) * (1. - .16 * abs(q.y) / half_.y); o.veil = (kind < -3.5 ? vec3(.36, .39, .37) : vec3(.80, .88, .86)) * (.95 + .05 * r2); o.cover = 1.;
+    o.fresnel = (.075 + .925 * pow(1. - clamp(-dot(V, N), 0., 1.), 5.)) * .6; o.mirror = mix(vec3(.35, .33, .3) * wallSoft, skyLow, .5); return o;
+  }
   bool shop = kind > .5;
   // What a shop sells: 0 books and boxes, 1 clothes, 2 a few fine things, 3 baskets above a counter.
   float ware = kind > 1.5 ? 0. : floor(gh(seed + 12.7) * 4.);

@@ -3,6 +3,7 @@
  * Plan and heights of the tower are surveyed (swisstopo), windows, cornices, clocks and spire read from photos (heights to about 0.3 m).
  */
 import * as THREE from 'three';
+import { clockTurns } from './clock';
 import { light } from './glass';
 import { Strips, random } from './kit';
 import { TILE, type Tile } from './tile';
@@ -240,9 +241,13 @@ export class Landmarks {
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!, disc = (r: number, f: string) => { g.fillStyle = f; g.beginPath(); g.arc(128, 128, r, 0, 7); g.fill(); };
     disc(127, '#b9933f'); disc(121, '#262b33'); disc(72, '#b9933f'); disc(69, '#d3d6d8'); g.translate(128, 128); g.fillStyle = '#7f8da3'; for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, -42, 11, 21, 0, 0, 7); g.fill(); } g.fillStyle = '#d8b45a'; g.font = '600 38px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].forEach((t, i) => { g.save(); g.rotate(i * Math.PI / 6); g.scale(0.72, 1); g.fillText(t, 0, -95); g.restore(); });
-    for (const [a, l, w] of [[10.15 / 12, 66, 13], [9 / 60, 104, 9]]) { g.save(); g.rotate(a * Math.PI * 2); g.fillStyle = '#1b1d20'; g.fillRect(-w / 2 - 2, -l - 2, w + 4, l + 16); g.fillStyle = '#d8b45a'; g.fillRect(-w / 2, -l, w, l + 12); g.restore(); }
+    // The dial without hands is kept; it is drawn again with them when the time of day changes.
+    const dial = g.getImageData(0, 0, 256, 256); let shown = -1;
+    const set = () => { const turns = clockTurns(); if (turns[0] === shown) return false; shown = turns[0]; g.putImageData(dial, 0, 0);
+      for (const [a, l, w] of [[turns[0], 66, 13], [turns[1], 104, 9]]) { g.save(); g.rotate(a * Math.PI * 2); g.fillStyle = '#1b1d20'; g.fillRect(-w / 2 - 2, -l - 2, w + 4, l + 16); g.fillStyle = '#d8b45a'; g.fillRect(-w / 2, -l, w, l + 12); g.restore(); } return true; };
+    set();
     const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
     const m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffe2a8, emissiveIntensity: 0, roughness: 0.6 }), disk = new THREE.CircleGeometry(1.38, 32);
-    return [0, 1, 2, 3].map(k => { const a = k * Math.PI / 2 - TOWER.turn, mesh = new THREE.Mesh(disk, m); mesh.position.set(TOWER.x + Math.sin(a) * 3.16, 426.15, TOWER.z + Math.cos(a) * 3.16); mesh.rotation.y = a; mesh.onBeforeRender = () => { m.emissiveIntensity = light.night.value * 0.55; }; return mesh; });
+    return [0, 1, 2, 3].map(k => { const a = k * Math.PI / 2 - TOWER.turn, mesh = new THREE.Mesh(disk, m); mesh.position.set(TOWER.x + Math.sin(a) * 3.16, 426.15, TOWER.z + Math.cos(a) * 3.16); mesh.rotation.y = a; mesh.onBeforeRender = () => { m.emissiveIntensity = light.night.value * 0.55; if (set()) map.needsUpdate = true; }; return mesh; });
   }
 }

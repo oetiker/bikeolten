@@ -22,6 +22,9 @@ const ROOFED: [x: number, z: number, dx: number, dz: number, long: number, wide:
   [130.61, -94.14, -0.3035, 0.9528, 8.4, 1.6, 389, 394.4], [-47.51, -711.73, 0.9903, 0.1391, 3.6, 8.1, 395, 405.5],
   [-517.4, 208.1, -0.53186, 0.84683, 34, 7, 397, 402],
   [91.48, 113.72, 0.957, 0.2902, 6.4, 3.65, 386, 393.7], // the two arches of the Alte Brücke
+  [757.76, 355.54, -0.7363, 0.6766, 5.2, 1.2, 414, 428], // porch of the Friedenskirche
+  [-532.92, -196.88, 0.5016, 0.8651, 15.9, 16.5, 405, 410.7], // open ground floor of the Pauluskirche
+  [670.98, 280.30, 0.8331, 0.5531, 4.7, 4.7, 405, 412.6], // canopy of the Marienkirche
 ];
 const roofed = new Float32Array(ROOFED.flat());
 
