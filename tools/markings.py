@@ -196,7 +196,7 @@ def post(out, line, rims, left, right):
     b = side(line[5], two(5)); out["lines"].append([WHITE, .15, 0, 0, *flat(round_([b, side(line[3], two(3) + .15), side(line[1], two(1) + .7), side(line[0], two(0) + 1.2, .8)]))])
     stopline(out, line, rims, at=8, a=L(8) + .1, b=one(8) - .2); stopline(out, line, rims, at=1, a=max(L(1), one(1) - .6), b=two(1) + .4); stopline(out, line, rims, at=1, a=two(1) + 1, b=R(1) - .1)
     names = [("POST", 0, 20, 2.2), ("AARAU", 1, 20, 2.5), ("ROTHRIST", 2, 22, 3.9), ("AARBURG", 2, 27, 3.9)]
-    for text, k, i, wide in names: out["names"].append([text, *map(r1, side(line[i], mid[k](i))), turn(line[i]), wide, 3.2])
+    for text, k, i, wide in names: out["names"].append([text, *map(r1, side(line[i], mid[k](i))), turn(line[i]), wide, 2.3])
     for t, k in (("l", 0), ("l", 1), ("t", 2)): out["arrows"].append([t, *map(r1, side(line[14], mid[k](14))), turn(line[14])])
     # White blocks along the kerb.
     out["lines"].append([WHITE, .5, .55, .55, *flat([side(line[i], right[i] - .35) for i in range(2, long, 2)])])

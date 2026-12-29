@@ -14,6 +14,9 @@ import type { Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
 import { cityCorner } from './house-corner';
+import { customs } from './house-customs';
+import { arcadeHouses, courtHouse, southernHouse, terraceHouse } from './house-gables';
+import { postOffice } from './house-post';
 import { frieden, friedenHouse } from './church-frieden';
 import { marien, marienTower } from './church-marien';
 import { paulus, paulusBells, paulusBlock } from './church-paulus';
@@ -242,6 +245,6 @@ const mauritius: Step[] = (() => {
   return [tower, nave, choir, court];
 })();
 
-const BUILD: Record<string, Step[]> = { 'house-city-corner': cityCorner, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
+const BUILD: Record<string, Step[]> = { 'house-city-corner': cityCorner, 'house-post-customs': customs, 'house-post-arcade': arcadeHouses, 'house-post-bay': terraceHouse, 'house-post-court': courtHouse, 'house-post-south': southernHouse, 'house-post-office': postOffice, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
   'church-paulus': paulus, 'church-paulus-block': paulusBlock, 'church-paulus-bells': paulusBells,
   'church-marien': marien, 'church-marien-tower': marienTower };
