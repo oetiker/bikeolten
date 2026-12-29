@@ -12,6 +12,8 @@ import { device, fault, finish, mark, restart, showInfo, step } from './device';
 import { Eyes } from './eyes';
 import { FineParts } from './fine';
 import { Buildings } from './buildings';
+import { Gardens } from './gardens';
+import { paintGardens } from './gardens-plan';
 import { Ground } from './ground';
 import { estimate, lost, panel, told, type Groups } from './info';
 import { Input, press, touching } from './input';
@@ -77,12 +79,12 @@ async function main() {
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
-  const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const nature = new Nature(world), gardens = new Gardens(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const walker = new Walker(world, bike), stands = new Stands(world), jet = new Jetpack(world, walker), me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left);
   const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); note(t); };
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, gardens, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); paintGardens(t); note(t); };
+  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, gardens.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   lightHall(street.lampGlow); lightStation(street.lampGlow);
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 

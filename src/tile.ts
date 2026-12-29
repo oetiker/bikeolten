@@ -2,6 +2,8 @@
 import type { Look } from './world';
 
 export const TILE = 256;
+/** Kind of a shrub in `treeKind`; the same number as SHRUB in src/plants.ts, for files that do not draw. */
+export const SHRUB_KIND = 4;
 /** `special`: name of a building that src/town-buildings.ts draws. */
 export type House = [wall: number, roof: number, style: number, front: number, look?: Look | null, special?: string];
 

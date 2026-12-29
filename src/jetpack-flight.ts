@@ -3,6 +3,7 @@
  * While the player walks with the pack on, the walker is the body and only the clock runs here (`tick`). The figure is always drawn by the walker.
  * The way home asks nothing of walls: it rises, flies high and comes down on a square that is known, so it always arrives. Where something is above the player they are fetched out while the picture fades.
  */
+import { hedgeTop } from './gardens-plan';
 import * as THREE from 'three';
 import type { BikeEvent, Controls } from './bike';
 import type { Body, Character, Offer } from './character';
@@ -93,7 +94,7 @@ export class Jetpack implements Body {
   hard(x: number, z: number, y: number): boolean {
     const w = this.world; if (!w.ready(x, z)) return true; let r = this.roof(x, z); const wall = w.blocked(x, z, y);
     if (wall && r === null) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = this.roof(x + a, z + b); if (q !== null && (r === null || q > r)) r = q; }
-    if (r !== null && y < r - 0.5) { if (wall || y + TALL > r - 0.35) return true; } else if (wall && r === null && y < w.terrain(x, z) + 3) return true;
+    if (r !== null && y < r - 0.5) { if (wall || y + TALL > r - 0.35) return true; } else if (wall && r === null && y < w.terrain(x, z) + (hedgeTop(x, z) ?? 3)) return true;
     if (y < w.surface(x, z, y) - 0.45) return true;
     const d = w.deck(x, z, y + TALL + 1); if (d !== null && d > y + 0.5) return true;
     if (y + TALL > w.bores.ceiling(x, z, y)) return true;
@@ -103,7 +104,9 @@ export class Jetpack implements Body {
   private count(x: number, z: number, y: number) { let n = 0; for (const [a, b] of ROUND) if (this.hard(x + a, z + b, y)) n += a || b ? 1 : 100; return n; }
   /** What one can stand on or hover above; water is kept clear of. */
   floor(x: number, z: number, y: number): number {
-    const w = this.world, r = this.roof(x, z); let h = w.surface(x, z, y); if (w.inWater(x, z) && h - w.terrain(x, z) < 0.25) h += 1; return r !== null && r > h && y > r - 0.5 ? r : h;
+    const w = this.world, r = this.roof(x, z); let h = w.surface(x, z, y); if (w.inWater(x, z) && h - w.terrain(x, z) < 0.25) h += 1;
+    const cut = hedgeTop(x, z); if (cut !== undefined && y > w.terrain(x, z) + cut - 0.5) h = Math.max(h, w.terrain(x, z) + cut + 0.05); // on a hedge one stands as on a roof
+    return r !== null && r > h && y > r - 0.5 ? r : h;
   }
   /** Something is above, so one cannot simply rise. */
   private covered(): boolean {
