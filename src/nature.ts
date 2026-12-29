@@ -8,6 +8,8 @@ import type { World } from './world';
 
 /** Up to DETAIL metres trees come from a small set that follows the rider, up to CLOSE metres with all branches and leaves. */
 const DETAIL = 90, CLOSE = 28, FAR = 220, STEP = 3;
+/** Widest crown, for a tree one metre high. */
+const REACH = 0.36;
 const hash = (x: number, z: number, k: number) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
 
 /** Every tree has its own green; now and then a copper beech stands in a garden. The seasons are up to the shader; a blue above 2 marks shrubs that keep their leaves. */
@@ -62,6 +64,12 @@ export class Nature implements Layer {
       }
       mesh.customDepthMaterial = this.depth; mesh.receiveShadow = true; mesh.computeBoundingSphere();
       const { center, radius } = mesh.boundingSphere!;
+      for (let i = 0, a = mesh.instanceMatrix.array; i < totals[kind]; i++) {
+        // Where a way runs below the crown the branches are kept short: the fourth row of the matrix, else unused, says where it is (see `clear` in plants.ts).
+        const k = i * 16, way = this.world.verge(a[k + 12], a[k + 14], Math.hypot(a[k], a[k + 2]) * REACH);
+        if (way) { a[k + 3] = way[0]; a[k + 11] = way[1]; a[k + 7] = way[2] - a[k + 13]; }
+        if (!(i & 63)) yield* pace.rest();
+      }
       made.push({ x: center.x, z: center.z, r: radius, kind, mesh, matrix: mesh.instanceMatrix.array as Float32Array, color: mesh.instanceColor!.array as Float32Array });
       this.group.add(mesh); show(mesh); this.stale = true;
       yield* pace.rest();

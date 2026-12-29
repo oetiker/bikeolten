@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { light } from './glass';
 import { once, settle } from './device';
 import { farHouses, type FarHead } from './far-houses';
 import { LEAVES, farTrees, reach } from './far-trees';
@@ -121,9 +122,10 @@ export class Far implements Layer {
     g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 4, true)); g.setAttribute('seen', new THREE.BufferAttribute(seen, 4, true)); g.setIndex(index); yield;
     const look = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
     look.onBeforeCompile = s => {
+      Object.assign(s.uniforms, { wallSun: light.wallSun, skyDir: light.skyDir });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 seen; varying vec4 vSeen; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeen = seen; vP = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec4 vSeen; varying vec2 vP;
+          varying vec4 vSeen; varying vec2 vP; uniform vec3 wallSun, skyDir;
           float chance(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
           float cloud(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(chance(i), chance(i + vec2(1, 0)), f.x), mix(chance(i + vec2(0, 1)), chance(i + vec2(1, 1)), f.x), f.y); }`)
         .replace(AFTER, AFTER + MIXTURE).replace('#include <color_fragment>', /* glsl */`
@@ -135,7 +137,9 @@ export class Far implements Layer {
             trees = mix(mix(beech, ${LEAVES}, smoothstep(.86, 1., snowfall.y) * (1. - snowfall.z)), vec3(.030, .052, .024), fir * (1. - smoothstep(.7, 1., snowfall.y)));
             trees = mix(trees, SNOW_WHITE * .8, snowfall.x * (.16 + .3 * smoothstep(470., 800., high)) * (.6 + .8 * smoothstep(-.3, .4, crowns)));
           }
-          diffuseColor.rgb = mix(yearly(land(vSeen.rgb), 0.), trees * shade, wood);`);
+          diffuseColor.rgb = mix(yearly(land(vSeen.rgb), 0.), trees * shade, wood); vec3 leaf_ = trees * shade * wood * (1. - .7 * snowfall.x) * smoothstep(.3, .8, snowfall.y);`)
+        // Leaves let the sun through, as those of the single trees do (src/far-trees.ts).
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += leaf_ * vec3(.8, .75, .27) * wallSun * (.14 + 1.1 * pow(saturate(-dot(normalize(vViewPosition), (viewMatrix * vec4(skyDir, 0.)).xyz)), 3.));');
     };
     // Drawn after the town, which hides most of it.
     const land = new THREE.Mesh(g, look); land.renderOrder = 1; this.group.add(land);

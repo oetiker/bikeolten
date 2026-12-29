@@ -83,10 +83,12 @@ async function main() {
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = less(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 }));
   const tree = model(piece(tube(0.09, 0.12, 0.5), 0xffc93c, 0, 0.25), ...[[0.75, 0.9, 0.85], [0.58, 0.8, 1.35], [0.4, 0.75, 1.85]].map(([r, h, y]) => piece(new THREE.ConeGeometry(r, h, 10), 0xffc93c, 0, y)));
-  const beam = new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+  // Laid over what lies behind, not added to it: before a bright sky the sum was a pure white mast. It fades towards its top.
+  const beam = new THREE.MeshBasicMaterial({ color: 0xffb52e, transparent: true, opacity: 0.7, vertexColors: true, depthWrite: false, side: THREE.DoubleSide }), shaft = new THREE.CylinderGeometry(0.5, 0.9, 40, 12, 4, true).translate(0, 20, 0);
+  shaft.setAttribute('color', new THREE.Float32BufferAttribute(Array.from(shaft.getAttribute('position').array).flatMap((y, i) => i % 3 === 1 ? [1, 1, 1, 1 - y / 40] : []), 4));
   const finds = world.data.finds.map(f => {
     const g = new THREE.Group(); g.position.set(f[2], f[3], f[4]);
-    g.add(new THREE.Mesh(tree, gold), new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 40, 12, 1, true).translate(0, 20, 0), beam));
+    g.add(new THREE.Mesh(tree, gold), new THREE.Mesh(shaft, beam));
     scene.add(g); return { f, g };
   });
 

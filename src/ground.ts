@@ -16,14 +16,10 @@ const CELLS = 64, SIDE = TILE / 2, GRID = SIDE + 3;
 const NEAR = 290;
 
 const NOISE = /* glsl */`
-float hash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+// Whole numbers, stirred as such: fractions of large products run out of digits a few hundred metres from the middle of the town, and the grass looked knitted.
+float hash(vec2 p){ uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u); uint n = (q.x ^ q.y) * 1597334673u; return float(n >> 8) / 16777216.; }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-// Far from the middle of the town the numbers above get too large for their fractions: there whole numbers are stirred.
-float hash(vec2 p, float limit){ if (max(abs(p.x), abs(p.y)) < limit) return hash(p);
-  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u); uint n = (q.x ^ q.y) * 1597334673u; return float(n >> 8) / 16777216.; }
-float noise(vec2 p, float limit){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(hash(i, limit), hash(i + vec2(1, 0), limit), f.x), mix(hash(i + vec2(0, 1), limit), hash(i + vec2(1, 1), limit), f.x), f.y); }
 `;
 
 function finish(t: THREE.Texture): THREE.Texture { t.flipY = false; t.anisotropy = 8; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
@@ -244,7 +240,7 @@ export class Ground implements Layer {
 
   /** The material of the terrain and that of the bridge decks. */
   private paint(): Paint {
-    const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
+    const core = this.world.data.core.map(v => v.toFixed(1)); const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
     const [ground, deck] = [false, true].map(deck => {
     const m = less(new THREE.MeshStandardMaterial({ roughness: 1 })); // lays its own snow
     if (deck) m.defines = { ...m.defines, DECK: '' };
@@ -290,7 +286,7 @@ export class Ground implements Layer {
           vec3 sharp = edge(vec3(a.r, a.g + a.r + b.g, 0.)); b = edge(b); a = vec3(sharp.rg, lawn);
           #endif
           float fine = 1. - smoothstep(.04, .3, px), mid = 1. - smoothstep(.3, 2.5, px);
-          float n1 = noise(p * 14., 14336.) - .5, n2 = noise(p * 1.7, 1741.) - .5, n3 = noise(p * .13) - .5;
+          float n1 = noise(p * 14.) - .5, n2 = noise(p * 1.7) - .5, n3 = noise(p * .13) - .5;
           vec3 col = mix(vec3(.34, .33, .31), photo * 1.15, .55) * (1. + n1 * .22 * fine + n2 * .12 * mid);
           vec3 grass = mix(vec3(.10, .19, .045), photo * vec3(.95, 1.15, .7), .35);
           grass *= 1. + n1 * .7 * fine + n2 * .35 * mid + n3 * .4;
@@ -312,9 +308,24 @@ export class Ground implements Layer {
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
           // No street is steeper than 60 %: where the masks paint one on a bank, it is the wall of an abutment.
           wall = max(wall, max(a.r, a.g) * (1. - smoothstep(.72, .86, normalize(vN).y)));
-          vec2 course = vec2((p.x + p.y) * .9, vW.y) / vec2(.9, .42); course.x += step(1., mod(course.y, 2.)) * .5;
-          vec2 ashlar = abs(fract(course) - .5);
-          col = mix(col, vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course), 2048.) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine), wall);
+          if (wall > .002) {
+            // Masonry only where something is built or paved within a few metres; other steep places are earth and layered limestone between tufts of grass.
+            float along = (p.x + p.y) * .9, built = 1.;
+            #ifndef DECK
+            vec4 about = textureLod(maskA, uvw, ${device.coarse === 2 ? '2.' : '3.'}); built = smoothstep(.04, .16, about.r + about.g + 1. - about.a);
+            // In the middle of the town the banks of the Aare are walls, too, where nothing is paved above them.
+            vec2 inner = min(p - vec2(${core[0]}, ${core[1]}), vec2(${core[2]}, ${core[3]}) - p); built = max(built, smoothstep(0., 60., min(inner.x, inner.y)));
+            #endif
+            vec2 course = vec2(along, vW.y) / vec2(.9, .42); course.x += step(1., mod(course.y, 2.)) * .5;
+            vec2 ashlar = abs(fract(course) - .5);
+            vec3 face = vec3(.36, .33, .28) * (.8 + .35 * hash(floor(course)) * fine) * (1. - .3 * smoothstep(.43, .49, max(ashlar.x, ashlar.y)) * fine);
+            if (built < 1.) {
+              float layer = noise(vec2(along * .5, vW.y * 2.4 + n3 * 3.)), crumb = noise(vec2(along * 3.1, vW.y * 7.)) - .5;
+              vec3 rock = mix(vec3(.13, .115, .085), vec3(.27, .255, .215), smoothstep(.3, .75, layer)) * (1. + crumb * .7 * mid + n1 * .3 * fine);
+              face = mix(mix(col, rock, smoothstep(.42, .66, layer * .5 + (n2 + .5) * .35 + wall * .22)), face, built);
+            }
+            col = mix(col, face, wall);
+          }
           if (snowfall.x > 0.) {
             vec2 du_ = dpx * frame, dv_ = dpy * frame; float open = textureGrad(maskA, uvw, du_, dv_).a, beside = 1. - textureLod(maskA, uvw, ${device.coarse === 2 ? '2.' : '3.'}).a;
             #ifdef DECK
@@ -336,7 +347,7 @@ export class Ground implements Layer {
           #ifndef DECK
           wet = shore * smoothstep(.8, .93, normalize(vN).y); // no water climbs the banks
           #endif
-          if (wet > 0.) { vec2 w = p * .9 + time * vec2(.5, .8); float w0 = noise(w, 4096.); ripple = vec2(w0 - noise(w + vec2(.35, 0.), 4096.), w0 - noise(w + vec2(0., .35), 4096.)); }
+          if (wet > 0.) { vec2 w = p * .9 + time * vec2(.5, .8); float w0 = noise(w); ripple = vec2(w0 - noise(w + vec2(.35, 0.)), w0 - noise(w + vec2(0., .35))); }
           col = mix(col, vec3(.045, .118, .106) * (1. + n3 * .3), wet); // milky turquoise in the sun, dark in the shade
           diffuseColor.rgb = col;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(rough, .09, wet);')

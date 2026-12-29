@@ -226,6 +226,18 @@ const PLACE = /* glsl */`${SEASONAL}
 attribute vec3 off; attribute vec4 info; uniform vec3 eye, centre; uniform float thrift, wind, clock, inner;
 varying vec2 vUv_; flat varying float vLayer, vBare, vPick; // vBare: this tree has no leaves now
 float layerOf(){ return floor(info.w); }
+/**
+ * Branches that would hang over a way: how much of the branch at a place is left, 0 to 1. The fourth row of the matrix holds the vector to the edge
+ * of the way and the height of the way above the foot. Whatever keeps 4.5 m above the way stays, and so does every other side of the tree.
+ */
+float clear(vec3 at, float layer, float h){
+  vec2 to = vec2(instanceMatrix[0].w, instanceMatrix[2].w); float room = length(to); if (room == 0.) return 1.;
+  vec2 v = mat2(instanceMatrix[0].xz, instanceMatrix[2].xz) * at.xz; float beside = dot(v, to) / room, high = at.y * h - instanceMatrix[1].w;
+  // Sprays of a spruce hang from the stem and are as long as twice the way to their middle; other leaves sit where they are.
+  if (layer != 3.) return beside + h * .05 < room || high > 4.6 ? 1. : 0.;
+  float tip = max(beside, 0.) * 2.15 + length(v) * .35, low = high - length(v) * max(0., .85 - at.y * 1.1);
+  return mix(min(1., room / max(tip, .01)), 1., smoothstep(4.2, 5.6, low));
+}
 /** World position of a vertex: pieces shrink with distance, leaf cards grow while they are there, everything sways. */
 vec3 place(float extra){
   vec3 foot = instanceMatrix[3].xyz; float h = length(instanceMatrix[1].xyz), layer = layerOf();
@@ -241,7 +253,9 @@ vec3 place(float extra){
   if (card) s *= clamp(pow(d / 16., .42), 1., 2.3);
   // Twigs right in front of the lens make way, or a card would fill the view while riding through.
   if (card && extra == 1. && d < 30.) s *= smoothstep(.4, 1.9, distance(eye, (instanceMatrix * vec4(position, 1.)).xyz));
-  vec3 p = position + off * s, w = (instanceMatrix * vec4(p, 1.)).xyz;
+  vec3 p = position + off * s;
+  if (card) { float left = clear(position, layer, h); if (layer == 3.) p.xz *= left; else p = position + (p - position) * left; }
+  vec3 w = (instanceMatrix * vec4(p, 1.)).xyz;
   if (wind > 0. && d < 260.) {
     float t = clock, a = foot.x * .05 + foot.z * .037, gust = .55 + .45 * sin(t * .37 + a * .6), lift = smoothstep(.2, 1., p.y);
     w.xz += vec2(.8, .45) * h * .011 * lift * lift * gust * (sin(t * 1.15 + a * 7.) + .6);
@@ -335,7 +349,7 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
         } else if (ground) { a = t.a * smoothstep(1.05, .35, length(vDisc)) * smoothstep(75., 45., vFar); a = saturate((a - .4) / max(fwidth(a), .02) + .5); if (a < .05) discard; }
         else if (card) { a = saturate((raw - .45) / soft + .5); if (a < .05) discard; }
         if (none) t.rgb = TWIGS * (.75 + .5 * vPick); else if (ground) t.rgb = vec3(.06 + .06 * plantHash(floor(vUv_ * 24.)));
-        vec3 col = none ? t.rgb : mix(t.rgb * vTint, vTurn.rgb * dot(t.rgb, vec3(2.4, 6.2, 1.)), vTurn.a), L = skyDir; float s = none ? .75 : sunlit(N), nl = dot(N, L), up = .62 + .38 * N.y; vec3 c;
+        vec3 col = none ? t.rgb : mix(t.rgb * vTint, vTurn.rgb * dot(t.rgb, vec3(2.4, 6.2, 1.)), vTurn.a), L = skyDir; float s = none ? .75 : sunlit(N), nl = dot(N, L), up = .62 + .38 * N.y; vec3 c, leaf = col; // leaf: without the snow, which lets no light through
         // Snow on everything that looks up: thick on conifers, a line on the branches.
         if (snow > 0. && !ground) { float lump = plantHash(floor(vUv_ * 34.) + vPick * 50.);
           col = mix(col, SNOW, snow * (wood ? smoothstep(.15, .55, N.y) * .9 : none ? .12 + .3 * step(.6, lump) : smoothstep(-.1, .75, N.y) * (.1 + .6 * smoothstep(.35, .85, lump)))); }
@@ -344,7 +358,7 @@ export function plantMaterial(inner: number): THREE.ShaderMaterial {
           // Light goes around and through a crown, and a leaf in front of the sun glows yellow-green.
           float through = pow(saturate(dot(-V, L)), 3.);
           c = col * wallSun * (saturate(nl * .68 + .32) * mix(.22, 1., s)) * mix(.75, 1., vShade)
-            + col * vec3(1.35, 1.25, .45) * wallSun * (.14 + 1.1 * through) * mix(.2, 1., s) * vShade
+            + leaf * vec3(1.35, 1.25, .45) * wallSun * (.14 + 1.1 * through) * mix(.2, 1., s) * vShade
             + col * vec3(1.12, 1.08, .95) * wallSoft * up * (.35 + .95 * vShade);
         }
         // Far crowns are a closed surface without the dark gaps between the leaves.

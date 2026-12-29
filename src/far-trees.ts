@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Covered } from './far';
 import type { FarHead } from './far-houses';
+import { light } from './glass';
 import { SEASONAL, seasons } from './plants';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
@@ -20,7 +21,7 @@ const SHARE = `clamp(pow(full / max(distance(modelMatrix[3].xz, cameraPosition.x
 function material(covered: Covered): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, alphaToCoverage: true });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, covered.uniforms, { full: covered.full }, seasons);
+    Object.assign(s.uniforms, covered.uniforms, { full: covered.full }, seasons, { wallSun: light.wallSun, wallSoft: light.wallSoft, skyDir: light.skyDir });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         attribute vec4 tree; attribute vec4 more; uniform float full; varying vec2 vP; flat varying vec3 vKind; ${covered.glsl}`)
       .replace('#include <begin_vertex>', /* glsl */`
@@ -35,7 +36,7 @@ function material(covered: Covered): THREE.Material {
         gl_Position = projectionMatrix * mvPosition;
         if (size_ < .01 || gone(modelMatrix[3].xz + transformed.xz, more.x, more.z)) gl_Position = vec4(0., 0., -2., 1.);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        ${SEASONAL} varying vec2 vP; flat varying vec3 vKind;
+        ${SEASONAL} varying vec2 vP; flat varying vec3 vKind; uniform vec3 wallSun, wallSoft, skyDir;
         float chance(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
         float cloud(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(chance(i), chance(i + vec2(1, 0)), f.x), mix(chance(i + vec2(0, 1)), chance(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <color_fragment>', /* glsl */`
@@ -53,9 +54,16 @@ function material(covered: Covered): THREE.Material {
         // Woods turn browner than the trees of a street.
         if (!con) diffuseColor.rgb = mix(diffuseColor.rgb, turned(copper ? .95 : clamp(vKind.x * (vKind.y > .5 ? .7 : 1.) + (vKind.y > .5 ? .3 : 0.) + (leaf - .5) * .3, 0., 1.)) * dot(diffuseColor.rgb, vec3(2.4, 6.2, 1.)), autumn * .85);
         if (none) diffuseColor.rgb = TWIGS * (.8 + .6 * vKind.x);
-        diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, snow * (none ? .2 : smoothstep(-.3, .8, vP.y) * smoothstep(.3, .7, leaf) * .65));`)
+        vec3 leaf_ = diffuseColor.rgb; diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, snow * (none ? .2 : smoothstep(-.3, .8, vP.y) * smoothstep(.3, .7, leaf) * .65));`)
       .replace('#include <normal_fragment_begin>', /* glsl */`
-        vec3 normal = normalize(vec3(vP + (vec2(lump, leaf) - .5) * .7, sqrt(max(.08, 1. - dot(vP, vP)))) + (viewMatrix * vec4(0., 1., 0., 0.)).xyz * .55); vec3 nonPerturbedNormal = normal;`);
+        vec3 normal = normalize(vec3(vP + (vec2(lump, leaf) - .5) * .7, sqrt(max(.08, 1. - dot(vP, vP)))) + (viewMatrix * vec4(0., 1., 0., 0.)).xyz * .55); vec3 nonPerturbedNormal = normal;`)
+      // The light of the near trees (src/plants.ts, without shadows): around and through the crown. Lit like a wall, a crown was black with a bright rim beside them.
+      .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
+        vec3 N_ = inverseTransformDirection(normal, viewMatrix), V_ = inverseTransformDirection(normalize(vViewPosition), viewMatrix); float nl_ = dot(N_, skyDir), up_ = .62 + .38 * N_.y;
+        reflectedLight.directDiffuse = none ? diffuseColor.rgb * (wallSun * (saturate(nl_) * .75 + .05) + wallSoft * up_)
+          : (diffuseColor.rgb * wallSun * saturate(nl_ * .68 + .32) + leaf_ * vec3(1.15, 1.06, .38) * wallSun * (.14 + 1.1 * pow(saturate(dot(-V_, skyDir)), 3.))
+            + diffuseColor.rgb * vec3(1.23, 1.19, 1.05) * wallSoft * up_) * mix(vec3(.66, .75, .77), vec3(.9), snow);
+        reflectedLight.indirectDiffuse = reflectedLight.directSpecular = reflectedLight.indirectSpecular = vec3(0.);`);
   };
   return m;
 }

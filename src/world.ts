@@ -329,6 +329,21 @@ export class World {
     return { x: p[i], y: p[i + 1], z: p[i + 2], heading: Math.atan2(p[i + 3] - p[i], p[i + 5] - p[i + 2]) };
   }
 
+  /** From a point to the edge of the nearest way within `reach`: [x, z, height of the way above sea]; at least a hand long, also from a point on the way. Null where there is none. */
+  verge(x: number, z: number, reach: number): [number, number, number] | null {
+    const { points, pointRoad, pointAt, wide } = this, { roads } = this.data, half = reach + 4, seen: number[] = []; let best = reach, to: [number, number, number] | null = null;
+    for (const a of [-half, half]) for (const b of [-half, half]) {
+      const c = wide.at(x + a, z + b); if (c < 0 || seen.includes(c)) continue; seen.push(c);
+      for (let q = points.first[c]; q < points.first[c + 1]; q++) {
+        const k = points.list[q], i = pointAt[k], { p, wide: w, t } = roads[pointRoad[k]]; if (t || Math.abs(p[i] - x) > half + 8 || Math.abs(p[i + 2] - z) > half + 8) continue;
+        const dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], s = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 2]) * dz) / (dx * dx + dz * dz || 1)));
+        const vx = p[i] + dx * s - x, vz = p[i + 2] + dz * s - z, d = Math.hypot(vx, vz) || 0.01, room = Math.max(0.1, d - w[i / 3] / 2);
+        if (room < best) { best = room; to = [vx / d * room, vz / d * room, p[i + 1] + (p[i + 4] - p[i + 1]) * s]; }
+      }
+    }
+    return to;
+  }
+
   /** Whether the bike can get there: like `inside`, but within the border of the communes. */
   rideable(x: number, z: number, margin: number): boolean { return this.inside(x, z, margin) && (!this.data.edge || this.border.room(x, z) > margin - 14); }
 
