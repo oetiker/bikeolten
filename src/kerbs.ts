@@ -36,7 +36,7 @@ export class Kerbs implements Layer {
       const own = side(i, i + 1), first = cell.pos.length / 3;
       for (const [j, other] of [[i, starts(i) ? own : side(i - 1, i)], [i + 1, starts(i + 2) ? own : side(i + 1, i + 2)]] as [number, number[]][]) {
         const [x, y, z, lift] = at(j); let nx = own[0] + other[0], nz = own[1] + other[1]; const l = Math.max(0.7, nx * nx + nz * nz) / 2; nx /= l; nz /= l;
-        const back = WIDE + SLOPE, here = world.terrain(cx + x, cz + z), fall = world.terrain(cx + x + nx * back, cz + z + nz * back) - here, lean = Math.abs(here - y) < 0.3 ? fall / back : 0;
+        const back = WIDE + SLOPE, here = world.terrain(cx + x, cz + z), fall = world.terrain(cx + x + nx * back, cz + z + nz * back) - here, lean = Math.abs(here - y) < 0.3 && Math.abs(fall) < 1 ? fall / back : 0; // not up a wall
         for (const [off, share, up, inward, high, c] of RIM) {
           cell.pos.push(x + nx * off, y + lift * share + up + lean * off, z + nz * off);
           const n = Math.hypot(inward, high); cell.nor.push(own[0] * inward / n, high / n, own[1] * inward / n); cell.col.push(...c);

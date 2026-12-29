@@ -86,11 +86,13 @@ export class Strips {
     }
     this.quad(c(-1, 1, y1), c(1, 1, y1), c(1, -1, y1), c(-1, -1, y1), color);
   }
+  /** Once only: the lists are given up, some of those who built with them live as long as the game. */
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.computeVertexNormals();
+    this.pos = []; this.col = [];
     return g;
   }
 }

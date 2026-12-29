@@ -148,10 +148,11 @@ export class Ground implements Layer {
       for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) {
         const whole = t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz] as Point); let left = world.bores.trim(whole);
         // At the Alte Brücke the ground has steps: its pieces there get their own heights.
-        const level = bank && i > 1 && j > 1 && i < n - 1 && j < m - 1 ? bankPieces(whole, (x, z) => { const u = (x - tile.x0) / 2 - 0.5, v = (z - tile.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), f = u - c, k = v - r, H0 = (r + 1) * GRID + c + 1, y = (e: number) => base + H[H0 + e] / 100;
-          return f + k < 1 ? y(0) + (y(1) - y(0)) * f + (y(GRID) - y(0)) * k : y(GRID + 1) + (y(GRID) - y(GRID + 1)) * (1 - f) + (y(1) - y(GRID + 1)) * (1 - k); }) : null;
-        if (level) {
-          left = level.beside;
+        const high = (x: number, z: number) => { const u = (x - tile.x0) / 2 - 0.5, v = (z - tile.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), f = u - c, k = v - r, H0 = (r + 1) * GRID + c + 1, y = (e: number) => base + H[H0 + e] / 100;
+          return f + k < 1 ? y(0) + (y(1) - y(0)) * f + (y(GRID) - y(0)) * k : y(GRID + 1) + (y(GRID) - y(GRID + 1)) * (1 - f) + (y(1) - y(GRID + 1)) * (1 - k); };
+        if (bank && i > 1 && j > 1 && i < n - 1 && j < m - 1) for (const piece of left ?? [whole]) {
+          const level = bankPieces(piece, high); if (!level) continue;
+          left = (left ?? []).filter(p => p !== piece).concat(level.beside);
           for (const p of level.within) for (let k = 1; k + 1 < p.length; k++) {
             const [a, b, c] = [p[0], p[k], p[k + 1]], e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], v = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...v) * Math.sign(v[1]) || 1;
             for (const q of [a, b, c]) { index.push(n * m + more.length / 3); more.push(q[0] - cx, q[1], q[2] - cz); lean.push(v[0] / l, v[1] / l, v[2] / l); }

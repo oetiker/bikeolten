@@ -1,3 +1,4 @@
+import { slabCeiling, slabFloor, slabWall } from './laendiweg-slab';
 import * as THREE from 'three';
 import type { Bike } from './bike';
 import { light } from './glass';
@@ -109,6 +110,7 @@ export class Bores {
   /** Floor under something at height y, or null outside. The kerb is a short ramp for wheels. */
   floor(x: number, z: number, y: number): number | null {
     if (this.link) { const h = linkFloor(x, z, y); if (h !== null) return h; }
+    const path = slabFloor(x, z, y, (a, b) => this.ground(a, b)); if (path !== null) return path;
     const q = this.inside(x, z, y, 1.2, 0.3); if (!q) return null;
     // Between the end of the tube and the ground in front a few centimetres may belong to neither.
     if ((q.s < 0 || q.s > q.t.s[q.t.s.length - 1]) && this.ground(x, z) !== null) return null;
@@ -118,6 +120,7 @@ export class Bores {
   /** Whether a wall is there, or null where the tunnel has no say; what stands above a tunnel does not count inside. */
   wall(x: number, z: number, y: number): boolean | null {
     if (this.link) { const w = linkWall(x, z, y); if (w !== null) return w; }
+    const path = slabWall(x, z, y); if (path !== null) return path;
     const t = this.near(x, z); if (!t) return null;
     if (t.roof && t.under !== null && y < Infinity) {
       // Below the free box one gets through where there is headroom, on top of it up to the railings.
@@ -132,6 +135,7 @@ export class Bores {
   /** The lowest ceiling above a point at height y. */
   ceiling(x: number, z: number, y: number): number {
     const under = Math.min(portalCeiling(x, z, y), archCeiling(x, z, y)); if (under < Infinity) return under;
+    const slab = slabCeiling(x, z, y, this.land); if (slab !== null) return slab;
     if (this.link) { const h = linkCeiling(x, z, y); if (h !== null) return h; }
     if (!this.near(x, z)) return Infinity;
     const q = this.inside(x, z, y, 1.2, 0); if (q) return q.y + clear(q.t, q.s, Math.max(-q.left, Math.min(q.right, q.v)), q.left, q.right, q.y);

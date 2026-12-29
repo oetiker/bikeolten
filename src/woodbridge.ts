@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { device } from './device';
 import { Strips, random, type Pace } from './kit';
+import { NORTH, SOUTH, slabX } from './laendiweg-slab';
 import { TILE, type Tile } from './tile';
 import { cut, type Point } from './tunnels';
 import type { Deck, World } from './world';
@@ -51,7 +52,7 @@ const south = (u: number) => u < TIMBER ? 4.25 - 0.008 * (u + 44.1) : 3.38 - 0.0
 /** Parapets: from the end of the boarding to the bank; thickness. */
 const PARAPET = [32.75, 45.9], THICK = 0.42;
 /** The wall of the bank goes on beside the bridge, with a railing, from here to there. */
-const RAIL = [-12.6, 6.8] as const;
+const RAIL = [-10.2, 6.8] as const;
 /** An arch of the approach: jambs on the south and on the north side, where the curve begins, its highest point. The first pier stands askew in the river. */
 interface Arch { s: [number, number]; n: [number, number]; spring: number; crown: number }
 const ARCHES: Arch[] = [{ s: [33.5, 39.66], n: [32.6, 39.82], spring: 390.5, crown: 393.02 }, { s: [41.6, 45.5], n: [41.67, 45.4], spring: 392.2, crown: 393.66 }];
@@ -63,10 +64,13 @@ const BLOCKS: { plan: [number, number][]; cap: number }[] = [
 /** Walls for somebody at height y: on the deck posts and parapets, below it piers and the wall of the bank with its railing. Null where the bridge has no say. */
 export function bridgeWall(x: number, z: number, y: number): boolean | null {
   if (y === Infinity || x < 6 || x > 107 || z < 82 || z > 130) return null;
-  const [u, v] = frame(x, z); if (u < TOWN || u > 47.6 || v > RAIL[1] || v < RAIL[0]) return null;
+  const [u, v] = frame(x, z); if (u < TOWN || v > RAIL[1]) return null;
+  // The open place at the Ländiweg: its wall, and the block beside the bridge head, with railings on top.
+  if (z > 101 && v > -17.4 && u > 44.85 && u < YARD + 1.2 && v < RAIL[0] + 0.3) return v > RAIL[0] - 0.25 && u < YARD + 0.3 || u > YARD - 0.25 && (u < YARD + 0.3 || y < 393.2) ? true : null;
+  if (u > 47.6 || v < RAIL[0]) return null;
   if (v > south(u) + 0.3 || v < north(u) - 0.3) { // beside the bridge
     if (u > 39.6 && u < 41.7 || u > 31 && u < 33.6) { if (v < 4.3 && v > -5) return y < 393.6 ? true : null; }
-    const bank = v < PARTS[0].v[1] ? PARTS[0].at[3] : BANK; return u > bank - 0.25 && (u < bank + 0.3 || y < 391.7) ? true : null;
+    const bank = v < PARTS[1].v[1] ? PARTS[1].at[3] : BANK; return u > bank - 0.25 && (u < bank + 0.3 || y < 391.7) ? true : null;
   }
   if (y > 393.8) {
     const rim = u < TIMBER ? 0.5 : u < PARAPET[1] ? THICK : 0;
@@ -87,24 +91,34 @@ export function archCeiling(x: number, z: number, y: number): number {
  * wall. Between them the ground has steps, which `approach` closes with stone. At both ends the strips pass into the ground as it was surveyed.
  */
 const KERB = 39.75, BANK = 45.5;
-/** Two parts, north and south of the edge of the surveyed deck at the bridge head: from `v` to `v`, borders of the strips, and where each takes its height. North of it the path is wider (photo from below the arch). */
+/** Three parts from north to south, each from `v` to `v`, with borders of the strips and where each takes its height: the open place before the wall of the Ländiweg (outline: src/laendiweg-slab.ts), the block beside the bridge head, the bridge. */
 interface Part { v: readonly [number, number]; at: readonly number[]; from: readonly number[] }
-const PARTS: Part[] = [{ v: [-14.2, -6.67], at: [36.5, KERB, 43.1, 46.8, 49], from: [36.5, 43.1, 43.1, 49] }, { v: [-6.67, 15.5], at: [36.5, KERB, 43.1, BANK, 47.4], from: [36.5, 43.1, 43.1, 47.4] }];
-/** How far the strips count: 1 at the bridge, 0 at the ends. */
-const strength = (i: number, v: number) => Math.max(0, Math.min(1, i < 2 ? v < 0 ? (v + 6.6) / 1.7 : (15.5 - v) / 2.5 : v < 0 ? (v + 14.2) / 2 : (7.9 - v) / 1.7));
+/** Border of the planted strip at the water; the wall of the open place; a point in the frame of the bridge. */
+export const PLANTED = 41.2, YARD = 49.2, spot = (u: number, v: number) => [AXIS[0] + AXIS[2] * u - AXIS[3] * v, AXIS[1] + AXIS[3] * u + AXIS[2] * v];
+const PARTS: Part[] = [{ v: [-17.4, -10.2], at: [36.5, PLANTED, 43.1, YARD, 51.5], from: [36.5, 43.1, 43.1, 51.5] }, { v: [-10.2, -6.67], at: [36.5, PLANTED, 43.1, 45.1, 49], from: [36.5, 43.1, 43.1, 49] }, { v: [-6.67, 15.5], at: [36.5, KERB, 43.1, BANK, 47.4], from: [36.5, 43.1, 43.1, 47.4] }];
+/** How far the strips at the bridge count: 1 at the bridge, 0 at the ends. */
+const strength = (i: number, v: number) => Math.max(0, Math.min(1, i === 0 ? v < 0 ? (v + 6.6) / 1.7 : (15.5 - v) / 2.5 : i === 1 ? (15.5 - v) / 2.5 : (7.9 - v) / 1.7));
+/** The path between the promenade and the bridge falls evenly (surveyed); the ground of the world file has a hump there. */
+const path = (z: number) => z < 101 ? 390.76 : Math.max(390.36, 390.76 - (z - 101) * 0.036);
 /** Height of the ground in strip `i` of a part; `land` is the surveyed height. */
 function strip(p: Part, i: number, u: number, v: number, land: (x: number, z: number) => number): number {
-  const at = (u: number) => land(AXIS[0] + AXIS[2] * u - AXIS[3] * v, AXIS[1] + AXIS[3] * u + AXIS[2] * v), k = strength(i, v);
-  return k === 1 ? at(p.from[i]) : k === 0 ? at(u) : at(u) * (1 - k) + at(p.from[i]) * k;
+  const z = (u: number) => AXIS[1] + AXIS[3] * u + AXIS[2] * v, at = (u: number) => land(AXIS[0] + AXIS[2] * u - AXIS[3] * v, z(u)), soft = (k: number) => { const q = Math.max(0, Math.min(1, k)); return q * q * (3 - 2 * q); };
+  if (p !== PARTS[2]) {
+    if (i === 1 || i === 2) return path(z(u));
+    if (i === 0) return at(u) + (path(z(PLANTED)) - at(PLANTED)) * (u - p.at[0]) / (PLANTED - p.at[0]) * soft((v + 17.4) / 3); // the planted strip falls from the path to the water
+    const k = p === PARTS[0] ? soft((-10.2 - v) / 1.5) : 1; return at(u) * (1 - k) + at(p.from[3]) * k;
+  }
+  const k = strength(i, v), high = k === 1 ? at(p.from[i]) : k === 0 ? at(u) : at(u) * (1 - k) + at(p.from[i]) * k; if (i !== 1 && i !== 2) return high;
+  const even = 1 - soft((v + 3.2) / 3.2); return even ? high * (1 - even) + path(z(u)) * even : high;
 }
 const partAt = (u: number, v: number) => PARTS.find(p => v > p.v[0] && v <= p.v[1] && u > p.at[0] && u < p.at[4]);
 /** The corrected height of the ground, or null away from the bridge. */
 export function bankLevel(x: number, z: number, land: (x: number, z: number) => number): number | null {
-  if (x < 84 || x > 107 || z < 95 || z > 132) return null;
+  if (x < 84 || x > 109 || z < 95 || z > 132) return null;
   const [u, v] = frame(x, z), p = partAt(u, v); return p ? strip(p, u < p.at[1] ? 0 : u < p.at[2] ? 1 : u < p.at[3] ? 2 : 3, u, v, land) : null;
 }
 /** Whether a rectangle of ground may reach into the strips. */
-export const nearBank = (x0: number, z0: number, x1: number, z1: number) => x0 < 107 && x1 > 84 && z0 < 132 && z1 > 95;
+export const nearBank = (x0: number, z0: number, x1: number, z1: number) => x0 < 109 && x1 > 84 && z0 < 132 && z1 > 95;
 /** Cuts a piece of ground at the strips: what lies beside them, and small pieces within them as [x, y, z]; null if it does not touch them. */
 export function bankPieces(piece: Point[], land: (x: number, z: number) => number): { beside: Point[][]; within: P[][] } | null {
   const on = piece.map(([x, z]) => frame(x, z)), us = on.map(q => q[0]), vs = on.map(q => q[1]), u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
@@ -128,17 +142,19 @@ const corrected = new WeakSet<Tile['kerb']>();
 export function bridgeTile(t: Tile, land: (x: number, z: number) => number) {
   if (Math.abs(t.cx - 60) > TILE / 2 + 60 || Math.abs(t.cz - 105) > TILE / 2 + 30) return;
   // A tree guessed from the aerial picture stood under the eaves of the town end, within the poplar that src/riverfront.ts draws after a photo.
-  const gone = Array.from({ length: t.trees.length / 4 }, (_, i) => i).find(i => Math.hypot(t.trees[i * 4] / 20 + t.cx - 11, t.trees[i * 4 + 2] / 20 + t.cz - 83) < 0.3);
-  if (gone !== undefined) { t.trees = t.trees.filter((_, k) => k >> 2 !== gone); t.treeKind = t.treeKind.filter((_, k) => k !== gone); }
+  // Another one hides the Ländiweg from the arch, where the photo has only bushes.
+  const gone = Array.from({ length: t.trees.length / 4 }, (_, i) => i).filter(i => [[11, 83], [97, 97]].some(([x, z]) => Math.hypot(t.trees[i * 4] / 20 + t.cx - x, t.trees[i * 4 + 2] / 20 + t.cz - z) < 0.3));
+  if (gone.length) { t.trees = t.trees.filter((_, k) => !gone.includes(k >> 2)); t.treeKind = t.treeKind.filter((_, k) => !gone.includes(k)); }
   // Kerbs: [x, z, height, rise and mark of a new line]. A line that runs over a step of the ground ends there and begins anew.
+  if (t.objects.bench) t.objects.bench = t.objects.bench.filter(b => Math.hypot(b[0] - 100.5, b[2] - 94.2) > 0.5); // src/laendiweg.ts draws this one
   if (corrected.has(t.kerb)) return;
-  const k = t.kerb.slice(), corner = PARTS[0].v[1]; let was = -1, before = false, touched = false;
+  const k = t.kerb.slice(), corner = PARTS[1].v[1]; let was = -1, before = false, touched = false;
   for (let i = 0; i < k.length; i += 4) {
     const x = t.cx + k[i] / 32, z = t.cz + k[i + 1] / 32, y = bankLevel(x, z, land), [u, v] = frame(x, z), now = y === null ? -1 : partAt(u, v)!.at.findLastIndex(q => u >= q);
     if (y !== null) { k[i + 2] += Math.round((y - land(x, z)) * 100); touched = true; }
-    // The slope they ran on is gone.
-    const lost = y !== null && now > 1 && (now === 2 && v < corner || v > 3 && v < 8.2 || Math.abs(y - land(x, z)) > 0.1), step = was >= 0 && now >= 0 && was === 0 !== (now === 0);
-    if ((lost || before || step) && !(k[i + 3] / 1000 & 1)) k[i + 3] += 1000;
+    // The slope they ran on is gone; below the slab at the Ländiweg the path has no kerb any more.
+    const lost = z > NORTH - 0.5 && z < SOUTH && x > slabX(z) - 1.7 && x < slabX(z) + 0.4 || y !== null && now > 1 && (now === 2 && v < corner || v > 3 && v < 8.2 || Math.abs(y - land(x, z)) > 0.1), step = was >= 0 && now >= 0 && was === 0 !== (now === 0);
+    if ((lost || before || step) && !(k[i + 3] / 1000 & 1)) { k[i + 3] += 1000; touched = true; }
     before = lost;
     was = now;
   }
@@ -372,7 +388,7 @@ function* approach(s: Strips, at: (u: number, v: number, y: number) => P, level:
     }
     return top;
   };
-  const [up, down] = PARTS, corner = up.v[1], far = wall(up, 2, -14.2, corner, 389.6), top = wall(down, 2, corner, 8.2, 389.6); wall(down, 0, -6.6, 15.5, 388);
+  const [, up, down] = PARTS, corner = up.v[1], far = wall(up, 2, up.v[0], corner, 389.6), top = wall(down, 2, corner, 8.2, 389.6); wall(down, 0, -6.6, 15.5, 388);
   ashlar([BANK, corner], [up.at[3], corner], at(46, -3, 392), 389.6, level(BANK) - 0.03); // the corner of the surveyed deck
   for (const [a, b, u, high] of [[RAIL[0], corner, up.at[3], far], [corner, -4.3, BANK, top], [3.4, RAIL[1], BANK, top]] as [number, number, number, typeof top][]) {
     const n = Math.round((b - a) / 1.3), w0 = u + 0.14;
