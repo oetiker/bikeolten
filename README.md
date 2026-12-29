@@ -49,6 +49,10 @@ Also invented: the floor between the portals, lamps, signs, colours, and a wall 
 (`windows`, `shop`, `arches`). `fronts` overrides single walls of a building, matched by width. Buildings without an entry keep an invented look.
 `build_world.py` reads the file.
 
+Blocks of Olten SüdWest have a `ground` that stands for the whole front, drawn in the wall shader (`banded` in `src/buildings.ts`), without `detail`: `bands` (white bands, French windows with railings,
+one passage per house lined in the colour `base`), `calm` (groups of windows, no French ones), both also with `-glazed` (tall glass at the ground), and `single` (rows of single windows; `base` is the wall of the sides
+to the south-east and north-west). Storeys are 2.72 m, counted from the eaves; `shutter` is the colour of the blinds. Flat roofs of these houses are planted.
+
 `"detail": true` builds a house as real geometry (`src/facade.ts`): recessed windows, sills, shutters, shop fronts, eaves, gutters. So far that is
 126 houses in the old town and around Hübelistrasse, Klosterplatz and Konradstrasse. Optional keys: `joinery`, `door`, `soffit` (colours), `height` (of the windows, metres), `rail` (iron rails),
 `plan` (ground floor from left to right with widths, e.g. `"passage:3.3 shop:5.1"`; also `window`, `door`, `arch`, `archdoor`, `blank`),

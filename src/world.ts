@@ -12,6 +12,7 @@ import { Bores, type Tunnel } from './tunnels';
 import { portalWall } from './portals';
 import { linkDepth } from './hammer';
 import { terrace, terraceWall } from './school-terrace';
+import { guardFurniture, quayFloor, thingWall } from './things';
 import { bankLevel, bridgeTile, bridgeWall } from './woodbridge';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
@@ -178,7 +179,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); openForecourts(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -251,6 +252,7 @@ export class World {
       if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
     }
     const school = terrace(x, z, limit); if (school !== null && (best === null || school > best)) best = school;
+    const quay = quayFloor(x, z, limit, this.surveyed); if (quay !== null && (best === null || quay > best)) best = quay;
     const roof = this.bores.roof(x, z); if (roof !== null && roof <= limit && (best === null || roof > best)) best = roof;
     return best;
   }
@@ -264,7 +266,7 @@ export class World {
 
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
-    const wall = portalWall(x, z, y) ?? terraceWall(x, z, y) ?? bridgeWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
+    const wall = thingWall(x, z, y) ?? portalWall(x, z, y) ?? terraceWall(x, z, y) ?? bridgeWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
     const t = this.tile(x, z); if (!t) return true;
     const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;

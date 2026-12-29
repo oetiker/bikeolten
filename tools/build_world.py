@@ -1294,7 +1294,7 @@ PLASTER = [0xEFE6D3, 0xE9DCC0, 0xF2EEE4, 0xE4D3B0, 0xDDD8CC, 0xEAD9C6, 0xD9CDB8,
 OLD = [0xE8CF9A, 0xE9DDC2, 0xD9A98A, 0xC9CDB4, 0xEFE4CC, 0xD8B779, 0xC8D0D2, 0xE6C3A6, 0xF1ECDD, 0xCBB391]
 MODERN = [0xD5D2CA, 0xC4C2BC, 0xE6E3DB, 0xB9B4AA, 0xCFC4B2, 0xA9ABAA]
 # Real fronts, read by eye from street photos: colours, storeys, metres per window axis, window width, ground floor.
-GROUND = ["windows", "shop", "arches"]
+GROUND = ["windows", "shop", "arches", "bands", "bands-glazed", "calm", "calm-glazed", "single"]  # from "bands" on: whole fronts of Olten SuedWest, `banded` in src/buildings.ts
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "facades.json")) as f:
     observed = json.load(f)
 # Colours measured in aerial photos (dev/photo/colours.py): key -> [wall, roof], the real colours, null = not known. The roof also counts for houses described above without a "roof".

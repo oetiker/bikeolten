@@ -8,14 +8,12 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { device } from './device';
 import { COPPER, EVER, TWIGS, seasonal, seasonalDepth } from './greenery';
 import { Strips, random } from './kit';
+import { FOOT, HEAD, SHORE, TOP, WATER, quayTop } from './things';
 import type { World } from './world';
 
 type V = [x: number, y: number, z: number];
-/** The shore from south to north, at the water. */
-const SHORE: [number, number][] = [[-32.8, 144], [-24.9, 141.9], [-18.4, 140], [-14.3, 137.8], [-11.2, 135.5], [-9.4, 132.9], [-7.1, 130.4], [-5.1, 127.9], [-3.1, 125.5], [-1.5, 122.9], [-0.2, 120.2], [0.8, 117.2], [1.8, 114.3], [3.9, 111.9], [4.7, 108.8], [5.7, 105.6], [6.8, 102.5], [8, 99.4]];
-/** Metres along the shore where the wall begins, where the stairs leave its top and where they reach the water. */
-const WALL = 0, HEAD = 25.5, FOOT = 38.5;
-const WATER = 388.65, TOP = 391.6;
+/** Metres along the shore where the wall begins; the rest of the plan is in src/things.ts, which also knows its floor. */
+const WALL = 0;
 const color = (hex: number) => new THREE.Color(hex);
 
 export class Riverside {
@@ -45,7 +43,7 @@ export class Riverside {
   }
 
   private quay(s: Strips) {
-    const stone = [0xa59b88, 0x8f8674, 0xb3a994, 0x7e7768].map(color), cap = color(0xbdb5a4), iron = color(0x8d9294), path = color(0xa8a294), top = (t: number) => t < HEAD ? TOP : Math.max(WATER + 0.25, TOP - (t - HEAD) / (FOOT - HEAD) * (TOP - WATER - 0.25));
+    const stone = [0xa59b88, 0x8f8674, 0xb3a994, 0x7e7768].map(color), cap = color(0xbdb5a4), iron = color(0x8d9294), path = color(0xa8a294), top = quayTop;
     const p = (t: number, d: number, y: number): V => { const [x, z] = this.at(t, d); return [x, y, z]; };
     // Courses of ashlar with uneven joints, leaning a little against the bank.
     for (let y = WATER - 1.2, row = 0; y < TOP; y += 0.42, row++) for (let t = WALL - (row % 2) * 0.4; t < FOOT; ) {
@@ -93,6 +91,9 @@ export class Riverside {
 
   private plants(s: Strips) {
     const { world, rnd } = this, free = (x: number, z: number) => !world.inWater(x, z) && !world.blocked(x, z);
+    // The Salzhüsliweg runs through here: metres from its edge, so that nothing hangs into it.
+    const lines = world.data.roads.filter(r => r.k !== 'steps' && r.p.some((v, i) => i % 3 === 0 && Math.abs(v + 5) < 40 && Math.abs(r.p[i + 2] - 115) < 50));
+    const aside = (x: number, z: number) => { let best = Infinity; for (const { p, w } of lines) for (let i = 3; i < p.length; i += 3) { const ax = p[i - 3], az = p[i - 1], dx = p[i] - ax, dz = p[i + 2] - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); best = Math.min(best, Math.hypot(ax + dx * k - x, az + dz * k - z) - w / 2); } return best; };
     const birch = (x: number, z: number, h: number, r: number) => {
       if (!free(x, z)) return; const y = world.terrain(x, z);
       this.trunk(s, x, z, y, h * 0.93, 0.17, 0xd9d6cd); for (const [k, w, f] of [[0.4, 1, 0.16], [0.58, 0.9, 0.17], [0.76, 0.6, 0.17]]) this.crown(x + (rnd() - 0.5) * 0.5, y + h * k, z + (rnd() - 0.5) * 0.5, r * w, h * f, 650, 0.32, 0x8a9a48, 0xb39a45);
@@ -106,12 +107,12 @@ export class Riverside {
     { const [x, z] = this.at(61, 4.5), y = world.terrain(x, z), dark = color(0x5f3b30), light = color(0x86543a), n = new THREE.Vector3();
       this.trunk(s, x, z, y, 5.2, 0.3, 0x5d5347);
       for (let i = 0; i < (device.paint < 1 ? 300 : 560); i++) {
-        const a = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 4.1, up = 5.9 - d * d * 0.16 + Math.sin(a * 5) * 0.3, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, end = Math.max(world.terrain(px, pz) - y + 0.3 + rnd() * 0.8, up - 4.8);
+        const a = rnd() * 2 * Math.PI, d = Math.sqrt(rnd()) * 4.1, up = 5.9 - d * d * 0.16 + Math.sin(a * 5) * 0.3, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, end = Math.max(world.terrain(px, pz) - y + (aside(px, pz) < 0.4 ? 2.5 : 0.3) + rnd() * 0.8, up - 4.8);
         n.set(Math.cos(a), 0.45, Math.sin(a)).normalize(); for (let v = up; v > end; v -= 0.55) this.leaf(px, y + v, pz, n, 0.3, dark.clone().lerp(light, rnd()), 2, COPPER);
       } }
     // Shrubs on the slope between the stairs and the bridge.
     for (let t = HEAD + 3; t < 58; t += 1.1) for (const d of [3.4, 5.6, 7.6]) {
-      if (rnd() < 0.3) continue; const [x, z] = this.at(t + rnd(), d + rnd()), r = 0.6 + rnd() * 0.7; if (!free(x, z)) continue;
+      if (rnd() < 0.3) continue; const [x, z] = this.at(t + rnd(), d + rnd()), r = 0.6 + rnd() * 0.7; if (!free(x, z) || aside(x, z) < r + 0.2) continue;
       const kind = [[0x5c7038, 0x7b8545], [0x8c5a32, 0xa9713c], [0x6b6a3a, 0x8f7a42], [0x9a4630, 0xb05c38]][Math.floor(rnd() ** 1.4 * 4)]; this.crown(x, world.terrain(x, z) + r * 0.6, z, r, r * 0.75, 110, 0.28, kind[0], kind[1], r > 1.1 ? EVER : TWIGS);
     }
   }

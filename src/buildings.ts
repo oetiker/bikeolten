@@ -24,6 +24,42 @@ vec3 unpack(int c){ return pow(vec3(c >> 11 & 31, c >> 5 & 63, c & 31) / vec3(31
 float rect(vec2 p, vec2 half_, float w){ vec2 d = abs(p) - half_; return edge(max(d.x, d.y), w); }
 `;
 
+/**
+ * Fronts of the blocks of Olten SuedWest ("ground": bands, bands-glazed, calm, calm-glazed, single in tools/facades.json). Storeys are counted from the eaves
+ * down, so that the bands of neighbours meet; windows reach round the corners. `banded` says which window a point belongs to, `lined` paints a passage.
+ */
+const BANDS = /* glsl */`
+void banded(int band, float u, float w, float v, float H, float floors, float seed, float ro, float bw, inout float ch, inout vec2 cell, inout float r, inout vec2 at, inout vec2 size,
+  out float below, out float rail, out float shut, out bool passage, inout bool door) {
+  bool single = band == 5, calm = band > 2, glazed = band == 2 || band == 4; door = false; ch = 2.72;
+  float down = H - 1. - v, k = clamp(floor(down / 2.72), 0., floors - 1.); below = down - k * 2.72; rail = 0.; shut = 0.;
+  bool low = k > floors - 1.5; float last = floor(w / bw + .5) - 1., way_in = floor(ro * (last + 1.)), to = below + v; // to: from the lintel to the ground
+  cell = vec2(clamp(floor(u / bw), 0., last), floors - 1. - k); float x = u - cell.x * bw; vec2 c = cell + seed * 3.17;
+  passage = low && !single && w > 12. && abs(cell.x - way_in) < .5;
+  float a = .12, b = bw - .12, tall = 1.5;
+  if (passage) { a = .4; b = bw - .4; tall = to; }
+  else if (single) {
+    float half_ = min(.95, bw * .36); a = cell.x < .5 ? .12 : cell.x > last - .5 ? bw - .12 - 2. * half_ : bw * .5 - half_; b = a + 2. * half_;
+    if (low && abs(cell.x - way_in) < .5) tall = to;
+  } else if (glazed && low) { a = calm && cell.x > .5 ? .45 : .06; tall = to - .08; }
+  else {
+    if (cell.x > .5) a = calm ? .55 : h1(c + 7.) > .62 ? .6 : .12;
+    float cut = mix(a, bw, .42 + .2 * h1(c + 13.)); bool second = x > cut; if (second) a = cut + .12; else b = cut - .12; if (second) c += 31.;
+    if (!calm && h1(c + 3.) < (second ? .22 : .42)) { tall = 2.45; rail = 1.; }
+  }
+  r = h1(c); at = vec2(x - (a + b) * .5, tall * .5 - below); size = vec2((b - a) * .5, tall * .5);
+  float s = h1(c + 5.); if (!passage) shut = s < .4 ? tall : s < .55 ? tall * .4 : 0.;
+}
+/** A passage 5 m deep, open on the other side only for the light: walls and ceiling in one colour, letter boxes at the back. eye: view direction along the wall, up, inwards. */
+vec3 lined(vec3 eye, vec2 p, vec2 size, vec3 paint) {
+  vec3 d = eye / max(length(eye), 1e-4); d += vec3(equal(d, vec3(0.))) * 1e-4; d.z = max(d.z, 1e-3);
+  float tx = (sign(d.x) * size.x - p.x) / d.x, ty = (sign(d.y) * size.y - p.y) / d.y, tz = 5. / d.z, t = min(tx, min(ty, tz)); vec3 e = vec3(p, 0.) + d * t;
+  vec3 c = ty < min(tx, tz) && d.y < 0. ? vec3(.09, .09, .095) : paint;
+  if (tz <= min(tx, ty)) c = mix(paint, vec3(.24, .25, .27), step(abs(e.x + size.x * .35), size.x * .5) * step(e.y, 1.7 - size.y));
+  return c * mix(.75, .3, clamp(e.z / 5., 0., 1.));
+}
+`;
+
 /** Marked buildings that even the device `safe` draws by hand: one rides below the canopy of the Stadthaus, where the surveyed box has a wall. */
 const PLAIN: readonly string[] = ['stadthaus', 'hospital-ward'];
 
@@ -133,7 +169,7 @@ export class Buildings implements Layer {
       if (!(i & 1023)) yield* late.rest();
       if (i && roofId[i] === roofId[i - 1]) { for (let k = i * 4; k < i * 4 + 4; k++) { tint[k] = tint[k - 4]; under[k] = under[k - 4]; } continue; }
       const [, roof, style, , look] = list[roofId[i]], soffit = look?.[7]?.soffit ?? [0xb9ab92, 0x8b7256, 0xcfc8b8, 0x9a8468][houseId[roofId[i]] * 7 % 4];
-      under.set([soffit >> 16, soffit >> 8 & 255, soffit & 255, 0], i * 4);
+      under.set([soffit >> 16, soffit >> 8 & 255, soffit & 255, look && look[3] > 2 ? 255 : 0], i * 4);
       c.setHex(style === 8 ? OLD_TILES : roof).getHSL(hsl, THREE.SRGBColorSpace);
       // Aerial colours are washed out by haze; bring the tiles back.
       c.setHSL(hsl.h, Math.min(1, hsl.s * 1.35), Math.min(0.62, Math.max(0.2, hsl.l * 0.85)), THREE.SRGBColorSpace);
@@ -186,7 +222,7 @@ export class Buildings implements Layer {
           vFace = face * .01; vPaint = paint.rgb / 255.; vTrim = trim.rgb / 255.; vKind = ivec2(paint.a + .5, trim.a + .5); vY = position.y * .05; vLook = ivec4(look + .5); vW = (modelMatrix * vec4(position, 1.)).xyz; vEye = position * .05 + (modelMatrix[3].xyz - cameraPosition); vSide = side;`);
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; flat varying ivec4 vLook; flat varying vec2 vSide; varying vec3 vW, vEye; ${FACADE} ${SKY} ${GLASS} ${SURFACE}
+          varying vec4 vFace; varying vec3 vPaint, vTrim; varying float vY; flat varying ivec2 vKind; flat varying ivec4 vLook; flat varying vec2 vSide; varying vec3 vW, vEye; ${FACADE} ${BANDS} ${SKY} ${GLASS} ${SURFACE}
           float glass = 0.; vec3 glow = vec3(0.); Pane view; vec2 bend = vec2(0.); vec3 wn; vec2 onW;`)
         .replace('#include <color_fragment>', /* glsl */`
           int style = vKind.x; bool front = (vKind.y & 1) == 1, party = (vKind.y & 2) == 2; float seed = float(vKind.y >> 2);
@@ -198,6 +234,7 @@ export class Buildings implements Layer {
           // place on the wall. Such differences are also taken from vEye, measured from the camera, because world coordinates are too coarse.
           wn = normalize(vec3(vSide.x, 0., vSide.y) + 1e-6); if (dot(wn, vEye) > 0.) wn = -wn;
           onW = onWall(vW, wn); float px = max(length(fwidth(onWall(vEye, wn))), 1e-4);
+          if (vLook.x >> 4 == 7 && vLook.w > 0 && abs(wn.x + wn.z) > 1.) paint = unpack(vLook.w); // "single": the sides to the south-east and north-west have the colour of "base"
           vec3 col = plaster(paint, onW, v, H - v, px); bend = (texture2D(grainMap, onW / 1.1).rg - .5) * .3 * (1. - smoothstep(.004, .03, px)) + trowel(onW) * 1.1;
           if (style == 1 || style == 0) col = mix(col, paint * .62, edge(v - .55, aa));
           if (style == 5 || style == 6) {
@@ -209,14 +246,14 @@ export class Buildings implements Layer {
           float storey = style == 3 ? 3.4 : style == 4 ? 4.2 : style == 5 ? 9. : style == 6 ? 7.5 : 2.85;
           float bay = style == 3 ? 2.6 : style == 4 ? 4. : style == 5 ? 4.2 : style == 6 ? 5. : style == 1 ? 2.35 : 2.9;
           float floors = floor((H - .35) / storey + .25), bays = floor(w / bay + .15), gh = H / max(floors, 1.), sh = gh;
-          bool real = vLook.x > 0, wings = style < 2; int ground = 0; float wide = .96;
+          bool real = vLook.x > 0, wings = style < 2; int ground = 0; float wide = .96; int band = 0; // band: 1-4 storeys as bands, 5 rows of single windows, see "ground" in README.md
           if (real) { // a front described in tools/facades.json
-            wings = (vLook.x & 8) != 0; ground = vLook.x >> 4;
+            wings = (vLook.x & 8) != 0; ground = vLook.x >> 4; if (ground > 2) { band = ground - 2; ground = 0; wings = false; }
             wide = float(vLook.y & 255) / 50.; bays = max(1., floor(w / (float(vLook.y >> 8) / 20.) + .5));
             floors = min(float(vLook.x & 7), max(1., floor(H / 2.2)));
             gh = floors < 1.5 ? H : ground > 0 ? min(3.9, H * .4) : (H - .5) / floors;
             sh = floors < 1.5 ? H : (H - .5 - gh) / (floors - 1.);
-            if (vLook.w > 0) col = mix(col, unpack(vLook.w) * (.88 + .2 * texture2D(grainMap, onW / 3.1).b), edge(v - gh, aa));
+            if (vLook.w > 0 && band == 0) col = mix(col, unpack(vLook.w) * (.88 + .2 * texture2D(grainMap, onW / 3.1).b), edge(v - gh, aa));
           }
           if (style != 7 && !party && floors >= 1. && bays >= 1. && w > 1.2 && v > 0. && v < H) {
             float row = v < gh ? 0. : 1. + floor((v - gh) / sh);
@@ -237,6 +274,8 @@ export class Buildings implements Layer {
             if (arch) { size.x = min(bw * .38, 1.35); size.y = max(.3, (gh - .75 - size.x) * .5); at = vec2(q.x, v - .15 - size.y); }
             bool shown = row < floors - .5;
             if (!shown) size = vec2(-9.);
+            float below = 0., rail = 0., shut = 0.; bool passage = false; // of a banded front: metres below the lintel, railing, blinds let down
+            if (band > 0) banded(band, u, w, v, H, floors, seed, ro, bw, ch, cell, r, at, size, below, rail, shut, passage, door);
             float hole = rect(at, size, aa);
             float frame = rect(at, size + .1, aa);
             if ((style == 5 || arch) && shown) {
@@ -244,17 +283,18 @@ export class Buildings implements Layer {
               hole = max(hole, edge(round_ - size.x, aa) * up); frame = max(frame, edge(round_ - size.x - (arch ? .22 : .1), aa) * up);
             }
             float post = real && size.x > .65 ? (abs(fract(at.x / .72) - .5) - .5) * -.72 : abs(at.x);
-            float bars = (style == 5 && !real || shop || arch) ? 0. : smoothstep(aa + .035, .035 - aa * .5, post) * (1. - far);
+            float bars = (style == 5 && !real || shop || arch || passage) ? 0. : smoothstep(aa + .035, .035 - aa * .5, post) * (1. - far);
             if (wings && !shop && !arch && shown) {
               float leaf = real ? clamp((bw * .5 - size.x - .1) * .5, .1, .24) : .22;
               float wing = rect(vec2(abs(at.x) - size.x - leaf - .08, at.y), vec2(leaf, size.y), aa) * (door ? 0. : 1.) * (real ? 1. : step(.25, ro));
               float slats = .85 + .15 * step(.5, fract(at.y * 9.)) * (1. - far);
               col = mix(col, trim * slats, wing);
             }
-            col = mix(col, real ? unpack(vLook.z) : style == 1 ? vec3(.46, .42, .36) : vec3(.7, .69, .66), frame);
+            col = mix(col, real ? unpack(vLook.z) : style == 1 ? vec3(.46, .42, .36) : vec3(.7, .69, .66), passage ? 0. : frame);
             vec3 pane_ = trim * .6; vec3 eye = vEye;
-            float body = arch ? size.y + size.x * .5 : size.y, up = arch ? size.x * .5 : 0.; vec2 q2 = vec2(at.x * (dot(vec2(wn.z, -wn.x), vec2(dFdx(vEye.x), dFdx(vEye.z)) * dFdx(u) + vec2(dFdy(vEye.x), dFdy(vEye.z)) * dFdy(u)) < 0. ? -1. : 1.), at.y - up);
-            if (!door && shown && hole > 0.) {
+            float body = arch ? size.y + size.x * .5 : size.y, up = arch ? size.x * .5 : 0.; float way = dot(vec2(wn.z, -wn.x), vec2(dFdx(vEye.x), dFdx(vEye.z)) * dFdx(u) + vec2(dFdy(vEye.x), dFdy(vEye.z)) * dFdy(u)) < 0. ? -1. : 1.; vec2 q2 = vec2(at.x * way, at.y - up);
+            if (passage) { frame = 0.; pane_ = lined(vec3(dot(eye, vec3(wn.z, 0., -wn.x)), eye.y, -dot(eye, wn)), q2, size, unpack(vLook.w)); }
+            else if (!door && shown && hole > 0.) {
               view = pane(vec3(dot(eye, vec3(wn.z, 0., -wn.x)), eye.y, -dot(eye, wn)), q2, vec2(size.x, body), vec4(max(bw, 2. * size.x + .3), max(ch, 2. * body + .3), 3. + 2. * r, shop || arch ? body + .1 : .85 + body), seed * 3.1 + cell.x * 2.7 + cell.y * 7.3, shop || arch ? 1. + step(.75, r) : 0., vW, wn, 11., vW.y - v);
               pane_ = view.veil * view.cover * .8;
               // The upper and one side edge of a recessed pane lie in shade.
@@ -262,7 +302,15 @@ export class Buildings implements Layer {
             }
             hole *= 1. - bars;
             col = mix(col, pane_, hole);
-            glass = door ? 0. : hole;
+            glass = door || passage ? 0. : hole;
+            if (band > 0 && !passage) { // blinds, and the railing of the French windows
+              float slat = .84 + .16 * smoothstep(.1, .3, abs(fract(below * 13.) - .5)), drawn = hole * edge(below - shut, aa);
+              col = mix(col, trim * mix(slat, .94, smoothstep(.012, .035, aa)), drawn); glass *= 1. - drawn;
+              if (rail > 0.) {
+                float d = max(abs(at.x) - size.x - .06, abs(below - 1.95) - .52), sticks = mix(1. - smoothstep(.012, .03, abs(fract(at.x / .12) - .5) * .12), .38, smoothstep(.02, .08, aa));
+                float bar = edge(d, aa) * max(sticks, edge(.47 - abs(below - 1.95), aa)); col = mix(col, vec3(.2, .21, .225), bar); glass *= 1. - bar;
+              }
+            }
             if (style == 2 && !real && cell.y > .5 && ro > .45) { // balconies
               float rail = rect(vec2(q.x, q.y + sh * .5 - .5), vec2(bw * .47, .5), aa) * step(.5, fract(cell.x * .5 + .25));
               col = mix(col, vec3(.4, .41, .42), rail * .9); glass *= 1. - rail; glow *= 1. - rail;
@@ -290,9 +338,9 @@ export class Buildings implements Layer {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, textures);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 paint, under; attribute vec3 plane; attribute vec2 tile; varying vec3 vPaint, vEye, vUnder; varying vec2 vTile; flat varying vec3 vPlane;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint.rgb / 255.; vUnder = under.rgb / 255.; vEye = position * .05 + (modelMatrix[3].xyz - cameraPosition); vTile = tile; vPlane = plane;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPaint, vEye, vUnder; varying vec2 vTile; flat varying vec3 vPlane; uniform sampler2D tileMap, asphaltMap; vec3 lean = vec3(0.); float rough = .9; ${FACADE}`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 paint, under; attribute vec3 plane; attribute vec2 tile; varying vec3 vPaint, vEye; varying vec4 vUnder; varying vec2 vTile; flat varying vec3 vPlane;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint.rgb / 255.; vUnder = under / 255.; vEye = position * .05 + (modelMatrix[3].xyz - cameraPosition); vTile = tile; vPlane = plane;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vPaint, vEye; varying vec4 vUnder; varying vec2 vTile; flat varying vec3 vPlane; uniform sampler2D tileMap, asphaltMap; vec3 lean = vec3(0.); float rough = .9; ${FACADE}`)
         .replace('#include <color_fragment>', /* glsl */`
           vec3 n = normalize(vPlane); float steep = length(n.xz);
           vec3 col = pow(vPaint, vec3(2.2));
@@ -302,11 +350,15 @@ export class Buildings implements Layer {
             vec3 T = normalize(vec3(n.z, 0., -n.x)); lean = ((k.r - .5) * T + (k.g - .5) * cross(n, T)) * 1.7; rough = .8;
             snowThin = mix(.05, .5 * (1. - k.b * 1.3) + .1, 1. - smoothstep(.02, .15, fwidth(vTile.y))); // the edges of the tiles show in the snow
           } else col *= mix(1., texture2D(asphaltMap, vTile / 1.6).b * texture2D(asphaltMap, vTile / 9.).b * 4., .5); // gravel
+          if (vUnder.a > .5 && steep < .12) { // planted: moss, dry grass and stonecrop in patches
+            float a = texture2D(asphaltMap, vTile / 13.).b, b = texture2D(asphaltMap, vTile / 3.1).b;
+            col *= mix(vec3(1.25, .98, .72), vec3(.72, .98, .72), smoothstep(.42, .58, a)) * mix(.75, 1.3, smoothstep(.35, .65, b)); rough = 1.;
+          }
           // Seen from below: the boarded underside of the eaves with its rafters.
           if (dot(vEye, n) > 0. && n.y > .15) {
             vec2 b = vTile; lean = vec3(0.); rough = .9;
             float seen = 1. - smoothstep(.02, .12, fwidth(b.y)), board = abs(fract(b.y / .19) - .5) * 2., beam = abs(fract(b.x / .8) - .5) * .8;
-            col = pow(vUnder, vec3(2.2)) * (.72 + .14 * h1(vec2(floor(b.y / .19), 3.))) * (1. - .4 * smoothstep(.9, .97, board) * seen);
+            col = pow(vUnder.rgb, vec3(2.2)) * (.72 + .14 * h1(vec2(floor(b.y / .19), 3.))) * (1. - .4 * smoothstep(.9, .97, board) * seen);
             col *= 1. - .3 * smoothstep(.09, .05, beam) * (1. - smoothstep(.05, .3, fwidth(b.x)));
           }
           diffuseColor.rgb = col;`)

@@ -5,6 +5,7 @@ import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, 
 import { mirror } from './sculpt';
 import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
 import { stair, tread } from './school-terrace';
+import { quayStair } from './things';
 import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
@@ -116,7 +117,7 @@ export class Bike {
     const w = this.world, p = this.position;
     const s = Math.sin(this.heading), k = Math.cos(this.heading);
     const slope = this.airborne ? 0 : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
-    const steps = this.airborne ? null : stair(p.x, p.z, p.y);
+    const steps = this.airborne ? null : stair(p.x, p.z, p.y) ?? quayStair(p.x, p.z, p.y);
     this.pedalling = c.pedal > 0.05;
     if (!this.airborne) {
       const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
