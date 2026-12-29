@@ -38,6 +38,9 @@ export class Character {
   onChange: (state: State) => void = () => {};
   /** There is no room for the bike here. */
   onRefuse: () => void = () => {};
+  /** Somebody with the jetpack on their back has come to a bike, which they cannot take now; told once for each time the pack is on. */
+  onLaden: () => void = () => {};
+  private told = false; private close = true;
   private halt = 0;
 
   constructor(private world: World, readonly bike: Bike, readonly walker: Walker, private stands: Stands, readonly jet: Jetpack) { this.bodies = { ride: bike, walk: walker, fly: jet }; jet.me = this; }
@@ -72,7 +75,7 @@ export class Character {
       if (this.riding && Math.abs(this.speed) <= SLOW && this.may('walk')) { this.getOff(); return; }
     }
     if (this.state === 'walk' && this.jet.worn && (c.hop || c.hold || (c.climb ?? 0) > 0) && !this.walker.airborne) this.jet.lift(); // with the pack on a jump becomes a flight, also when the key was pressed before the pack was ready
-    this.body.update(dt, c); this.jet.tick(dt);
+    this.body.update(dt, c); this.jet.tick(dt); this.laden();
     const p = this.position, far = (o: THREE.Vector3) => Math.hypot(o.x - p.x, o.z - p.z); this.bike.show(this.riding || far(this.bike.position) < NEAR);
     for (const o of this.left.children) if (far(o.position) > NEAR) { this.left.remove(o); break; }
   }
@@ -96,14 +99,20 @@ export class Character {
     return [x, z];
   }
 
-  /** A bike within reach: the own one, one that was left behind, one in a stand. */
-  private bikeHere(): Offer | null {
-    if (this.state !== 'walk' || this.walker.airborne || this.jet.worn) return null;
+  /** Whoever puts the pack on beside a bike is not told; only coming to one counts. */
+  private laden() {
+    if (!this.jet.worn) { this.told = false; this.close = true; return; } if (this.told || this.jet.auto) return;
+    const here = this.state === 'walk' && !this.walker.airborne && this.reach() !== null; if (here && !this.close) { this.told = true; this.onLaden(); } this.close = here;
+  }
+
+  private bikeHere(): Offer | null { const act = this.state !== 'walk' || this.walker.airborne || this.jet.worn ? null : this.reach(); return act && { text: 'Velo nehmen', act }; }
+  /** Takes the bike within reach, if there is one: the own one, one that was left behind, one in a stand. */
+  private reach(): (() => void) | null {
     const p = this.position, own = this.bike.position, near = (o: { x: number; y: number; z: number }) => Math.abs(o.y - p.y) < 1.5 ? Math.hypot(o.x - p.x, o.z - p.z) : Infinity;
     let best = near(own), act = () => this.getOn(); 
     for (const o of this.left.children) if (near(o.position) < best) { best = near(o.position); act = () => this.takeLeft(o); }
     if (best > GRASP) { const spot = this.stands.nearest(p); if (!spot) return null; act = () => this.takeFrom(spot); }
-    return { text: 'Velo nehmen', act };
+    return act;
   }
 
   private getOn() { if (this.may('ride')) this.change('ride'); }

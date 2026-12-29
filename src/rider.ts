@@ -9,7 +9,8 @@ export const THIGH = 0.41, SHIN = 0.4, UPPER = 0.29, FORE = 0.255;
 export const ANKLE: Vec = [0, 0.108, -0.128], STANCE = 0.118;
 
 export const JACKET = 0x1d6a5c;
-const CUFF = 0x12463d, TROUSERS = 0x2a3143, PACK = 0xdba01c, HAIR = 0x3a2415;
+export const TROUSERS = 0x2a3143;
+const CUFF = 0x12463d, PACK = 0xdba01c, HAIR = 0x3a2415;
 const LEAN = 0.36;
 
 export const torso: Field = (() => {
@@ -62,8 +63,8 @@ export function buildTrunk(): THREE.BufferGeometry {
   // Stand-up collar, open towards the chin.
   const collar = place(turned([[0.08, -0.04], [0.0745, -0.015], [0.0705, 0.012], [0.0695, 0.021], [0.0665, 0.0235], [0.0635, 0.021], [0.063, -0.03]], { color: JACKET, rough: 0.72, kind: KIND.cloth, amount: 0.4 }, 36), [0, 1.507, -0.036], [0.3, 0, 0]);
   for (let i = 0, f = collar.getAttribute('finish'), p = collar.getAttribute('position'); i < f.count; i++) f.setY(i, p.getZ(i) > 0 ? p.getX(i) * 10 : 1);
-  // Backpack and straps come last: whoever wears something else on their back draws only what lies before `bag`.
-  const body = [jacket, collar, seat], all = join(...body, bag, bands, shine, ...buckles, strap); all.userData.bag = body.reduce((n, g) => n + (g.index ? g.index.count : g.getAttribute('position').count), 0); return all;
+  // The seat of somebody sitting comes first: who stands draws only what follows from `seat` on. Backpack and straps come last: whoever wears something else on their back stops at `bag`.
+  const all = join(seat, jacket, collar, bag, bands, shine, ...buckles, strap); all.userData.seat = corners(seat); all.userData.bag = corners(seat) + corners(jacket) + corners(collar); return all;
 }
 
 /** Head, hair and helmet around the pivot at the base of the neck. */

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildHands, GRIP, WRIST } from './hands';
-import { matter, matterMaterial } from './matter';
+import { gloveMaterial, matter, matterMaterial } from './matter';
 import type { Body } from './character';
 import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
 import { mirror, stretch } from './sculpt';
@@ -74,8 +74,8 @@ export class Bike implements Body {
     const trunk = solid(buildTrunk(), this.trunk), head = solid(buildHead(), this.head);
     this.head.position.set(...NECK); this.trunk.add(this.head); this.frame.add(this.trunk);
     this.arms = solid(this.limbs.geometry, this.frame); this.arms.frustumCulled = false;
-    // Winter: scarf and dark gloves, which are the hands in another colour.
-    const scarf = solid(buildScarf(), this.trunk), skin = this.hands.material as THREE.MeshStandardMaterial, glove = skin.clone(); glove.onBeforeCompile = skin.onBeforeCompile; glove.customProgramCacheKey = skin.customProgramCacheKey; glove.color.set(0x5a5f6b); this.skin = skin;
+    // Winter: a scarf, and knitted gloves over the hands.
+    const scarf = solid(buildScarf(), this.trunk), glove = gloveMaterial(), skin = this.skin = material;
     const wrap = (s: Season) => { scarf.visible = s === 'winter'; this.hands.material = s === 'winter' ? glove : skin; }; wrap(current().season); onSeason(wrap);
     this.body = [trunk, head, scarf, ...this.shoes];
     // On its stand: the same numbers, without what belongs to the rider and with the leg of the stand folded out.

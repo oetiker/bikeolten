@@ -10,7 +10,8 @@ import { paving } from './hospital-grounds';
 import { random } from './kit';
 import { current, onSeason } from './season';
 import { less } from './snow';
-import { ASPHALT, BORDER, BOULDERS, FLOOR, FOUNTAIN, HEDGE, LAMPS, LOWER, PATCHES, POLES, POOL, PROPS, RISERS, ROSES, SETTS, SIGN, SMALL, STAND, STONES, TALL, TERRACE, TUBS, UPPER, at, inside, mound, reach } from './stadthalle-plan';
+import { addStand } from './stands';
+import { ASPHALT, BORDER, BOULDERS, FLOOR, FOUNTAIN, HEDGE, LAMPS, LOWER, PATCHES, POLES, POOL, PROPS, RISERS, ROSES, ROWS, SETTS, SIGN, SMALL, STAND, STONES, TALL, TERRACE, TUBS, UPPER, at, inside, mound, reach } from './stadthalle-plan';
 import { type Builder, type P2, paint, side, span } from './town-buildings';
 
 const { sin, cos, hypot, max, min, PI } = Math, PAVED = paint(0x8a857d, Skin.Plaster), STEP = paint(0xc4c0b6, Skin.Stone), RISER = paint(0x8f8b83, Skin.Stone, 0.8), KERB = paint(0xb5b0a6, Skin.Stone), EARTH = paint(0x5a4b3a, Skin.Stone), PALE = [0xd8d3c8, 0xc6c0b4, 0xe2ded4].map(c => paint(c, Skin.Stone)),
@@ -212,4 +213,7 @@ const bicycles: Step = b => {
   for (const [s, d] of PROPS) { const q = f.at(s, 0, -d), y = b.ground(q[0], q[2]); main.box(f, s - 0.05, s + 0.05, y - 0.2, under, -d - 0.05, -d + 0.05, STEEL, 'tb'); main.quad(f, [s + 0.05, y - 0.2, -d - 0.05], [s - 0.05, y - 0.2, -d - 0.05], [s - 0.05, under, -d - 0.05], [s + 0.05, under, -d - 0.05], STEEL); }
   const core = paint(0x2c3d1f, Skin.Stone, 0.7), y = b.foot(...HEDGE); for (const [a, c] of [HEDGE, [HEDGE[1], HEDGE[0]]] as [P2, P2][]) main.box(side(a, c, 0), 0, span(a, c), y - 0.2, y + 1.75, 0, 0.4, core, 'b');
 };
+if (device.kind !== 'safe') for (let i = 0; i < ROWS.count; i++) {
+  const [[ax, az], [bx, bz]] = STAND.road, ex = (bx - ax) / STAND.long, ez = (bz - az) / STAND.long, s = ROWS.first + i * ROWS.step; addStand(ax + ex * s + ez * ROWS.back, ROWS.ground + s * ROWS.rise, az + ez * s - ex * ROWS.back, Math.atan2(-ex, ez));
+}
 export const grounds: Step[] = [forecourt, basin, asphalt, path, bicycles];

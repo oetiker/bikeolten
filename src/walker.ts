@@ -7,9 +7,9 @@ import { JETPACK, jetpackMaterial } from './jetpack';
 import { packMesh } from './jetpack-flight';
 import { G, gait, height, sole, swing } from './people';
 import { J } from './figure';
-import { ANKLE, FORE, HIP, JACKET, NECK, SHIN, SHOULDER, THIGH, UPPER } from './rider';
+import { ANKLE, FORE, HIP, JACKET, NECK, SHIN, SHOULDER, THIGH, torso, TROUSERS, UPPER } from './rider';
 import { tread } from './school-terrace';
-import { KIND, stretch, turned } from './sculpt';
+import { KIND, join, stretch, turned } from './sculpt';
 import type { World } from './world';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -35,16 +35,16 @@ export class Walker implements Body {
   private phase = 0; private still = 1; private lean = 0; private look = 0; private squat = 0; private side = 1; private rest = [0, 0]; private first = false;
   /** From where the person comes, seen from where they are: getting off is a step to the side, not a jump. */
   private from = new THREE.Vector3(); private come = 0;
-  private trunk = new THREE.Group(); private head = new THREE.Group(); private shoes: THREE.Mesh[] = []; private hands: THREE.Mesh[] = []; private arms!: THREE.Mesh; private skins: [THREE.Mesh, THREE.Mesh][] = [];
+  private trunk = new THREE.Group(); private head = new THREE.Group(); private shoes: THREE.Mesh[] = []; private hands: THREE.Mesh[] = []; private arms!: THREE.Mesh; private hem!: THREE.Mesh; private skins: [THREE.Mesh, THREE.Mesh][] = [];
   /** From the hand in the frame of the bike to one with the wrist at the origin. */
   private wrist: THREE.Matrix4[] = [];
 
   constructor(private world: World, private bike: Bike, private bare = false) {
     this.group.visible = false; if (bare) return;
     const p = bike.person, solid = (of: THREE.Mesh, to: THREE.Object3D, g = of.geometry) => { const m = new THREE.Mesh(g, of.material); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; to.add(m); this.skins.push([m, of]); return m; };
-    solid(p.trunk, this.trunk); solid(p.scarf, this.trunk); solid(p.head, this.head); this.head.position.set(...NECK); this.trunk.add(this.head);
+    solid(p.trunk, this.trunk, stretch(p.trunk.geometry, p.trunk.geometry.userData.seat as number)); solid(p.scarf, this.trunk); solid(p.head, this.head); this.head.position.set(...NECK); this.trunk.add(this.head);
     // Standing upright the jacket hangs down over the hips; the one of the rider ends where the thighs begin.
-    const hem = new THREE.Mesh(skirt(), p.skin); hem.castShadow = hem.receiveShadow = true; hem.position.set(0, HIP[1], HIP[2]); hem.rotation.x = UPRIGHT; this.trunk.add(hem); this.skins.push([hem, p.trunk]); this.group.add(this.trunk);
+    const hem = this.hem = new THREE.Mesh(skirt(), p.skin); hem.castShadow = hem.receiveShadow = true; hem.frustumCulled = false; for (const n of ['position', 'normal']) (hem.geometry.getAttribute(n) as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage); hem.position.set(0, HIP[1], HIP[2]); hem.rotation.x = UPRIGHT; this.trunk.add(hem); this.skins.push([hem, p.trunk]); this.group.add(this.trunk);
     this.arms = new THREE.Mesh(p.limbs.geometry, p.skin); this.arms.castShadow = this.arms.receiveShadow = true; this.arms.frustumCulled = false; this.group.add(this.arms);
     const whole = p.on.find(o => o.mesh === p.hands)!.on, first = whole.userData.first as number[];
     for (const i of [0, 1]) {
@@ -60,7 +60,7 @@ export class Walker implements Body {
   pack: THREE.Mesh | null = null;
   private packs: THREE.Mesh | null = null; private fit = new THREE.Matrix4(); private whole!: THREE.BufferGeometry; private plain?: THREE.BufferGeometry;
   wear(on: boolean, jets: THREE.Object3D[] = []) {
-    if (this.bare) return; const [trunk] = this.skins[0]; this.whole ??= trunk.geometry; this.plain ??= stretch(this.whole, 0, this.whole.userData.bag as number); trunk.geometry = on ? this.plain : this.whole;
+    if (this.bare) return; const [trunk] = this.skins[0]; this.whole ??= trunk.geometry; if (!this.plain) { const { geometry } = this.bike.person.trunk, { seat, bag } = geometry.userData as Record<string, number>; this.plain = stretch(geometry, seat, bag); } trunk.geometry = on ? this.plain : this.whole;
     if (on && !this.packs) {
       const turn = new THREE.Euler(-0.045 - UPRIGHT, 0, 0), at = new THREE.Vector3(0, (J.hip - 0.012) * SIZE + LIFT, 0).sub(new THREE.Vector3(0, HIP[1], HIP[2]).applyEuler(turn));
       this.fit.makeRotationFromEuler(turn).setPosition(at).invert().multiply(new THREE.Matrix4().makeTranslation(0, JETPACK.height, -JETPACK.back)); this.packs = packMesh(); this.packs.matrixAutoUpdate = false; this.packs.matrix.copy(this.fit); this.packs.add(...jets); this.trunk.add(this.packs);
@@ -175,7 +175,7 @@ export class Walker implements Body {
       // A leg never gets longer: where the ground falls away the heel hangs.
       c.subVectors(b, a); const l = c.length(), most = (THIGH + SHIN) * 0.997; if (l > most) b.copy(a).addScaledVector(c, most / l);
       shoe.rotation.set(-tip, g * 0.09, 0, 'YXZ'); shoe.position.copy(b).sub(c.set(0, ANKLE[1], ANKLE[2]).applyEuler(shoe.rotation)); shoe.morphTargetInfluences![0] = clamp(toe / TOES, 0, 1.3);
-      this.reach(i + 2, a, b, THIGH, SHIN, e.set(g * 0.1, 0.12, 1));
+      this.reach(i + 2, a, b, THIGH, SHIN, e.set(g * 0.1, 0.12, 1)); this.thighs[i * 2].copy(a); this.thighs[i * 2 + 1].copy(this.joint);
 
       // Arms swing against the legs, bent more when running. The hand hangs with the thumb ahead.
       const beatArm = -g * arm, far = lerp(0.36, 0.62, run) * short * walk, forward = beatArm * far - 0.02 * walk - this.lean * 0.3 + fly * 0.35, crook = lerp(lerp(0.16, 0.22 + 0.16 * beatArm, walk * short), 1.5 + 0.22 * beatArm, run * walk) + fly * 0.5, spread = 0.17 + 0.05 * run * walk + fly * 0.3;
@@ -190,7 +190,7 @@ export class Walker implements Body {
       e.set(-g * 0.3, Math.sin(fore), Math.cos(fore)).addScaledVector(d, -e.dot(d)).normalize().multiplyScalar(-g); f.crossVectors(d, e);
       this.hands[i].matrix.copy(m.makeBasis(e, f, d).setPosition(c)).multiply(this.wrist[i]); this.hands[i].matrixWorldNeedsUpdate = true;
     }
-    limbs.done(); for (const [to, of] of this.skins) { to.material = this.first ? UNSEEN : of === this.bike.person.hands ? of.material : this.bike.person.skin; if (of === this.bike.person.scarf) to.visible = of.visible; }
+    this.drape(); limbs.done(); for (const [to, of] of this.skins) { to.material = this.first ? UNSEEN : of === this.bike.person.hands ? of.material : this.bike.person.skin; if (of === this.bike.person.scarf) to.visible = of.visible; }
   }
 
   private joint = new THREE.Vector3(); private dir = new THREE.Vector3(); private out = new THREE.Vector3();
@@ -198,6 +198,29 @@ export class Walker implements Body {
   private reach(limb: number, from: THREE.Vector3, to: THREE.Vector3, a: number, b: number, out: THREE.Vector3) {
     const { joint, dir } = this, len = Math.min(dir.subVectors(to, from).length(), a + b - 1e-4), k = (a * a - b * b + len * len) / (2 * len), h = Math.sqrt(Math.max(1e-5, a * a - k * k)); dir.normalize();
     this.out.copy(out).addScaledVector(dir, -out.dot(dir)).normalize(); this.bike.person.limbs.bend(limb, from, joint.copy(from).addScaledVector(dir, k).addScaledVector(this.out, h), to);
+  }
+
+  /** Hip and knee on both sides, and the lower edge of the jacket as it hangs without them. */
+  private thighs = [0, 1, 2, 3].map(() => new THREE.Vector3()); private hang?: Float32Array;
+  /** The thighs push the lower edge of the jacket outwards, so that they never come through it. */
+  private drape() {
+    const g = this.hem.geometry, at = g.getAttribute('position') as THREE.BufferAttribute, nor = g.getAttribute('normal') as THREE.BufferAttribute, p = at.array, q = nor.array, rows = HEM.length, count = rows * (AROUND_HEM + 1), { m, thighs, a, b } = this;
+    const hang = this.hang ??= Float32Array.from(p); this.hem.updateMatrix(); m.multiplyMatrices(this.trunk.matrix, this.hem.matrix).invert(); for (const t of thighs) t.applyMatrix4(m);
+    for (let n = 0; n < count; n++) {
+      const x = hang[n * 3], y = hang[n * 3 + 1], z = hang[n * 3 + 2], l = Math.hypot(x, z) || 1, dx = x / l, dz = z / l, r = n % rows > 1 ? 0.099 : 0.092; let out = 0;
+      for (const i of [0, 2]) {
+        // How far along the way outwards the round of the thigh is left again.
+        const h = thighs[i]; b.subVectors(thighs[i + 1], h).normalize(); a.set(x - h.x, y - h.y, z - h.z); const s = a.dot(b), t = dx * b.x + dz * b.z; a.addScaledVector(b, -s);
+        const A = 1 - t * t, B = a.x * dx + a.z * dz, C = a.lengthSq() - r * r, D = B * B - A * C; if (C >= 0 || A < 0.05) continue;
+        out = Math.max(out, Math.min(0.12, (Math.sqrt(D) - B) / A) * smoothstep(s, 0, 0.07));
+      }
+      p[n * 3] = x + dx * out; p[n * 3 + 2] = z + dz * out;
+    }
+    for (let n = 0; n < count; n++) {
+      const j = n % rows, i = (n - j) / rows, u = (j ? n - 1 : n) * 3 /* the hidden row would turn the light of the visible edge */, d = (j < rows - 2 ? n + 1 : n) * 3, e = ((i ? i - 1 : AROUND_HEM - 1) * rows + j) * 3, f = ((i < AROUND_HEM ? i + 1 : 1) * rows + j) * 3;
+      a.set(p[f] - p[e], p[f + 1] - p[e + 1], p[f + 2] - p[e + 2]).cross(b.set(p[d] - p[u], p[d + 1] - p[u + 1], p[d + 2] - p[u + 2])).normalize().toArray(q, n * 3);
+    }
+    at.needsUpdate = nor.needsUpdate = true;
   }
 
   /** Seen with the person's own eyes only the shadow is left of the body. */
@@ -216,9 +239,21 @@ function bend(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.morphAttributes = { position: [new THREE.BufferAttribute(dp, 3)], normal: [new THREE.BufferAttribute(dn, 3)] }; g.morphTargetsRelative = true; return g;
 }
 
-/** Lower edge of the jacket, around the hips. */
+/** Lower edge of the jacket around the hips, pairs of radius and height; the first two lie inside. */
+const HEM: [number, number][] = [[0.18, 0], [0.178, -0.06], [0.186, -0.085], [0.192, -0.082], [0.19, -0.058], [0.193, -0.056], [0.197, -0.05], [0.199, 0], [0.2, 0.045], [0.2, 0.085], [0.2, 0.125], [0.2, 0.17]], AROUND_HEM = 40;
+/** How much of the shape of the jacket the upper rows take over, how far they lie outside it, and how dark they are, as the waist of the jacket is; the last one is hidden inside. */
+const FIT = [[0.25, 0.004, 0.97], [0.65, 0.003, 0.88], [1, 0.001, 0.74], [1, -0.016, 0.7]];
+/** It comes first, then the seat of the trousers of somebody who stands. */
 function skirt(): THREE.BufferGeometry {
-  return turned([[0.176, 0.12], [0.193, 0.06], [0.199, 0], [0.197, -0.05], [0.193, -0.056], [0.19, -0.058], [0.192, -0.082], [0.186, -0.085], [0.178, -0.06], [0.18, 0]], { color: JACKET, rough: 0.72, kind: KIND.cloth, amount: 0.7 }, 40).scale(1, 1, 0.88).translate(0, 0, -0.012);
+  const seat = turned([[0, -0.128], [0.05, -0.124], [0.1, -0.108], [0.138, -0.078], [0.156, -0.035], [0.158, 0.02]], { color: TROUSERS, rough: 0.86, kind: KIND.cloth, amount: 0.7 }, 28).scale(1, 1, 0.86).translate(0, 0, -0.014);
+  const edge = turned(HEM, { color: JACKET, rough: 0.72, kind: KIND.cloth }, AROUND_HEM).scale(1, 1, 0.88).translate(0, 0, -0.012), p = edge.getAttribute('position'), ink = edge.getAttribute('color'), rows = HEM.length, c = Math.cos(UPRIGHT), s = Math.sin(UPRIGHT);
+  for (let n = 0; n < p.count; n++) {
+    const fit = FIT[n % rows - rows + FIT.length]; if (!fit) continue; const x = p.getX(n), y = p.getY(n), z = p.getZ(n), l = Math.hypot(x, z), at = (r: number) => torso(x / l * r, HIP[1] + y * c - z / l * r * s, HIP[2] + y * s + z / l * r * c);
+    let r = 0.26; while (r > 0.05 && at(r) > 0) r -= 0.002; const to = lerp(l, r + fit[1], fit[0]) / l; p.setX(n, x * to); p.setZ(n, z * to); ink.setXYZ(n, ink.getX(n) * fit[2], ink.getY(n) * fit[2], ink.getZ(n) * fit[2]);
+  }
+  // The zip goes on to the hem, the seam of the trousers runs through the middle.
+  for (const g of [edge, seat]) for (let n = 0, f = g.getAttribute('finish'), q = g.getAttribute('position'); n < f.count; n++) f.setY(n, g === seat || q.getZ(n) > 0 ? q.getX(n) * 10 : 1);
+  return join(edge, seat);
 }
 
 const UNSEEN = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });

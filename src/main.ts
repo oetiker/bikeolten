@@ -194,6 +194,7 @@ async function main() {
     else if (e === 'wait') { edge = 5; ui.toast('Die Gegend wird nachgeladen', 'Gleich geht es weiter.', 2.5); }
     else if (e === 'edge') { edge = 5; ui.toast('Hier ist die Gemeindegrenze', 'Weiter darf der Jetpack nicht.', 3.5); }
   };
+  me.onLaden = () => ui.toast('Zuerst den Jetpack zurückgeben', 'Mit ihm auf dem Rücken kannst du kein Velo nehmen. Er gehört zum Zementi-Schulhaus.', 5);
   me.onRefuse = () => ui.toast('Hier ist kein Platz', 'Bitte ein paar Schritte weiter.', 1.8);
   walker.onStep = v => sound.step(v); let explained = false;
   walker.onEvent = (e, strength) => {

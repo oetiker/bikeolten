@@ -6,6 +6,7 @@ import { TILE, type Tile } from './tile';
 const LOW: [x: number, z: number, dx: number, dz: number, long: number, wide: number, low: number, high: number][] = [
   [-532.92, -196.88, 0.5016, 0.8651, 16.1, 16.7, 405, 410.5], // terrace of the Pauluskirche
   [670.98, 280.30, 0.8331, 0.5531, 4.9, 4.8, 405, 412.4], // canopy of the Marienkirche
+  [-228.81, 801.09, 0.848, 0.529, 11.6, 3.4, 416.5, 419.8], // bicycle stand of the Stadthalle, with a little room around it
 ];
 
 /** Height of the roof above a point at height y, Infinity in the open. */

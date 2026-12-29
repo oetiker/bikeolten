@@ -97,9 +97,11 @@ export const STAND = { road: [[-239.35, 797.55], [-221, 809]] as [P2, P2], long:
 export const PROPS: P2[] = [0, 1, 2, 3, 4, 5].flatMap(i => [0.25, 4.85].map((d): P2 => [0.3 + i * (STAND.long - 0.6) / 5, d]));
 const [[SX, SZ], [TX, TZ]] = STAND.road, stand = (x: number, z: number): P2 => [((x - SX) * (TX - SX) + (z - SZ) * (TZ - SZ)) / STAND.long, ((x - SX) * (TZ - SZ) - (z - SZ) * (TX - SX)) / STAND.long];
 
+/** Six rows of five bicycles below its roof, seen along the road and back from it; the ground rises a little along the stand. Their fronts point to the hedge, a covered way stays free before them. */
+export const ROWS = { first: 3.07, step: 3.1, count: 6, back: 3.75, ground: 417.668, rise: 0.0088 };
 /** Device `safe` keeps the house of the survey and the ground as it was: nothing may be solid that is not drawn. */
 const PLAIN = device.kind === 'safe';
-const { min, max, hypot, floor } = Math, BOX = [-282, 786, -199, 881];
+const { min, max, hypot, floor, abs } = Math, BOX = [-282, 786, -199, 881];
 const toLine = (line: P2[], x: number, z: number) => { let d = 99; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], ex = line[i][0] - a, ez = line[i][1] - b, t = max(0, min(1, ((x - a) * ex + (z - b) * ez) / (ex * ex + ez * ez))); d = min(d, hypot(x - a - ex * t, z - b - ez * t)); } return d; };
 const STEPS: P2[] = [...LOWER, ...[...UPPER].reverse()];
 /** Height of what wheels stand on before the hall, or null elsewhere. */
@@ -118,7 +120,8 @@ export function solidAt(x: number, z: number): boolean {
   const [u, v] = local(x, z), box = ([a, b, c, d]: number[], e = 0.1) => u > a - e && u < b + e && v > c - e && v < d + e;
   if (inside(HOUSE, x, z) || WINGS.some(w => inside(w.ring, x, z)) || box(ROSES) || box(BORDER) || box(STONES)) return true;
   const px = x + 264, pz = z - 825.1, s = px * DOORWAY[0] + pz * DOORWAY[1], d = -px * DOORWAY[1] + pz * DOORWAY[0]; if (d > DOOR.d0 - 0.1 && d < DOOR.d1 + 0.1 && (s > DOOR.s0 - 0.1 && s < DOOR.s0 + 0.5 || s > DOOR.s1 - 0.5 && s < DOOR.s1 + 0.1)) return true;
-  const [along, back] = stand(x, z); if (along > -2 && along < STAND.long + 2 && back > -1 && back < 7 && (toLine(HEDGE, x, z) < 0.6 || PROPS.some(([a, b]) => hypot(a - along, b - back) < 0.3))) return true;
+  const [along, back] = stand(x, z), end = ROWS.first + ROWS.step * (ROWS.count - 0.5); if (along > ROWS.first - ROWS.step / 2 && along < end && abs(back - ROWS.back) < 0.85) return true;
+  if (along > -2 && along < STAND.long + 2 && back > -1 && back < 7 && (toLine(HEDGE, x, z) < 0.6 || PROPS.some(([a, b]) => hypot(a - along, b - back) < 0.3))) return true;
   const dx = x - FOUNTAIN.x, dz = z - FOUNTAIN.z, l = hypot(dx, dz) || 1;
   return l < reach(POOL, dx / l, dz / l) + 0.45 || inside(foot(SMALL), x, z) || hypot(x + 274.6, z - 796.6) < 0.8 || PATCHES.some(p => inside(p, x, z)) || BOULDERS.some(([a, b, r]) => hypot(a - x, b - z) < r) || TUBS.some(([a, b]) => hypot(a - x, b - z) < 0.95) || LAMPS.some(([a, b]) => hypot(a - x, b - z) < 0.3) || toLine(SIGN, x, z) < 0.25;
 }

@@ -46,6 +46,24 @@ export const UNDERSKIN = /* glsl */`
           float lit = dot(reflectedLight.directDiffuse, vec3(.4)) / max(dot(diffuseColor.rgb, vec3(.4)), .01);
           reflectedLight.directDiffuse *= mix(vec3(1.35, .92, .8), vec3(1.), smoothstep(.0, .55, lit));`;
 
+/* ---- Knitted gloves: the skin of the hands in wool (kind 8), a little thicker, with a ribbed cuff at the wrist. Lengths in metres in the frame of the hand (src/hands.ts), z towards the fingers. ---- */
+const GLOVE_SHAPE = /* glsl */`
+        #ifdef GLOVE
+        if (floor(finish.z + .5) == 2.) { float z = grainAt.z; transformed += objectNormal * (.0012 + .0028 * smoothstep(-.108, -.096, z) * (1. - smoothstep(-.069, -.064, z))); }
+        #endif`;
+const GLOVE_INK = /* glsl */`
+        #ifdef GLOVE
+        if (kind == 2.) {
+          kind = 8.; float dark = min(1., diffuseColor.r / .61), cuff = 1. - smoothstep(-.0675, -.0655, g.z), fine = 1. - smoothstep(.0008, .0022, px);
+          // Rows of stitches along each finger, every stitch a V; ribs along the cuff.
+          float along = side * .1, u = g.x / .0036, v = along / .0030, torn = 1. - smoothstep(.001, .004, fwidth(along)), arm = abs(fract(u) - .5) * 2.;
+          float stitch = .5 + .5 * cos(6.283 * (v - arm * .55)), gap = smoothstep(.55, 1., arm), knit = mix(.5, stitch * (1. - gap) + .15 * gap, fine * torn);
+          float rib = mix(.5, .5 + .5 * sin(g.x / .0046 * 6.283), 1. - smoothstep(.0014, .0036, px));
+          relief = mix(.0011 * knit, .0018 * rib, cuff);
+          diffuseColor.rgb = mix(WOOL * (.7 + .5 * knit), CUFF * (.62 + .5 * rib), cuff) * mix(.35, 1., dark) * (.93 + .14 * grain3(g * 260.));
+        }
+        #endif`;
+
 /**
  * One material for bike and rider, so that each needs only a few draw calls. The attribute `finish` holds roughness,
  * metalness, kind (KIND in sculpt.ts) and strength; cloth and skin are never metal and keep a seam or crease coordinate there.
@@ -55,13 +73,14 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, matter);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute vec3 grainAt; uniform vec2 cave; varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish; vGrain = grainAt; vCave = cave;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish; vGrain = grainAt; vCave = cave;' + GLOVE_SHAPE);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
       varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain; uniform float glow, chain; float kind, relief = 0.;
       ${GRAIN}${CLOTH}${FLESH}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         kind = floor(vFinish.z + .5);
         vec3 g = vGrain; float px = length(fwidth(g)), side = vFinish.y, amount = vFinish.w;
+        ${GLOVE_INK}
         if (kind == 1.) { // cloth: creases across the limb, the weave when close, a stitched seam
           relief = cloth_(g, amount, side, px, diffuseColor.rgb);
         } else if (kind == 2.) { // skin: pores, blotches, creases over the finger joints
@@ -81,8 +100,8 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
           float near = 1. - smoothstep(.0008, .0025, px);
           relief = .0011 * sin(g.x / .0042 * 6.283) * near; diffuseColor.rgb *= 1. + .16 * sin(g.x / .0042 * 6.283) * near;
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x; if (kind == 2.) roughnessFactor -= .1 * grain3(vGrain * 160.);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = kind == 1. || kind == 2. ? 0. : vFinish.y;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kind == 8. ? .95 : vFinish.x; if (kind == 2.) roughnessFactor -= .1 * grain3(vGrain * 160.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = kind == 1. || kind == 2. || kind == 8. ? 0. : vFinish.y;')
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         if (kind > 0. && kind != 3. && kind != 7.) { // slope of the relief, as in three's bump map
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
@@ -93,8 +112,13 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <opaque_fragment>', CAVE + '#include <opaque_fragment>')
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
-        if (kind == 1. || kind == 6.) { ${FLUFF} }
+        if (kind == 1. || kind == 6. || kind == 8.) { ${FLUFF} }
         if (kind == 2.) { ${UNDERSKIN} }`);
   };
   return m;
+}
+/** The same for the hands in winter: their skin becomes gloves in the wool of the scarf, everything else stays as it is. */
+export function gloveMaterial(): THREE.MeshStandardMaterial {
+  const m = matterMaterial(), rgb = (c: number) => `vec3(${new THREE.Color(c).toArray().map(v => v.toFixed(4)).join(', ')})`;
+  m.defines = { ...m.defines, GLOVE: '', WOOL: rgb(0x9c2f2b), CUFF: rgb(0xe6dcc6) }; return m;
 }
