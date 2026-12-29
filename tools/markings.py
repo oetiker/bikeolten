@@ -7,7 +7,8 @@ CITY and POST hold what two photographs of the junctions show. src/markings.ts d
 
 Output, coordinates of the game: `clear` [x, z, dx, dz, length, right, left]: before a stop line the ordinary middle line is left out, with a 1 at the end those of the cycle lanes too; `holes` [x, z, r]: so it is
 within the junction; `lines` [colour, width, dash, gap, x, z, x, z, ...] (dash 0: unbroken); `arrows` [turns, x, z, heading]; `names` [text, x, z, heading,
-width, length]; `bikes` [x, z, heading]; colours 0 white, 1 yellow, 2 red. A heading points in the direction of travel, 0 = +z, 90 = +x."""
+width, length]; `bikes` [x, z, heading]; `lanes` [x, z, dx, dz, junction x, z, r, [[turns, back, [x, z, ...]], ...]]: the middles of the lanes of an approach for the cars (src/lanes.ts),
+a point every 3 m from the stop line backwards, `back` metres between the stop line of the lane and that of the approach; colours 0 white, 1 yellow, 2 red. A heading points in the direction of travel, 0 = +z, 90 = +x."""
 import json, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -96,9 +97,11 @@ def approach(out, stop, junction):
         rims.append(e)
     if len(rims) < 5: return
     near = [i for i in range(len(rims))]; left, right = smooth([e[0] for e in rims]), smooth([e[1] for e in rims])
-    if near_to(stop, POST): return post(out, line, rims, left, right)
+    if near_to(stop, POST): return post(out, line, rims, left, right, stop, junction)
+    wanted = len(lanes)
     while len(lanes) > 1 and (np.median(right[:12]) - np.median(left[:12]) - .3) / len(lanes) < 2.55: lanes[-2:] = ["".join(c for c in "ltr" if c in lanes[-2] + lanes[-1])]
-    if near_to(stop, CITY): return city(out, line, left, right)
+    if len(lanes) < wanted: print("too narrow for its lanes, now", "|".join(lanes) or "one", "at", x, z)
+    if near_to(stop, CITY): return city(out, line, left, right, stop, junction)
     at = next((i for i in range(1, min(9, len(rims))) if not any(on_zebra(*side(line[i], b)) for b in (rims[i][0] + .5, (rims[i][0] + rims[i][1]) / 2, rims[i][1] - .5))), 1)  # never on a zebra
     if at > 3: print("line moved back", at - 1, "m at", round(x), round(z))
     stopline(out, line, rims, r.get("c") and 1.65, at)
@@ -111,10 +114,18 @@ def approach(out, stop, junction):
     for k in range(1, n):
         pts = [side(line[i], left[i] + .1 + (right[i] - room - left[i] - .1) * k / n) for i in range(at, long + 1)]; lane_line(out, pts, .12)
     if n > 1:
+        start = at; mid = lambda i, k: side(line[i], left[i] + .1 + (right[i] - room - left[i] - .1) * (k + .5) / n)
         for at in (6, 21):
             if at + 5 > long: continue
             for k, t in enumerate(lanes):
-                if t: q = line[at + 4]; b = left[at + 4] + .1 + (right[at + 4] - room - left[at + 4] - .1) * (k + .5) / n; out["arrows"].append([t, *map(r1, side(q, b)), turn(q)])
+                if t: out["arrows"].append([t, *map(r1, mid(at + 4, k)), turn(line[at + 4])])
+        tracks(out, stop, junction, [(t, start, lambda i, k=k: mid(i, k)) for k, t in enumerate(lanes)], long)
+
+
+def tracks(out, stop, junction, lanes, long):
+    """What the cars need to know: the middle of each lane, (turns, stop line, point at so many metres before the line)."""
+    x, z, dx, dz = stop[:4]; r = max(math.dist(s[:2], (junction["x"], junction["z"])) for s in junction["stops"])
+    out["lanes"].append([x, z, dx, dz, junction["x"], junction["z"], r1(r), [[t, back, flat([f(i) for i in range(0, long + 1, 3)])] for t, back, f in lanes]])
 
 
 def on_zebra(x, z):
@@ -149,7 +160,7 @@ def stopline(out, line, rims, lane=0, at=1, a=None, b=None):
         v += .25
 
 
-def city(out, line, left, right):
+def city(out, line, left, right, stop, junction):
     """City-Kreuzung, Baslerstrasse: straight on, right, and at the kerb a lane with a yellow edge that ends in a box for bicycles."""
     n = min(len(line), len(left)) - 1; long = min(BACK, n); at = lambda i, k: side(line[i], [left[i] + .1, left[i] + .1 + (right[i] - 3.2 - left[i]) / 2, right[i] - 3.1][k])
     lane = lambda i: right[i] - 3.1; b = lane(1); stopline(out, line, None, a=left[1] + .15, b=b - .2); q = line[0]; out["clear"].append([r1(v) for v in (*q, long + 1, max(right) + .5, min(left) - .5)] + [1])
@@ -159,6 +170,7 @@ def city(out, line, left, right):
     for a in (6, 20):
         if a + 5 < long:
             for t, k in (("t", 0), ("r", 1)): w = (at(a + 4, k), at(a + 4, k + 1)); out["arrows"].append([t, r1((w[0][0] + w[1][0]) / 2), r1((w[0][1] + w[1][1]) / 2), turn(line[a + 4])])
+    tracks(out, stop, junction, [(t, 1, lambda i, k=k: [(a + b) / 2 for a, b in zip(at(i, k), at(i, k + 1))]) for k, t in enumerate("tr")], long)
     # The red patch at the left behind the zebra; its exact place is a guess.
     surface(out, [side(line[0], left[0] + 1.1, a) for a in (7.5, 9, 11, 13)], 1.5)
 
@@ -185,7 +197,7 @@ def round_(pts, step=1.2):
     return out + [pts[-1]]
 
 
-def post(out, line, rims, left, right):
+def post(out, line, rims, left, right, stop, junction):
     """Postkreuzung, Bahnhofquai towards the south: POST, AARAU, ROTHRIST and AARBURG. Lanes from the photo, laid into the kerbs of the world (survey before the rebuilding)."""
     n = len(left) - 1; long = min(n, 42); L = lambda i: left[i] + .15; R = lambda i: right[i] - .75; w = lambda i: R(i) - L(i)
     one, two = (lambda i: L(i) + w(i) * .295), (lambda i: L(i) + w(i) * .59); mid = [lambda i: L(i) + w(i) * .148, lambda i: L(i) + w(i) * .442, lambda i: L(i) + w(i) * .795]
@@ -198,13 +210,15 @@ def post(out, line, rims, left, right):
     names = [("POST", 0, 20, 2.2), ("AARAU", 1, 20, 2.5), ("ROTHRIST", 2, 22, 3.9), ("AARBURG", 2, 27, 3.9)]
     for text, k, i, wide in names: out["names"].append([text, *map(r1, side(line[i], mid[k](i))), turn(line[i]), wide, 2.3])
     for t, k in (("l", 0), ("l", 1), ("t", 2)): out["arrows"].append([t, *map(r1, side(line[14], mid[k](14))), turn(line[14])])
+    # The cars know the same lanes; from the lane POST they pass the first island on its left, as its line shows; beside them there is room for the end of a bus.
+    tracks(out, stop, junction, [(t, b, lambda i, k=k: side(line[i], mid[k](i) - (2.1 * (8 - i) / 8 if k == 0 and i < 8 else -.3 if k == 1 else 0))) for k, (t, b) in enumerate((("l", 8), ("l", 1), ("t", 1)))], long - 1)
     # White blocks along the kerb.
     out["lines"].append([WHITE, .5, .55, .55, *flat([side(line[i], right[i] - .35) for i in range(2, long, 2)])])
     # Red for bicycles round the corner to the station side, and on the far side at the kerb of the river: as in the photo, places fitted to the kerbs.
     surface(out, round_([(133.4, 74), (133.4, 80), (134.1, 84.6), (136.4, 87.9), (138.4, 89.6)]), 1.5); surface(out, [(110.9, 104), (110.9, 108), (111, 112)], 1.3)
 
 
-data = dict(clear=[], holes=[], lines=[], arrows=[], names=[], bikes=[])
+data = dict(clear=[], holes=[], lines=[], arrows=[], names=[], bikes=[], lanes=[])
 for p in json.load(open(os.path.join(HERE, "src/signals.json"))):
     before = len(data["clear"])
     for s in p["stops"]:

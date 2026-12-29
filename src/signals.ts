@@ -15,12 +15,12 @@ export const RED = 0, AMBER = 1, GREEN = 2, READY = 3;
 const YELLOW = 3, SOON = 1; // seconds of amber, and of red with amber
 
 /** An approach: the middle of the street at the stop line, the direction of travel, half the width of the carriageway. */
-interface Stop { x: number; y: number; z: number; dx: number; dz: number; half: number; turns: string[]; at: Place; from: number; to: number; now: number }
+interface Stop { x: number; y: number; z: number; dx: number; dz: number; half: number; turns: string[]; at: Place; from: number; to: number; now: number; key: [number, number] }
 /** A crossing: its middle, the direction of the street, half its length; `clear`: seconds after green until cars may come. */
 export interface Walk { x: number; y: number; z: number; dx: number; dz: number; half: number; at: Place; from: number; to: number; clear: number; now: number }
 interface Place { x: number; z: number; r: number; look: string; cycle: number; shift: number; stops: Stop[]; walks: Walk[]; done: boolean }
-/** What a car has before it: the next stop line, metres along its lane; whether it has to wait there. */
-interface Next { stop: Stop | null; s: number; hold: boolean; age: number }
+/** What a car has before it: the next stop line, metres along its lane (`line`: that of the whole approach, it may lie further on); whether it has to wait there; the one it has passed last. */
+interface Next { stop: Stop | null; s: number; line: number; hold: boolean; age: number; done: Stop | null }
 
 /** Said to whoever rides over red: a wink, never a penalty. */
 const REMARKS: [string, string][] = [
@@ -48,12 +48,12 @@ export class Signals {
   constructor(private world: World, private cars: (Mover & { on: boolean })[], private giveway: GiveWay, sizes: number[], isCar: (kind: string) => boolean) {
     for (const d of DATA) {
       const at: Place = { x: d.x, z: d.z, r: 0, look: d.look, cycle: d.cycle, shift: d.shift, stops: [], walks: [], done: false }, snap = (x: number, z: number, dx: number, dz: number) => this.snap(x, z, dx, dz, isCar);
-      for (const [x, z, dx, dz, from, to, turns] of d.stops as [number, number, number, number, number, number, string][]) { const q = snap(x, z, dx, dz); if (q) at.stops.push({ ...q, turns: turns.split('|'), at, from, to, now: RED }); }
+      for (const [x, z, dx, dz, from, to, turns] of d.stops as [number, number, number, number, number, number, string][]) { const q = snap(x, z, dx, dz); if (q) at.stops.push({ ...q, turns: turns.split('|'), at, from, to, now: RED, key: [x, z] }); }
       for (const [x, z, dx, dz, from, to, clear] of d.walks) { const q = snap(x, z, dx, dz); if (q) at.walks.push({ ...q, at, from, to, clear, now: RED }); }
       if (!at.stops.length) continue;
       for (const s of at.stops) at.r = max(at.r, hypot(s.x - at.x, s.z - at.z)); this.places.push(at);
     }
-    for (let i = 0; i < cars.length; i++) this.next.push({ stop: null, s: 0, hold: false, age: i % 8 });
+    for (let i = 0; i < cars.length; i++) this.next.push({ stop: null, s: 0, line: 0, hold: false, age: i % 8, done: null });
     this.sizes = sizes; this.posts = new Posts(world, this.places, (x, y, z) => world.asphalt(x, z) || this.lane(x, y, z)); this.group.add(this.posts.group); this.tick(0);
   }
   private sizes: number[];
@@ -83,8 +83,9 @@ export class Signals {
   update(dt: number, rider: { x: number; y: number; z: number }) {
     this.tick(dt); const { cars, giveway, next } = this;
     cars.forEach((c, i) => {
-      const n = next[i]; giveway.halt[i] = 1e9; if (!c.on) { n.stop = null; n.hold = false; return; }
-      const front = c.lane.s + this.sizes[i]; if (n.stop && front > n.s + 0.3) n.stop = null; // over the line
+      const n = next[i]; giveway.halt[i] = 1e9; if (!c.on) { n.stop = n.done = null; n.hold = false; return; }
+      const front = c.lane.s + this.sizes[i]; if (n.stop && front > n.s + 0.3) { n.done = n.stop; n.stop = null; } // over the line
+      if (n.done && front > n.line + 6) n.done = null;
       if (!n.stop && ++n.age % 8 === 0) this.find(c, n, front); const { stop } = n; if (!stop) { n.hold = false; return; }
       const d = n.s - front, v = c.speed; n.hold = stop.now === GREEN ? d < 14 && this.jammed(i, n) : stop.now === AMBER ? n.hold || d > v * v / 8 : true;
       if (n.hold) giveway.halt[i] = n.s;
@@ -92,18 +93,18 @@ export class Signals {
     this.watch(dt, rider); this.posts.update(rider);
   }
   /** Forgets the line a car was coming to. */
-  reset(i: number) { this.next[i].stop = null; this.next[i].hold = false; }
+  reset(i: number) { this.next[i].stop = this.next[i].done = null; this.next[i].hold = false; }
 
   /** Looks along the way of a car for the next stop line. */
   private find(c: Mover, n: Next, front: number) {
     const { spot } = this, { lane } = c;
     for (const p of this.places) {
       if (hypot(p.x - c.x, p.z - c.z) > p.r + 50) continue; const far = min(front + 42, lane.end - 0.5); lane.point(front - lane.s, spot); const was = p.stops.map(s => (spot.x - s.x) * s.dx + (spot.z - s.z) * s.dz);
-      for (let s = front + 1; s <= far && !(n.stop && s > n.s + 1); s++) {
+      for (let s = front + 1; s <= far && !(n.stop && s > n.line + 1); s++) {
         lane.point(s - lane.s, spot);
         for (let k = 0; k < was.length; k++) {
           const q = p.stops[k], a = (spot.x - q.x) * q.dx + (spot.z - q.z) * q.dz, b = (spot.z - q.z) * q.dx - (spot.x - q.x) * q.dz; // before the line, and to the right of the middle
-          if (was[k] < 0 && a >= 0 && a - was[k] > 0.5 && b > -3.5 && b < q.half + 2 && abs(spot.y - q.y) < 2.5 && (!n.stop || s - a < n.s)) { n.stop = q; n.s = s - a; }
+          if (q !== n.done && was[k] < 0 && a >= 0 && a - was[k] > 0.5 && b > -3.5 && b < q.half + 2 && abs(spot.y - q.y) < 2.5 && (!n.stop || s - a < n.line)) { n.stop = q; n.line = s - a; n.s = n.line - (lane.gate(...q.key)?.at.tracks[lane.gate(...q.key)!.track].back ?? 1); }
           was[k] = a;
         }
       }
@@ -112,7 +113,7 @@ export class Signals {
 
   /** Whether somebody stands where a car would have to stop within the junction. */
   private jammed(i: number, n: Next) {
-    const { cars, spot } = this, c = cars[i], { at } = n.stop!, room = 2 * this.sizes[i] + 2.5; let over = n.s + 6; // the end of the junction on its way
+    const { cars, spot } = this, c = cars[i], { at } = n.stop!, room = 2 * this.sizes[i] + 2.5; let over = n.line + 6; // the end of the junction on its way
     for (; over < c.lane.end; over++) { c.lane.point(over - c.lane.s, spot); if (hypot(spot.x - at.x, spot.z - at.z) > at.r + 2) break; }
     for (let j = 0; j < cars.length; j++) {
       const o = cars[j]; if (j === i || !o.on || o.speed > 1 || abs(o.x - c.x) > 75 || abs(o.z - c.z) > 75 || abs(o.y - c.y) > 3) continue;

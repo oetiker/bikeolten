@@ -11,6 +11,8 @@ interface Size { L: number; W: number; axles: [number, number] }
 
 const N = 64, VIEW = 45; // one point per metre of way, kept in rings; how far ahead ways are compared
 const SIDE = 0.1, ACROSS = 0.4; // room between cars that drive side by side, and what is added where one crosses in front of the other
+const SWING = 1.1; // so much more room at most for the ends of a long vehicle in a bend
+const TAIL = 4; // metres of a bus behind its last axle, and one more
 const BRAKE = 3, GAP = 2; // comfortable braking, m/s², and the distance in a queue
 const RANK: Record<string, number> = { primary: 3, secondary: 2, tertiary: 1 };
 
@@ -18,7 +20,7 @@ const RANK: Record<string, number> = { primary: 3, secondary: 2, tertiary: 1 };
 class Path {
   readonly x = new Float32Array(N); readonly y = new Float32Array(N); readonly z = new Float32Array(N); readonly u = new Float32Array(N); readonly v = new Float32Array(N); readonly w = new Float32Array(N);
   lo = 0; hi = NaN; box = [0, 0, 0, 0]; readonly half: number; readonly widest: number; private swing: number;
-  constructor(size: Size) { this.half = size.L / 2; const a = (size.axles[0] - size.axles[1]) / 2; this.swing = Math.max(0, this.half * this.half - a * a) / 2; this.widest = size.W + 0.7; this.wide = size.W; }
+  constructor(size: Size) { this.half = size.L / 2; const a = (size.axles[0] - size.axles[1]) / 2; this.swing = Math.max(0, this.half * this.half - a * a) / 2; this.widest = size.W + SWING; this.wide = size.W; }
   readonly wide: number;
   extend(lane: Lane, out: Place) {
     const { x, y, z, u, v, w } = this, end = Math.floor(Math.min(lane.s + VIEW, lane.end)); this.lo = Math.ceil(lane.s - this.half);
@@ -27,7 +29,9 @@ class Path {
       const s = ++this.hi, i = s & N - 1, h = s - 1 & N - 1, g = s - 3 & N - 1; lane.point(s - lane.s, out); x[i] = out.x; y[i] = out.y; z[i] = out.z;
       const dx = out.x - x[h], dz = out.z - z[h], l = Math.hypot(dx, dz) || 1; u[i] = dx / l; v[i] = dz / l;
       // The ends of a long bus swing out in a bend.
-      w[i] = this.wide + Math.min(0.7, this.swing * Math.abs(u[i] * v[g] - v[i] * u[g]) / 3);
+      w[i] = this.wide + Math.min(SWING, this.swing * Math.abs(u[i] * v[g] - v[i] * u[g]) / 3);
+      // Its tail is still beside the straight piece before the bend when it swings out: whoever stands there needs the room too.
+      if (this.half > 3.5) for (let k = 1; k <= TAIL; k++) { const j = s - k & N - 1; if (w[j] < w[i]) w[j] = w[i]; }
     }
     let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let s = this.lo; s <= end; s++) { const i = s & N - 1; if (x[i] < a) a = x[i]; if (x[i] > c) c = x[i]; if (z[i] < b) b = z[i]; if (z[i] > d) d = z[i]; }
     const { box } = this; box[0] = a; box[1] = b; box[2] = c; box[3] = d;
@@ -118,7 +122,9 @@ export class GiveWay {
       if (best < 99) { if (a === p.a0) first = dot; last = dot; } else if (p.on && a > p.a1 + 2) break;
     }
     // Someone who turns round in a dead end comes back on the same narrow street: that is no merging.
-    p.merge = first > 0.5 ? 2 : last > 0.5 && !against ? 1 : 0;
+    // Two lanes beside each other that become one further on: they merge there, however small the angle.
+    const beside = p.on && p.a0 > P.lo + 1 && p.b0 > Q.lo + 1 && last > 0.5;
+    p.merge = first > 0.5 && !beside ? 2 : last > 0.5 && !against ? 1 : 0;
   }
 
   /** Seconds to drive so far. */

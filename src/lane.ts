@@ -3,11 +3,13 @@
  * curve. It is worked out some way ahead, so that both axles can follow it exactly.
  */
 import { parked } from './bays';
+import { entering, fitting, middle, pick, smooth, turning, type Guide } from './lanes';
 import type { Deck, Road, World } from './world';
 
 const REACH = 11, FINE = 0.25; // how far a cross-section looks to each side, and in which steps
 const SOFT = 9; // metres before and after a corner in which the middle line is rounded
-const AHEAD = 45, OPEN = 20; // planned at least so far ahead; the last metres of a plan may still change
+const AHEAD = 45, OPEN = 20, PIECE = 60; // planned at least so far ahead; the last metres of a plan may still change; metres planned at once
+const SCAN = 45; // so much further the streets are chosen, so that a car knows its turn before the lanes begin
 const BACK = 3, TURN = 24; // a turn in a dead end begins so far before it, or up to so far where an island is in the way
 /** Steeper than any street: there the terrain falls down a wall, and the street is cut. */
 const CLIFF = 0.35;
@@ -47,15 +49,16 @@ export class Asphalt {
 /** Runs along the streets, point by point; `next` picks a new street at an end or before a closed piece, or turns it round. */
 export interface Scout { road: Road; i: number; dir: number }
 export interface Way { next(s: Scout): void; shut(r: Road, i: number, j: number): boolean }
-interface Raw { x: number; y: number; z: number; s: number; side: number; road: Road }
+interface Raw { x: number; y: number; z: number; s: number; side: number; road: Road; i: number; dir: number }
 interface Mark { x: number; y: number; z: number; s: number; top: number; road: Road }
-interface Section { x: number; y: number; z: number; nx: number; nz: number; want: number; road: Road; runs: number[][]; lo: number; hi: number; o: number }
+interface Section { x: number; y: number; z: number; nx: number; nz: number; want: number; road: Road; runs: number[][]; lo: number; hi: number; o: number; tie: boolean }
 export interface Place { x: number; y: number; z: number }
 
 export class Lane {
   /** Distance along the way, at the middle of the vehicle. */
   s = 0;
   private marks: Mark[] = []; private raw: Raw[] = []; private k = 0; private last = NaN; private ended = false; private from = 0; private at = 0; private back = BACK;
+  private guides: (Guide & { o: number })[] = []; private gates: Guide[] = []; private seen = 0;
 
   /** `half` is half the width of the vehicle, `rear` how far behind its middle the last axle is. */
   constructor(private asphalt: Asphalt, private scout: Scout, private net: Way, private half: number, private rear: number) {
@@ -86,6 +89,9 @@ export class Lane {
     return raw.some(r => r.s > this.k && near(r));
   }
 
+  /** The lane chosen for the junction with a stop line at (x, z) of signals.json; undefined where there are no lanes to choose from. */
+  gate(x: number, z: number): Guide | undefined { return this.gates.find(g => g.at.x === x && g.at.z === z); }
+
   /** How fast the bends ahead let it go. */
   limit() {
     let v = 99; for (let i = this.find(this.s); i < this.marks.length && this.marks[i].s < this.s + 24; i++) { const m = this.marks[i]; v = Math.min(v, Math.sqrt(m.top * m.top + 2 * 2.5 * Math.max(0, m.s - this.s))); }
@@ -98,13 +104,44 @@ export class Lane {
     const add = () => {
       const p = f.road.p, i = f.i, l = raw[raw.length - 1], x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2], d = l ? Math.hypot(x - l.x, z - l.z) : 0; if (l && d < 0.3) return;
       // In the middle of a one-way street, right of the middle of others, and also where a one-way street ends and one has to go back.
-      raw.push({ x, y, z, s: l ? l.s + d : 0, side: f.road.o && f.dir > 0 ? 0 : Math.min(2.6, f.road.wide[i] / 4 + 0.1), road: f.road });
+      raw.push({ x, y, z, s: l ? l.s + d : 0, side: f.road.o && f.dir > 0 ? 0 : Math.min(2.6, f.road.wide[i] / 4 + 0.1), road: f.road, i, dir: f.dir });
     };
     if (!raw.length) add();
     const j = f.i + f.dir;
     if (j >= 0 && j < f.road.p.length / 3) { if (!this.net.shut(f.road, f.i, j)) { f.i = j; add(); return true; } }
     const { road, dir } = f; this.net.next(f); if (f.road === road && f.dir === -dir) return false;
     add(); return true;
+  }
+
+  /** Adds a point and looks for stop lines on the new piece. */
+  private grow() {
+    this.ended = !this.pull(); const { raw } = this;
+    while (this.seen < raw.length - 1) { const a = raw[this.seen], b = raw[++this.seen], e = entering(a.x, a.z, b.x, b.z); if (e) this.enter(e.at, this.seen, a.s + (b.s - a.s) * e.k); }
+  }
+
+  /** Follows the streets through a junction and picks the lane for the turn; `n` is the first point after the stop line, `s` the line. A turn that no arrow allows is chosen anew, if there is another. */
+  private enter(at: Guide['at'], n: number, s: number) {
+    const { raw, scout } = this, gone = (p: Raw) => p.s > s + 4 && Math.hypot(p.x - at.cx, p.z - at.cz) > at.r + 2;
+    for (let tries = 5; ; tries--) {
+      let k = n; while (!gone(raw[k]) && raw[k].s < s + 3 * at.r + 20) { if (k === raw.length - 1) { for (let i = 0; i < 9 && !this.ended && k === raw.length - 1; i++) this.ended = !this.pull(); if (k === raw.length - 1) break; } k++; }
+      const a = raw[k - 1], b = raw[k], turn = turning(at.dx, at.dz, b.x - a.x, b.z - a.z);
+      if (tries && !this.ended && !fitting(at, turn)) { const p = raw[n]; raw.length = n + 1; scout.road = p.road; scout.i = p.i; scout.dir = p.dir; continue; }
+      // The piece on which it leaves may be long: from where on is it outside?
+      let out = b.s; for (let u = 0; u < 1; u += 0.1) if (a.s + (b.s - a.s) * u > s + 4 && Math.hypot(a.x + (b.x - a.x) * u - at.cx, a.z + (b.z - a.z) * u - at.cz) > at.r + 2) { out = a.s + (b.s - a.s) * u; break; }
+      const g = { at, turn, s, out, o: NaN, ...pick(at, turn) }; this.guides.push(g); this.gates = [...this.gates.filter(q => q.at !== at).slice(-3), g]; return;
+    }
+  }
+
+  /** Where the lane lies that the car has chosen, metres to the right of the middle line at `q`; also through the junction and, where there are two lanes for the same turn, a little way after it. */
+  private steer(s: number, q: Section, round: (s: number) => { x: number; z: number }) {
+    let g: (typeof this.guides)[0] | undefined; for (const o of this.guides) if (s > o.s - o.at.long && s < o.out + 25) g = o; if (!g) return;
+    const d = g.s - s, t = g.at.tracks[g.track], m = { x: 0, z: 0 };
+    if (d > -1) { middle(t, d, m); q.want = (m.x - q.x) * q.nx + (m.z - q.z) * q.nz; q.tie = d < g.at.long * 0.6; return; }
+    if (Number.isNaN(g.o)) { const c = round(g.s); middle(t, 0, m); g.o = (m.z - c.z) * g.at.dx - (m.x - c.x) * g.at.dz; }
+    let end = q.want; const run = g.of > 1 && q.runs.find(([a, b]) => a < end && b > end);
+    if (run) { const a = end > 0.5 ? Math.max(0, run[0]) : run[0]; if (run[1] - a > 5.4) end = a + (run[1] - a) * (g.rank ? 0.75 : 0.25); }
+    // Beside each other as long as they can: only the second half of the junction leads over to the street behind it.
+    q.want = s < g.out ? g.o + (end - g.o) * smooth(1.6 * (-1 - d) / Math.max(1, g.out - g.s - 1) - 0.6) : end;
   }
 
   private plan() {
@@ -120,7 +157,7 @@ export class Lane {
 
   /** Plans one more piece, up to where the vehicle has to turn round. */
   private stretch() {
-    const need = this.k + 40 + OPEN + SOFT; while (!this.ended && (this.raw.length < 2 || this.raw[this.raw.length - 1].s < need)) this.ended = !this.pull();
+    const need = this.k + PIECE + SOFT + SCAN; while (!this.ended && (this.raw.length < 2 || this.raw[this.raw.length - 1].s < need)) this.grow();
     if (this.raw.length < 2) { this.fresh(); return; }
     const end = this.raw[this.raw.length - 1].s, start = this.k || Math.min(this.back, end * 0.3), list: Section[] = [], p = { ...this.raw[0] };
     // The middle line, rounded: every point is an average over the metres before and after it.
@@ -129,7 +166,7 @@ export class Lane {
       for (let i = -n; i <= n; i++) { const u = n ? i / (n + 1) : 0, g = 1 + Math.cos(Math.PI * u); this.along(s + u * w, p); x += p.x * g; z += p.z * g; side += p.side * g; sum += g; }
       this.along(s, p); return { x: x / sum, z: z / sum, side: side / sum, y: p.y, road: p.road };
     };
-    if (this.ended) { // the place for the loop with the fewest kerbs in it
+    if (this.ended && end <= start + PIECE + OPEN + TURN) { // the place for the loop with the fewest kerbs in it
       let best = Infinity; const first = this.back;
       for (let b = BACK; b <= TURN && (b === BACK || end - b > start); b += 1.5) {
         const q = round(Math.max(0, end - b)), a = round(Math.max(0, end - b - 0.5)), l = Math.hypot(q.x - a.x, q.z - a.z) || 1, ux = (q.x - a.x) / l, uz = (q.z - a.z) / l, r = Math.max(1.3, q.side); let cost = b * 0.05;
@@ -138,20 +175,20 @@ export class Lane {
       }
       if (end * 0.3 < this.back && !this.k) this.back = Math.min(first, end * 0.3);
     }
-    const stop = this.ended ? end - this.back : end - SOFT - 1;
+    const done = this.ended && end - this.back <= start + PIECE + OPEN, stop = done ? end - this.back : Math.min(end - SOFT - 1, start + PIECE);
     for (let s = start; s <= stop; s++) {
       const q = round(s), a = round(Math.max(0, s - 0.5)), b = round(Math.min(end, s + 0.5)), l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l, nz = (b.x - a.x) / l; // to the right
-      list.push({ x: q.x, y: q.y, z: q.z, nx, nz, want: q.side, road: q.road, runs: this.section(q.x, q.y, q.z, nx, nz), lo: -REACH, hi: REACH, o: q.side });
+      const c: Section = { x: q.x, y: q.y, z: q.z, nx, nz, want: q.side, road: q.road, runs: this.section(q.x, q.y, q.z, nx, nz), lo: -REACH, hi: REACH, o: q.side, tie: false }; if (this.guides.length) this.steer(s, c, round); list.push(c);
     }
     if (list.length) { this.choose(list); this.relax(list); }
-    const keep = this.ended ? list.length : Math.max(1, list.length - OPEN);
+    const keep = done ? list.length : Math.max(1, list.length - OPEN);
     for (let i = 0; i < Math.min(keep, list.length); i++) { const q = list[i]; this.add(q.x + q.nx * q.o, q.y, q.z + q.nz * q.o, q.nz, -q.nx, q.road, !this.k && !i); this.last = q.o; }
     this.k = start + keep;
-    if (this.ended) { this.fresh(); return; }
-    const old = this.raw.findIndex(r => r.s > this.k - SOFT - 6) - 1; if (old > 0) { const s = Math.floor(this.raw[old].s); this.raw.splice(0, old); for (const r of this.raw) r.s -= s; this.k -= s; this.from = 0; }
+    if (done) { this.fresh(); return; }
+    const old = this.raw.findIndex(r => r.s > this.k - SOFT - 6) - 1; if (old > 0) { const s = Math.floor(this.raw[old].s); this.raw.splice(0, old); for (const r of this.raw) r.s -= s; this.k -= s; this.from = 0; this.seen -= old; this.guides = this.guides.filter(g => g.out + 25 > this.k); for (const g of this.guides) { g.s -= s; g.out -= s; } }
   }
 
-  private fresh() { this.raw = []; this.k = 0; this.last = NaN; this.ended = false; this.from = 0; }
+  private fresh() { this.raw = []; this.k = 0; this.last = NaN; this.ended = false; this.from = this.seen = 0; this.guides = []; }
 
   /** Where one can drive across the street: [from, to], metres to the right. */
   private section(x: number, y: number, z: number, nx: number, nz: number) {
@@ -180,7 +217,7 @@ export class Lane {
   private relax(list: Section[]) {
     const n = list.length, at = (i: number) => list[Math.min(n - 1, Math.max(0, i))];
     const lo = list.map((_, i) => Math.max(at(i - 1).lo, at(i).lo, at(i + 1).lo)), hi = list.map((_, i) => Math.min(at(i - 1).hi, at(i).hi, at(i + 1).hi));
-    list.forEach((q, i) => { if (lo[i] > hi[i]) { lo[i] = q.lo; hi[i] = q.hi; } });
+    list.forEach((q, i) => { if (lo[i] > hi[i]) { lo[i] = q.lo; hi[i] = q.hi; } if (q.tie && q.want + 0.3 > lo[i] && q.want - 0.3 < hi[i]) { lo[i] = Math.max(lo[i], q.want - 0.3); hi[i] = Math.min(hi[i], q.want + 0.3); } }); // near a stop line exactly in the lane
     for (let round = 0; round < 100; round++) for (let i = 0; i < n; i++) {
       const q = list[i], a = i ? list[i - 1].o : Number.isNaN(this.last) ? q.o : this.last, b = i < n - 1 ? list[i + 1].o : q.o;
       q.o = Math.min(hi[i], Math.max(lo[i], q.o + 0.8 * ((a + b) / 2 - q.o) + 0.012 * (q.want - q.o)));
