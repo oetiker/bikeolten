@@ -5,6 +5,7 @@ import { lightHall } from './stadthalle-grounds';
 import { paintYard } from './zementi-plan';
 import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
+import { Character } from './character';
 import { Contact } from './contact';
 import { Crows } from './crows';
 import { device, fault, finish, mark, restart, showInfo, step } from './device';
@@ -34,6 +35,7 @@ import { SEASONS, current, onSeason, setSeason, type Season } from './season';
 import { HOURS, Sky, type Hour } from './sky';
 import { Snow, less } from './snow';
 import { mastLights } from './portals';
+import { Stands } from './stands';
 import { Street } from './street';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
@@ -44,6 +46,7 @@ import { TrimbachStation, clearHut, stationLights } from './trimbach-station';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
 import { Ui } from './ui';
+import { Walker } from './walker';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
@@ -59,7 +62,7 @@ async function main() {
   const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 50 + '%'; }, first), loadTextures()]);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
   let memory: Groups = [], dead = false;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: bike.position.x, z: bike.position.z, h: bike.heading } : undefined)); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: me.position.x, z: me.position.z, h: me.heading } : undefined)); });
   renderer.debug.onShaderError = (gl, program, v, f) => fault('shader ' + (gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program) || '').slice(0, 300));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -72,6 +75,7 @@ async function main() {
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
+  const walker = new Walker(world, bike), stands = new Stands(world), me = new Character(world, bike, walker, stands); scene.add(walker.group, stands.group, me.left);
   const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
   tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); };
@@ -96,7 +100,7 @@ async function main() {
     scene.add(g); return { f, g };
   });
 
-  const eyes = new Eyes(), contact = new Contact(); scene.add(contact.mesh);
+  const eyes = new Eyes(), contact = new Contact(), soles = new Contact(true); scene.add(contact.mesh, soles.mesh);
   let hour: Hour = 'Morgen', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
   let headlamp = 0; tunnels.density = () => sky.fog.density;
@@ -104,7 +108,7 @@ async function main() {
     sky.set(hour, mist);
     const dark = headlamp = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
     crows.time(hour); street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
-    bike.light.intensity = dark * 60; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
+    bike.light.intensity = me.riding ? dark * 60 : 0; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
     document.querySelector('[data-do=hour]')!.textContent = { Morgen: '🌅', Tag: '☀️', Abend: '🌇', Nacht: '🌙' }[hour];
   };
   mood();
@@ -122,10 +126,10 @@ async function main() {
   quality(device.level);
 
   let snap = true, away = false;
-  const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); bike.place(r.x, r.y, r.z, r.heading); snap = true; };
+  const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); me.place(r.x, r.y, r.z, r.heading); snap = true; };
   const put = (x: number, z: number, y?: number, note?: () => void) => {
     if (away) return;
-    if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - bike.position.x, z - bike.position.z) < 200)) { place(x, z, y); note?.(); return; }
+    if (tiles.around(x, z) || (world.ready(x, z) && Math.hypot(x - me.position.x, z - me.position.z) < 200)) { place(x, z, y); note?.(); return; }
     // A jump to a part of the town that has to be fetched first: the picture fades until it is there.
     away = true; document.body.classList.add('away'); ui.toast('Die Gegend wird nachgeladen', 'Einen Moment, bitte.', 8);
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
@@ -133,31 +137,32 @@ async function main() {
   step('tiles'); { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
   place(first.x, first.z);
-  if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
-  if (params.has('h')) bike.heading = Number(params.get('h'));
+  if (!params.has('x')) { const toBridge = Math.atan2(-60 - me.position.x, -230 - me.position.z); if (Math.cos(toBridge - me.heading) < 0) me.heading += Math.PI; }
+  if (params.has('h')) me.heading = Number(params.get('h'));
 
   const actions: Record<string, () => void> = {
-    bell: () => { sound.bell(); bike.ring(); life.ring(bike.position); crows.bell(bike.position); },
+    bell: () => { if (!me.riding) return; sound.bell(); bike.ring(); life.ring(bike.position); crows.bell(bike.position); },
     hour: () => { hour = HOURS[(HOURS.indexOf(hour) + 1) % HOURS.length]; mood(); ui.toast(hour, { Morgen: 'Die Stadt erwacht.', Tag: 'Bestes Velowetter.', Abend: 'Goldenes Licht über der Aare.', Nacht: 'Licht an!' }[hour], 1.8); },
     // Snow melts when the winter ends; it can be called back in every season.
     season: () => { const was = current(), next = SEASONS[(SEASONS.indexOf(was.season) + 1) % 4], melts = was.snow && was.season === 'winter'; setSeason(next, was.snow && !melts); const [name, text] = { spring: ['Frühling', melts ? 'Der Schnee ist weg, die Bäume treiben aus.' : 'Die Bäume treiben aus, manche blühen schon.'], summer: ['Sommer', 'Alles grün, und die Badi ist offen.'], autumn: ['Herbst', 'Die Blätter werden bunt und fallen.'], winter: ['Winter', 'Kahle Bäume, freie Sicht auf die Altstadt.'] }[next]; ui.toast(name, text, 2.5); },
     snow: () => { const { season, snow } = current(); setSeason(season, !snow); ui.toast(snow ? 'Schnee weg' : 'Schnee', snow ? 'Es taut in Olten.' : { spring: 'Der Winter kommt nochmals zurück.', summer: 'Im Sommer? In diesem Olten geht das.', autumn: 'Dieses Jahr kommt er früh.', winter: 'Olten ist weiss. Fahr vorsichtig!' }[season], 2.5); },
     mist: () => { mist = !mist; mood(); ui.toast(mist ? 'Oltner Nebel' : 'Nebel weg', mist ? 'Jetzt fühlt es sich richtig nach Olten an.' : 'Der Jura ist wieder da.', 2.5); },
-    view: () => { firstPerson = !firstPerson; bike.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
+    view: () => { firstPerson = !firstPerson; me.firstPerson(firstPerson); eyes.leave(bike); snap = true; },
+    act: () => me.act(),
     help: () => ui.openHelp(),
-    map: () => map(), road: () => put(bike.position.x, bike.position.z, bike.position.y),
+    map: () => map(), road: () => put(me.position.x, me.position.z, me.position.y),
     bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
-  const map = () => ui.openMap(bike.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
+  const map = () => ui.openMap(me.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; actions[b.dataset.do!](); b.blur(); });
   press($('mini'), map); press($('count'), () => ui.openHelp());
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
     if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
-    ({ KeyB: actions.bell, KeyT: actions.hour, KeyJ: actions.season, KeyF: actions.snow, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road,
+    ({ KeyB: actions.bell, KeyT: actions.hour, KeyJ: actions.season, KeyF: actions.snow, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road, KeyE: actions.act,
       // Development: a link to exactly this spot, to point out faults.
-      KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${bike.position.x.toFixed(1)}&z=${bike.position.z.toFixed(1)}&h=${bike.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
+      KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
       KeyH: actions.bare, KeyX: actions.sound } as Record<string, () => void>)[code]?.();
   };
   const begin = () => {
@@ -165,10 +170,21 @@ async function main() {
     playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
-    else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, B klingeln.', 5);
+    else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
+  me.onChange = state => {
+    ui.state(state); bike.light.intensity = state === 'ride' ? headlamp * 60 : 0; eyes.leave(bike); bumped = 1; sound.bump(1.2);
+    if (state === 'walk' && !explained) { explained = true; ui.toast('Zu Fuss', touching() ? 'Dein Velo bleibt hier stehen. Auch in den Veloständern der Stadt kannst du eines nehmen.' : 'Dein Velo bleibt hier stehen. E nimmt es wieder, auch eines aus den Veloständern der Stadt.', 5); }
+  };
+  me.onRefuse = () => ui.toast('Hier ist kein Platz', 'Bitte ein paar Schritte weiter.', 1.8);
+  walker.onStep = v => sound.step(v); let explained = false;
+  walker.onEvent = (e, strength) => {
+    if (e === 'land') sound.step(3 + strength); else if (edge > 0) return;
+    else if (e === 'wait') { edge = 5; ui.toast('Die Gegend wird nachgeladen', 'Gleich geht es weiter.', 2.5); }
+    else if (e === 'edge') { edge = 5; ui.toast('Hier ist die Gemeindegrenze', 'Bitte umkehren, hinter dir gibt es noch viel zu entdecken.', 3.5); }
+  };
   bike.onEvent = (e, strength) => {
     if (e === 'splash' && badi.dive(bike)) { sound.splash(); sound.bump(3); }
     else if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
@@ -183,20 +199,21 @@ async function main() {
   crows.folk = life.folk; crows.onCaw = (distance, side, rook, times) => sound.caw(distance, side, rook, times);
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), want = new THREE.Vector3(), aim = new THREE.Vector3(), from = new THREE.Vector3();
-  let camHeading = bike.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3, number] | null = null;
+  let camHeading = me.heading, t = 0, tripod: [THREE.Vector3, THREE.Vector3, number] | null = null;
   const follow = (dt: number) => {
-    const p = bike.position, back = input.back ? Math.PI : 0;
-    let d = bike.heading - camHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
-    camHeading = snap ? bike.heading : camHeading + d * Math.min(1, dt * 4.2);
-    const h = (firstPerson ? bike.heading : camHeading) + back, s = Math.sin(h), c = Math.cos(h);
-    if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
+    const body = me.body, p = body.position, back = input.back ? Math.PI : 0, foot = !me.riding;
+    let d = body.heading - camHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
+    camHeading = snap ? body.heading : camHeading + d * Math.min(1, dt * 4.2);
+    const h = (firstPerson ? body.heading : camHeading) + back, s = Math.sin(h), c = Math.cos(h);
+    if (firstPerson && foot) eyes.walk(dt, walker, back !== 0, snap, camera.aspect, want, aim);
+    else if (firstPerson) eyes.update(dt, bike, world, back !== 0, snap, camera.aspect, want, aim);
     else {
-      let far = 4.4 + Math.min(2, Math.abs(bike.speed) * 0.13);
+      let far = (foot ? 3.5 : 4.4) + Math.min(2, Math.abs(body.speed) * 0.13);
       let floor = p.y; // behind somebody who rides down stairs it rises
-      for (let q = 0.3; q <= far; q += 0.3) { floor = Math.max(floor, world.surface(p.x - s * q, p.z - c * q, floor)); if (q > 0.7 && world.blocked(p.x - s * q, p.z - c * q, floor)) { far = Math.max(1.1, q - 0.5); break; } }
+      for (let q = 0.3; q <= far; q += 0.3) { floor = Math.max(floor, world.surface(p.x - s * q, p.z - c * q, floor)); if (q > 0.7 && world.blocked(p.x - s * q, p.z - c * q, floor) && !(foot && stands.over(p.x - s * q, p.z - c * q))) { far = Math.max(1.1, q - 0.5); break; } }
       want.set(p.x - s * far, 0, p.z - c * far);
-      want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, Math.max(floor, p.y + 1)) + 0.7) + bike.jolt * 0.5;
-      aim.set(p.x + s * 3, p.y + 1.25 + bike.jolt * 0.5, p.z + c * 3);
+      want.y = Math.max(p.y + 1.15 + far * 0.24, world.surface(want.x, want.z, Math.max(floor, p.y + 1)) + 0.7) + body.jolt * 0.5;
+      aim.set(p.x + s * 3, p.y + 1.25 + body.jolt * 0.5, p.z + c * 3);
     }
     if (!firstPerson) want.y = Math.min(want.y, Math.min(world.bores.ceiling(want.x, want.z, p.y), lowRoof(want.x, want.z, p.y)) - 0.4);
     const k = snap || firstPerson ? 1 : Math.min(1, dt * 11);
@@ -209,18 +226,18 @@ async function main() {
     const open = document.querySelector('dialog[open]') !== null;
     if (open) input.release();
     if (playing && !open && !away) {
-      const wet = badi.under > 0; if (!wet) bike.update(dt, input.read());
-      const bath = badi.update(dt, bike, camera.position); if (bath === 'wade') sound.wade();
+      const wet = badi.under > 0; if (!wet) me.update(dt, input.read()); ui.offer(me.offer(), me.riding, me.speed, dt);
+      const bath = badi.update(dt, me.body, camera.position); if (bath === 'wade') sound.wade();
       if (bath === 'out') { const { season, snow } = current(); snap = true; ui.toast('Platsch!', season === 'winter' || snow ? 'Brrr, Winterschwimmen! Zurück am Beckenrand.' : 'Das Becken ist tief. Tropfnass zurück am Beckenrand.', 3); }
-      if (bike.isStuck) { ui.stuck(); bike.speed = 0; }
-      for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - bike.position.x, f[4] - bike.position.z) < 3.4 && Math.abs(f[3] - bike.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
+      if (me.body.isStuck) { ui.stuck(); me.speed = 0; }
+      for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - me.position.x, f[4] - me.position.z) < 3.4 && Math.abs(f[3] - me.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
     }
-    else badi.update(0, bike, camera.position);
-    if (!open && !away && life.update(dt, bike.position) && bumped <= 0 && playing) {
-      bumped = 1.5; sound.bump(5); bike.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
+    else badi.update(0, me.body, camera.position);
+    if (!open && !away && life.update(dt, me.position) && bumped <= 0 && playing) {
+      bumped = 1.5; sound.bump(5); me.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
     }
     for (const { f, g } of finds) { g.visible = !ui.found.has(f[0]); g.children[0].rotation.y = t * 1.4; g.children[0].position.y = 0.35 + Math.sin(t * 2) * 0.12; }
-    follow(dt); if (!open && !away) crows.update(dt, bike.position, camera);
+    follow(dt); if (!open && !away) crows.update(dt, me.position, camera);
     if (!playing || flight > 0) {
       // The opening flight circles bridge, Stadthaus and churches, beginning above the station, then glides down to the bike.
       const a = t * 0.045 + 2.2;
@@ -231,35 +248,35 @@ async function main() {
       camera.lookAt(want.lerpVectors(look, aim.set(-130, 398, -60), k));
     } else { camera.position.copy(eye); camera.lookAt(look); if (firstPerson) camera.rotateZ(eyes.roll); }
     if (tripod) { camera.position.copy(tripod[0]); camera.lookAt(tripod[1]); }
-    const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(bike.speed) * 0.75);
+    const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(me.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
     // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
-    const [gloom, lampLight] = world.bores.cave(bike.position.x, bike.position.z, bike.position.y);
-    matter.cave.value.set(gloom, lampLight); bike.light.intensity = Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
+    const [gloom, lampLight] = world.bores.cave(me.position.x, me.position.z, me.position.y);
+    matter.cave.value.set(gloom, lampLight); bike.light.intensity = !me.riding ? 0 : Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
     tunnels.update(camera.position, bike, bike.light.intensity / 60);
     if (headlamp) {
-      const { x, z } = bike.position, near: (readonly [number, number[]])[] = [];
+      const { x, z } = me.position, near: (readonly [number, number[]])[] = [];
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of [world.tile(x + a * TILE, z + b * TILE)?.objects]) for (const l of [...o?.lamp ?? [], ...o?.spotlamp ?? []]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       for (const l of [...mastLights(world), ...lights(world), ...stationLights()]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
-    if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed, playing ? undefined : 10);
+    if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
-    contact.update(bike, world); parking.update(camera); fine?.update(bike.position.x, bike.position.z); snow.update(dt, camera.position, playing ? bike : null);
-    sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);
-    ui.update(dt, bike.position, bike.heading, bike.speed, camera);
+    contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
+    sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
+    ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
     post.render(scene, camera);
   };
 
   bar.style.width = '90%'; step('shaders');
-  const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(bike.position.x, bike.position.z);
+  const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
-  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Tunnel', tunnels.group]];
+  const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Veloständer', stands.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
   let since = 0, frames = 0, pace = 0, ridden = 0, turns = 0;
   const line = () => `${Math.round(memory.reduce((n, m) => n + m[1], 0))} MB, ${pace} Bilder/s, Punkte x${ratio.toFixed(2)}, q${post.level}, ${tiles.count} Kacheln`;
@@ -271,14 +288,14 @@ async function main() {
     const real = Math.max(0, now - last) / 1000; last = now;
     frame(Math.min(0.05, real)); if (dead) return;
     frames++; since += real; if (playing) ridden += Math.min(1, real);
-    if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${bike.position.x.toFixed(0)},${bike.position.z.toFixed(0)}`, line()); }
+    if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${me.position.x.toFixed(0)},${me.position.z.toFixed(0)}`, line()); }
     // Drop the expensive passes, then the resolution, when the graphics card cannot keep up.
     slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), bike.position.x, bike.position.z); }, world, tiles, bike, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Bike } from './bike';
+import type { Walker } from './walker';
 import type { World } from './world';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -37,6 +38,13 @@ export class Eyes {
     bike.showArms(!back);
   }
 
+  /** On foot: the eyes of somebody who walks. */
+  walk(dt: number, walker: Walker, back: boolean, snap: boolean, aspect: number, eye: THREE.Vector3, look: THREE.Vector3) {
+    this.fov = Math.min(88, Math.max(66, 2 * Math.atan(Math.tan(rad(23)) / aspect) / rad(1))); this.roll = 0;
+    const h = walker.heading + (back ? Math.PI : 0), s = Math.sin(h), c = Math.cos(h), { x, y, z } = walker.position, down = rad(6); this.lift += (y - this.lift) * (snap || Math.abs(y - this.lift) > 1 ? 1 : 1 - Math.exp(-dt * 14));
+    eye.set(x + s * 0.06, this.lift + (calm.matches ? 1.6 : walker.eyes), z + c * 0.06); look.set(s * Math.cos(down), -Math.sin(down), c * Math.cos(down)).multiplyScalar(8).add(eye);
+  }
+
   /** Back to the view from behind. */
-  leave(bike: Bike) { this.roll = 0; bike.shake = 0; bike.swing = 1; bike.showArms(true); }
+  leave(bike: Bike) { this.roll = this.lift = 0; bike.shake = 0; bike.swing = 1; bike.showArms(true); }
 }

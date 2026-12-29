@@ -20,11 +20,13 @@
   <canvas id="mini" width="360" height="360" role="button" aria-label="Karte öffnen" title="Karte öffnen (M)"></canvas>
   <div id="buttons"><button data-do="bell" title="Klingeln (B)">🔔</button><button data-do="hour" title="Tageszeit (T)">☀️</button><button data-do="season" title="Jahreszeit (J)">🌳</button><button data-do="snow" title="Schnee (F)">❄️</button><button data-do="mist" title="Nebel (N)">🌫️</button><button data-do="view" title="Ansicht (V)">👁️</button><button data-do="help" title="Hilfe (Esc)">?</button></div>
 </div>
+<div id="offer" hidden><kbd>E</kbd><span id="offerText"></span></div>
 <div id="toast" role="status"></div>
 <div id="touch">
   <div id="steer" role="group" aria-label="Lenken: Daumen auflegen und seitwärts ziehen"><div id="stick"><i id="knob"></i></div></div>
   <div id="thumb"><div id="small"><button id="bell" data-do="bell" aria-label="Klingeln">🔔</button><button id="hop">Hopp</button></div>
     <div id="feet"><button id="stop" tabindex="-1">Bremse</button><button id="ride" tabindex="-1">Fahren</button></div></div>
+  <button id="act" data-do="act" hidden>Absteigen</button>
   <button id="free" data-do="road" hidden>Zurück auf die Strasse</button>
   <button id="menu" aria-label="Menü" aria-expanded="false" aria-controls="more">☰</button>
   <div id="more" hidden><button data-do="map"><i>🗺️</i>Karte</button><button data-do="view"><i>👁️</i>Ansicht</button><button id="look"><i>👀</i>Blick zurück<small>halten</small></button><button data-do="hour" data-stay><i>🌗</i>Tageszeit</button><button data-do="season" data-stay><i>🌳</i>Jahreszeit</button><button data-do="snow" data-stay><i>❄️</i>Schnee</button><button data-do="mist" data-stay><i>🌫️</i>Nebel</button><button data-do="sound" data-stay><i>🔊</i>Ton</button><button data-do="road"><i>🛣️</i>Auf die Strasse</button><button data-do="bare"><i>🖼️</i>Anzeigen weg</button><button data-do="help"><i><b>?</b></i>Hilfe</button></div>
@@ -37,18 +39,18 @@
 </section>
 <dialog id="map" aria-label="Karte von Olten und Trimbach">
   <div id="sheet"><canvas id="big" tabindex="0" aria-label="Karte: Pfeiltasten verschieben, Plus und Minus vergrössern und verkleinern, Enter bringt dich zum Kreuz in der Mitte"></canvas>
-    <div id="zoom"><button data-zoom="in" title="Näher" aria-label="Näher">+</button><button data-zoom="out" title="Weiter weg" aria-label="Weiter weg">−</button><button data-zoom="me" title="Zu deinem Velo" aria-label="Zu deinem Velo">◎</button></div></div>
+    <div id="zoom"><button data-zoom="in" title="Näher" aria-label="Näher">+</button><button data-zoom="out" title="Weiter weg" aria-label="Weiter weg">−</button><button data-zoom="me" title="Zu dir" aria-label="Zu dir">◎</button></div></div>
   <p><span id="mapHint"></span><button data-close>Schliessen</button></p>
 </dialog>
 <dialog id="help">
-  <h2>So fährst du</h2>
+  <h2 id="ways">So fährst du</h2>
   <dl id="keys"></dl>
   <h2>Stadtrunde <small id="findsCount"></small></h2>
   <ol id="finds" class="finds"></ol>
   <h2>Grosse Runde <small id="tourCount"></small></h2>
   <ol id="tour" class="finds"></ol>
   <p class="small">Gebäude, Gelände, Brückenhöhen und Luftbild: © swisstopo. Formen der Strassen, Trottoirs und Brücken: <a href="https://geo.so.ch" target="_blank" rel="noopener">Amtliche Vermessung Kanton Solothurn</a>, Amt für Geoinformation, Stand Dezember 2026. Strassennamen und Verkehrswege, Bäume und Orte: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL). 3D-Technik: Three.js. Fassaden der Altstadt und der Strassen darum herum: nach Strassenfotos von <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a> (CC BY-SA) nachgezeichnet. Alle anderen Fassaden und die Ladenschilder sind erfunden. Angeregt von <a href="https://bikearoundnyc.com" target="_blank" rel="noopener">Bike Around NYC</a>.</p>
-  <div class="end"><button data-close autofocus>Weiterfahren</button> <button id="again">Funde zurücksetzen</button></div>
+  <div class="end"><button data-close autofocus>Weiter</button> <button id="again">Funde zurücksetzen</button></div>
 </dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>

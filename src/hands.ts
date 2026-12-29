@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type Field, KIND, type Look, type Vec, blend, bone, cast, carve, dress, egg, join, melt, mirror, noise, place, sweep, turned } from './sculpt';
+import { type Field, KIND, type Look, type Vec, blend, bone, cast, carve, corners, dress, egg, join, melt, mirror, noise, place, sweep, turned } from './sculpt';
 
 /**
  * Hands round the grips, brake levers and bell. Everything is built in the frame of the left hand: origin on the axis of the
@@ -141,7 +141,8 @@ export function buildHands(cell = 0.0024): THREE.BufferGeometry {
     (p, _, pose) => { if (pose) p.z += 0.006 * THREE.MathUtils.smoothstep(p.x, -0.104, -0.088); });
   const one = hand(cell), copy = (g: THREE.BufferGeometry) => { const c = g.clone(); c.morphTargetsRelative = true; return c; };
   const other = copy(one);
-  return join(settle(one, false), settle(other, true), settle(lever(), false), settle(lever(), true), settle(tab, false));
+  const parts = [settle(one, false), settle(other, true), settle(lever(), false), settle(lever(), true), settle(tab, false)], all = join(...parts);
+  all.userData.first = parts.map((_, i) => parts.slice(0, i).reduce((n, g) => n + corners(g), 0)); return all; // left hand, right hand, then what belongs to the bar
 }
 
 /** The fixed parts that belong to the hands: grips, lever clamps, the bell. In the frame of the bike. */

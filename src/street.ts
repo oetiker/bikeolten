@@ -304,13 +304,6 @@ export class Street implements Layer {
   /** What stands in many places, by its name in the files, and the parts of the railway. */
   private kinds(): Record<string, Pool[]> {
     const pool = (g: THREE.BufferGeometry, shadow: boolean, material?: THREE.Material) => new Pool(this.group, g, shadow, material);
-    const wheel = (x: number, z: number) => piece(new THREE.TorusGeometry(0.33, 0.025, 5, 14), 0x1d1d1d, x, 0.35, z);
-    const parked: THREE.BufferGeometry[] = [];
-    [0xb0382e, 0x2f5f8a, 0x3e7a4d, 0xd9d4c8, 0x333333].forEach((c, i) => {
-      const z = (i - 2) * 0.62;
-      parked.push(wheel(-0.52, z), wheel(0.52, z), piece(box(0.75, 0.04, 0.04), c, 0, 0.78, z), piece(box(0.6, 0.04, 0.04), c, 0.05, 0.55, z, 0, 0, 0.75),
-        piece(box(0.05, 0.55, 0.04), c, -0.22, 0.62, z), piece(box(0.22, 0.05, 0.12), 0x222222, -0.24, 0.95, z), piece(box(0.05, 0.05, 0.5), 0x333333, 0.42, 1, z));
-    });
     return {
       lamp: [pool(model(piece(tube(0.05, 0.09, 6), 0x59605f, 0, 3), piece(box(0.12, 0.1, 0.9), 0x59605f, 0, 6, 0.35)), true), pool(new THREE.BoxGeometry(0.22, 0.08, 0.5).translate(0, 5.93, 0.6), false, this.lampGlow)],
       // Slim masts on the Hausmattbrücke, 9 m high, one curved arm.
@@ -322,7 +315,6 @@ export class Street implements Layer {
       bin: [pool(model(piece(tube(0.22, 0.2, 0.9), 0x4d5357, 0, 0.45), piece(tube(0.24, 0.24, 0.06), 0x2e3336, 0, 0.92)), true)],
       post: [pool(model(piece(box(0.55, 0.75, 0.4), 0xf2c200, 0, 1.15), piece(box(0.1, 0.8, 0.1), 0x555555, 0, 0.4)), true)],
       bus: [pool(model(piece(tube(0.04, 0.04, 2.7), 0x70777a, 0, 1.35), piece(box(0.06, 0.5, 0.5), 0x2c5aa0, 0, 2.6)), true)],
-      rack: [pool(model(...parked), true)],
       ...quarter(pool, this.lampGlow),
       sleeper: [pool(piece(box(0.24, 0.12, 2.5), 0x6f655a), false)],
       mast: [pool(model(piece(box(0.18, 7, 0.18), 0x7e8a86, 0, 3.5, 2.6), piece(box(0.08, 0.08, 2.9), 0x7e8a86, 0, 6.1, 1.3)), true)],

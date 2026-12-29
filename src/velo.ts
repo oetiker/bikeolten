@@ -1,13 +1,18 @@
 import * as THREE from 'three';
 import { buildControls } from './hands';
-import { KIND, type Look, type Vec, blend, bone, cast, carve, dress, egg, join, mirror, noise, place, sweep, turned } from './sculpt';
+import { KIND, type Look, type Vec, blend, bone, cast, carve, corners, dress, egg, join, mirror, noise, place, sweep, turned } from './sculpt';
 
 /** Measures of the bike in metres: z ahead, y up, x to the rider's left. */
 export const WHEEL = 0.34, REAR = -0.52, FRONT = 0.54, BOTTOM: Vec = [0, 0.295, -0.045], CRANK = 0.17;
 /** The steering axis: a point on it and how far its top leans back. */
 export const HEAD: Vec = [0, 0.8, 0.372], RAKE = 0.3;
 
-const RED: Look = { color: 0xb8141d, rough: 0.24 }, ALLOY: Look = { color: 0xb6babd, rough: 0.3, metal: 0.95 }, STEEL: Look = { color: 0x8f9498, rough: 0.35, metal: 0.9 };
+/** Paint of the frame. */
+export const PAINT = 0xb8141d;
+/** The stand below the bottom bracket: its hinge, and the end of the leg folded up and folded out. */
+export const STAND = { hinge: [0.03, 0.3, -0.13] as Vec, up: [0.07, 0.235, -0.41] as Vec, down: [0.125, 0.018, -0.17] as Vec };
+
+const RED: Look = { color: PAINT, rough: 0.24 }, ALLOY: Look = { color: 0xb6babd, rough: 0.3, metal: 0.95 }, STEEL: Look = { color: 0x8f9498, rough: 0.35, metal: 0.9 };
 const BLACK: Look = { color: 0x141516, rough: 0.45 }, CABLE: Look = { color: 0x101112, rough: 0.55 }, LEATHER: Look = { color: 0x6d3b1e, rough: 0.5 };
 const on = (y: number): Vec => [0, y, HEAD[2] - (y - HEAD[1]) * Math.tan(RAKE)];
 const across = (r: number, half: number, look: Look, p: Vec, sides = 14) => sweep([[p[0] - half, p[1], p[2]], [p[0] + half, p[1], p[2]]], r, look, { sides });
@@ -65,7 +70,7 @@ export function buildFrame(): THREE.BufferGeometry {
   const nuts = join(across(0.0085, 0.076, STEEL, [0, WHEEL, REAR], 8), pair(dress(place(new THREE.BoxGeometry(0.006, 0.045, 0.034), [0.063, WHEEL + 0.008, REAR]), RED)));
   const stand = sweep([[0.03, 0.3, -0.13], [0.06, 0.26, -0.2], [0.07, 0.235, -0.41]], 0.0065, BLACK, { steps: 8, sides: 8 });
   const lines = join(sweep([on(0.8).map((v, i) => i ? v : 0.03) as Vec, [0.022, 0.72, 0.28], [0.02, 0.5, 0.12], [0.021, 0.31, -0.03]], 0.0024, CABLE, { steps: 20, sides: 5 }));
-  return join(tubes, post, saddle, rack, guard, drive, nuts, stand, lines);
+  const rest = join(tubes, post, saddle, rack, guard, drive, nuts, lines), all = join(rest, stand); all.userData.stand = corners(rest); return all;
 }
 
 /** Everything that turns with the handlebar except the wheel, still in the frame of the bike with the bar straight. */

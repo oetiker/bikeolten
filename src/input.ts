@@ -36,7 +36,7 @@ export class Input {
   private feet = new Map<number, 'ride' | 'stop'>();
   private sprint = false; private look = -1; private began = 0; private ended = 0; private tapped = false;
   private hop = false;
-  private padHop = false;
+  private padHop = false; private padAct = false;
   private show: () => void = () => {};
   onKey: (code: string) => void = () => {};
   /** Any finger on the thumb controls. */
@@ -111,7 +111,7 @@ export class Input {
     const pad = navigator.getGamepads?.().find(p => p?.connected), axis = pad && Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
     const pushed = pad?.buttons[0]?.pressed ?? false, feet = [...this.feet.values()];
     if (pushed && !this.padHop) this.hop = true;
-    this.padHop = pushed;
+    this.padHop = pushed; const act = pad?.buttons[3]?.pressed ?? false; if (act && !this.padAct) this.onKey('KeyE'); this.padAct = act;
     const c: Controls = {
       pedal: Math.max(this.held('KeyW', 'ArrowUp') || feet.includes('ride') ? 1 : 0, pad?.buttons[7]?.value ?? 0),
       brake: Math.max(this.held('KeyS', 'ArrowDown') || feet.includes('stop') ? 1 : 0, pad?.buttons[6]?.value ?? 0),

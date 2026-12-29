@@ -109,10 +109,10 @@ function reach(z: number, down: number, a: number, b: number, out = R) {
  * down, much less than what it is left behind; `strike`, `push` and `toe` are the angles of the sole when it lands and when it leaves, `low`, `bob` and `at` belong to the height of the hip;
  * `z0` to `b1` are directions and knees of the leg at the beginning and at the end of the swing.
  */
-const G = { run: 0, stride: 0, duty: 0, front: 0, strike: 0, push: 0, toe: 0, land: 0, rise: 0, mean: 0, bob: 0, at: 0, tilt: 0, z0: 0, b0: 0, z1: 0, b1: 0, fold: 0, clear: 0, haste: 0 };
+export const G = { run: 0, stride: 0, duty: 0, front: 0, strike: 0, push: 0, toe: 0, land: 0, rise: 0, mean: 0, bob: 0, at: 0, tilt: 0, z0: 0, b0: 0, z1: 0, b1: 0, fold: 0, clear: 0, haste: 0 };
 const F = [0, 0, 0, 0], mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** The foot on the ground at k, 0 when it lands to 1 when it leaves: ankle ahead of the hip and above the ground, angle of the sole, bend of the toes. The sole moves back exactly as fast as the body goes forward. */
-function sole(k: number, out = F) {
+export function sole(k: number, out = F) {
   const z = G.front - k * G.stride * G.duty;
   if (k < G.land) { const p = G.strike * (1 - k / G.land) ** 1.4, c = cos(p), n = sin(p); out[0] = z - 0.05 + 0.05 * c - J.ankle * n; out[1] = J.ankle * c + 0.05 * n; out[2] = p; out[3] = 0; return out; } // over the heel
   if (k <= G.rise) { out[0] = z; out[1] = J.ankle; out[2] = out[3] = 0; return out; }
@@ -121,13 +121,13 @@ function sole(k: number, out = F) {
   out[0] = z + BALL + TOE * (1 - cos(q)) - BALL * c - J.ankle * n; out[1] = J.ankle * c - BALL * n - TOE * sin(q); out[2] = p; out[3] = q - p; return out;
 }
 /** Height of the hip: walking it is lowest while both feet carry and highest over the standing leg, in a jog the other way round. */
-const height = (u: number) => G.mean - G.bob * cos(4 * PI * (u - G.at));
+export const height = (u: number) => G.mean - G.bob * cos(4 * PI * (u - G.at));
 /**
  * How much a walking body lifts from its lowest to its highest, in metres at the head: natural near by. On the small picture of a phone that is less than a
  * point from 20 metres on, and people seem to glide; so everything above the legs moves more the further away somebody is.
  */
 const LIFT = [0.04, 0.09], FROM = 7, TO = 42;
-function gait(v: number, old: boolean, slope: number) {
+export function gait(v: number, old: boolean, slope: number) {
   const run = G.run = smooth(v, 1.8, 2.3), stride = G.stride = min(mix(1.235 * Math.sqrt(v), 0.45 + 0.585 * v, run) * (old ? 0.85 : 1) * (1 - 0.6 * Math.abs(slope)), v / 0.32), drive = min(1, stride / 1.25);
   const duty = G.duty = mix(0.7 - 0.06 * v, clamp(0.5 - 0.045 * v, 0.33, 0.45), run); G.front = stride * duty * mix(0.39, 0.3, run);
   G.strike = mix(0.35, 0.1, run) * drive; G.push = mix(-1.08, -1, run) * drive; G.toe = -0.6 * drive; G.land = mix(0.115, 0.2, run); G.rise = mix(0.55, 0.42, run);
@@ -140,7 +140,7 @@ function gait(v: number, old: boolean, slope: number) {
 /** Share of the bend of the knee by which the thigh lies ahead of the line from hip to ankle. */
 const KNEE = J.shin / LEG;
 /** The leg in the air at s, 0 to 1: thigh, knee, angle of the sole, bend of the toes. The knee bends first and only stretches at the end, so that the thigh is ahead long before the foot. */
-function swing(s: number, out = F) {
+export function swing(s: number, out = F) {
   const e = s * s * (3 - 2 * s), bend = G.b0 + (G.b1 - G.b0) * e + (G.fold * (1 - s) + G.clear * s * (1 - s)) * s * (1 - s);
   out[0] = G.z0 + (G.z1 - G.z0) * smooth(s, 0, G.haste) + KNEE * bend; out[1] = bend;
   out[2] = G.push + (G.strike - G.push) * smooth(s, 0, 0.88) - 0.9 * s * (1 - s) ** 4; out[3] = (G.toe - G.push) * (1 - smooth(s, 0, 0.35)); return out;

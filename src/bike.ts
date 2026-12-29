@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { buildHands, GRIP, WRIST } from './hands';
 import { matter, matterMaterial } from './matter';
+import type { Body } from './character';
 import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
-import { mirror } from './sculpt';
-import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL } from './velo';
+import { mirror, stretch } from './sculpt';
+import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, PAINT, RAKE, REAR, STAND, WHEEL } from './velo';
 import { onSite, rideOn } from './pumptrack-plan';
 import { stair, tread } from './school-terrace';
 import { quayStair } from './things';
@@ -22,8 +23,10 @@ const CLIMB = [1.9, 2.6, 3.2];
 const PRESS = 18;
 /** Metres to either side between which the slope across is measured there. */
 const ASIDE = 0.3;
+/** How far the bike leans on its stand. */
+const PARKED = -0.1;
 
-export class Bike {
+export class Bike implements Body {
   readonly group = new THREE.Group();
   readonly position = new THREE.Vector3();
   heading = 0; speed = 0; pedalling = false; airborne = false; airTime = 0;
@@ -34,6 +37,10 @@ export class Bike {
   private frame = new THREE.Group(); private rake = new THREE.Group(); private front = new THREE.Group(); private trunk = new THREE.Group(); private head = new THREE.Group();
   private wheels: THREE.Object3D[] = []; private cranks!: THREE.Mesh; private hands!: THREE.Mesh; private shoes: THREE.Mesh[] = [];
   private limbs = new Limbs(); private body: THREE.Mesh[] = []; private arms!: THREE.Mesh;
+  /** Without a rider: the bike rests on its stand. */
+  parked = false; private chassis!: THREE.Mesh; private leg!: THREE.Mesh; private riderless: { mesh: THREE.Mesh; on: THREE.BufferGeometry; off: THREE.BufferGeometry }[] = [];
+  /** Colour of the frame, and the numbers of every colour that was used. */
+  color = PAINT; private painted: { red: Int32Array[]; by: Map<number, THREE.BufferAttribute[]> } | null = null; private fork!: THREE.Mesh;
   /** 0..1: fingers on the levers, and seconds since the bell was struck. */
   private braking = 0; private struck = 9; private turned = 0; private first = false; private stand = 0;
   /** Extra movement in the first person: how far the frame is shaken by the road, in metres. */
@@ -52,14 +59,14 @@ export class Bike {
   private build() {
     const material = matterMaterial();
     const solid = (g: THREE.BufferGeometry, to: THREE.Object3D) => { const o = new THREE.Mesh(g, material); o.castShadow = o.receiveShadow = true; to.add(o); return o; };
-    solid(buildFrame(), this.frame);
+    this.chassis = solid(buildFrame(), this.frame);
     const rear = solid(buildWheel(true), this.frame); rear.position.set(0, WHEEL, REAR);
     // Everything that turns with the handlebar swings around the tilted steering axis; the parts are built upright and moved there.
     this.rake.position.set(...HEAD); this.rake.rotation.x = -RAKE; this.rake.updateMatrix();
     const inverse = this.rake.matrix.clone().invert(), upright = new THREE.Group();
     inverse.decompose(upright.position, upright.quaternion, upright.scale);
     this.frame.add(this.rake); this.rake.add(this.front); this.front.add(upright);
-    solid(buildFront(), upright);
+    this.fork = solid(buildFront(), upright);
     this.hands = solid(buildHands(), upright); this.hands.morphTargetInfluences = [0, 0];
     const fw = solid(buildWheel(false), upright); fw.position.set(0, WHEEL, FRONT); this.wheels = [rear, fw];
     this.cranks = solid(buildCranks(), this.frame); this.cranks.position.set(...BOTTOM);
@@ -71,6 +78,12 @@ export class Bike {
     const scarf = solid(buildScarf(), this.trunk), skin = this.hands.material as THREE.MeshStandardMaterial, glove = skin.clone(); glove.onBeforeCompile = skin.onBeforeCompile; glove.customProgramCacheKey = skin.customProgramCacheKey; glove.color.set(0x5a5f6b); this.skin = skin;
     const wrap = (s: Season) => { scarf.visible = s === 'winter'; this.hands.material = s === 'winter' ? glove : skin; }; wrap(current().season); onSeason(wrap);
     this.body = [trunk, head, scarf, ...this.shoes];
+    // On its stand: the same numbers, without what belongs to the rider and with the leg of the stand folded out.
+    const g = this.chassis.geometry, from = g.userData.stand as number;
+    this.leg = solid(stretch(g, from), this.frame); this.leg.visible = false; const hinge = new THREE.Vector3(...STAND.hinge);
+    this.leg.quaternion.setFromUnitVectors(new THREE.Vector3(...STAND.up).sub(hinge).normalize(), new THREE.Vector3(...STAND.down).sub(hinge).normalize()); this.leg.position.copy(hinge).sub(hinge.clone().applyQuaternion(this.leg.quaternion));
+    this.riderless = [{ mesh: this.chassis, on: g, off: stretch(g, 0, from) }, { mesh: this.hands, on: this.hands.geometry, off: stretch(this.hands.geometry, this.hands.geometry.userData.first[2]) },
+      ...this.shoes.map(s => ({ mesh: s, on: s.geometry, off: stretch(s.geometry, shoe.userData.pedal) }))];
     this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
     this.group.add(this.light, this.light.target);
   }
@@ -118,6 +131,44 @@ export class Bike {
     const { border } = this.world, room = border.room(x, z);
     return room > 0 || room > border.room(this.position.x, this.position.z);
   }
+
+  /** Whether the bike has room at a place, standing in a direction. */
+  fits(x: number, z: number, y: number, heading: number): boolean {
+    const w = this.world, s = Math.sin(heading), c = Math.cos(heading), h = w.surface(x, z, y); if (Math.abs(h - y) > 0.5 || w.border.room(x, z) < 1 || w.inWater(x, z) && w.deck(x, z, h + 0.5) === null) return false;
+    return [[0, 0], [0.6, 0], [0, 0.28], [0, -0.28], [-0.5, 0]].every(([f, l]) => !w.blocked(x + s * f + c * l, z + c * f - s * l, h) && Math.abs(w.surface(x + s * f + c * l, z + c * f - s * l, h) - h) < 0.4);
+  }
+
+  /** The rider gets off, and the bike stands where it is; or on again. */
+  park(on: boolean) {
+    this.parked = on; this.speed = 0; this.pedalling = false; if (this.bare) return;
+    this.trunk.visible = this.arms.visible = !on; this.leg.visible = on; for (const { mesh, on: a, off } of this.riderless) mesh.geometry = on ? off : a;
+    if (on) { this.steer = this.turned = this.braking = this.stand = 0; this.struck = 9; }
+    this.settle(0);
+  }
+
+  /** What the figure on foot shares with the rider, as only one of them is to be seen. */
+  get person() { const [trunk, head, scarf] = this.body; return { trunk, head, scarf, hands: this.hands, shoes: this.shoes, limbs: this.limbs, skin: this.skin, on: this.riderless }; }
+
+  /** The bike with a frame of another colour. */
+  paint(color: number) {
+    if (color === this.color) return; const meshes = [this.chassis, this.fork], attribute = (m: THREE.Mesh) => m.geometry.getAttribute('color') as THREE.BufferAttribute;
+    if (!this.painted) {
+      const c = new THREE.Color(PAINT), red = meshes.map(m => { const a = attribute(m), out: number[] = []; for (let i = 0; i < a.count; i++) if (Math.abs(a.getX(i) - c.r) + Math.abs(a.getY(i) - c.g) + Math.abs(a.getZ(i) - c.b) < 0.02) out.push(i); return Int32Array.from(out); });
+      this.painted = { red, by: new Map([[PAINT, meshes.map(attribute)]]) };
+    }
+    const { red, by } = this.painted, c = new THREE.Color(color); let all = by.get(color);
+    if (!all) by.set(color, all = by.get(PAINT)!.map((a, k) => { const b = a.clone(); for (const i of red[k]) b.setXYZ(i, c.r, c.g, c.b); return b; }));
+    this.color = color; for (const { mesh, on, off } of this.riderless) if (mesh === this.chassis) for (const g of [on, off, this.leg.geometry]) g.setAttribute('color', all[0]); this.fork.geometry.setAttribute('color', all[1]);
+  }
+
+  /** The parked bike once more, to be left behind; it shares everything with this one except the list of its colours. */
+  copy(): THREE.Object3D {
+    const out = this.frame.clone(true); this.group.updateMatrix(); out.applyMatrix4(this.group.matrix);
+    out.traverse(o => { if (o instanceof THREE.Mesh && o.visible) { const g = o.geometry as THREE.BufferGeometry, { start, count } = g.drawRange; o.geometry = stretch(g, start, count === Infinity ? undefined : start + count); o.frustumCulled = true; } });
+    for (const o of [...out.children]) if (!o.visible) out.remove(o); return out;
+  }
+  /** Drawn only from near by; the lamp stays, or all materials would have to be made anew. */
+  show(on: boolean) { this.frame.visible = on; }
 
   update(dt: number, c: Controls) {
     const w = this.world, p = this.position;
@@ -227,14 +278,15 @@ export class Bike {
   private wrist = new THREE.Vector3(); private out = new THREE.Vector3();
   private settle(standing: number) {
     if (this.bare) return;
+    if (this.parked) { this.lean = PARKED; this.shake = 0; }
     this.stand += (standing - this.stand) * 0.12;
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.heading, 0);
     const { first, crank, stand, from, to, out } = this, step = Math.sin(crank), work = this.pedalling ? 1 : 0.25;
     // The rider's own weight rocks the bike; seen from the saddle the lean is smaller, or the street would tilt too much.
-    this.frame.rotation.set(this.pitch + this.tip, 0, this.lean * (first ? 0.4 : 1) + step * this.swing * work * (0.006 + 0.03 * stand));
+    this.frame.rotation.set(this.pitch + this.tip, 0, this.lean * (first && !this.parked ? 0.4 : 1) + (this.parked ? 0 : 1) * step * this.swing * work * (0.006 + 0.03 * stand));
     this.frame.position.y = this.shake + this.jolt;
-    this.front.rotation.y = this.steer * (first ? 0.32 : 0.5) / (1 + Math.abs(this.speed) * 0.12) - step * 0.012 * work * this.swing;
+    this.front.rotation.y = this.parked ? 0.22 : this.steer * (first ? 0.32 : 0.5) / (1 + Math.abs(this.speed) * 0.12) - step * 0.012 * work * this.swing;
     for (const w of this.wheels) w.rotation.x = this.roll;
     this.cranks.rotation.x = crank; matter.chain.value = crank * 0.0885; matter.glow.value = this.light.intensity / 60;
     this.hands.morphTargetInfluences![0] = this.braking;
@@ -245,7 +297,7 @@ export class Bike {
     this.head.rotation.set(-0.08 + stand * 0.05, this.turned * 0.38, -tilt - this.lean * 0.35);
     for (const e of [1, -1]) {
       const i = e > 0 ? 0 : 1, a = crank + (e > 0 ? 0 : Math.PI), c = Math.cos(a), s = Math.sin(a), tip = 0.16 - 0.17 * c - 0.06 * s; // heel up at the bottom
-      const shoe = this.shoes[i]; shoe.position.set(e * STANCE, BOTTOM[1] + c * CRANK, BOTTOM[2] + s * CRANK); shoe.rotation.x = tip;
+      const shoe = this.shoes[i]; shoe.position.set(e * STANCE, BOTTOM[1] + c * CRANK, BOTTOM[2] + s * CRANK); shoe.rotation.x = this.parked ? 0 : tip; if (this.parked) continue;
       from.set(e * HIP[0] + sway, HIP[1] + lift, HIP[2] + ahead);
       to.set(shoe.position.x, shoe.position.y + ANKLE[1] * Math.cos(tip) - ANKLE[2] * Math.sin(tip), shoe.position.z + ANKLE[1] * Math.sin(tip) + ANKLE[2] * Math.cos(tip));
       this.pose(i + 2, THIGH, SHIN, out.set(e * 0.16, 0.3, 1));
@@ -257,7 +309,7 @@ export class Bike {
       to.copy(w).sub(this.rake.position).applyAxisAngle(X, RAKE).applyAxisAngle(Y, this.front.rotation.y).applyAxisAngle(X, -RAKE).add(this.rake.position);
       this.pose(i, UPPER, FORE, first ? out.set(e * 0.75, -0.75, 0) : out.set(e * 0.7, -0.75, -0.3));
     }
-    this.limbs.done();
+    if (!this.parked) this.limbs.done();
   }
 
   /** The view from the saddle keeps bike, hands and sleeves; the rest of the rider only casts its shadow. */

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SKIN } from './hands';
-import { type Field, KIND, type Look, type Vec, ball, blend, bone, both, carve, cast, dress, egg, join, melt, noise, pad, place, sweep, turned } from './sculpt';
+import { type Field, KIND, type Look, type Vec, ball, blend, bone, both, carve, cast, corners, dress, egg, join, melt, noise, pad, place, sweep, turned } from './sculpt';
 
 /** Joints of the seated rider in the frame of the bike. */
 export const HIP: Vec = [0.088, 1.015, -0.215], SHOULDER: Vec = [0.17, 1.43, -0.045], NECK: Vec = [0, 1.458, -0.045];
@@ -8,7 +8,8 @@ export const THIGH = 0.41, SHIN = 0.4, UPPER = 0.29, FORE = 0.255;
 /** Ankle seen from the axle of the pedal, and half the stance. */
 export const ANKLE: Vec = [0, 0.108, -0.128], STANCE = 0.118;
 
-const JACKET = 0x1d6a5c, CUFF = 0x12463d, TROUSERS = 0x2a3143, PACK = 0xdba01c, HAIR = 0x3a2415;
+export const JACKET = 0x1d6a5c;
+const CUFF = 0x12463d, TROUSERS = 0x2a3143, PACK = 0xdba01c, HAIR = 0x3a2415;
 const LEAN = 0.36;
 
 export const torso: Field = (() => {
@@ -116,7 +117,7 @@ export function buildShoe(): THREE.BufferGeometry {
   const laces = [0, 1, 2, 3].map(i => sweep([[-0.016, 0.0815 + i * 0.0085, 0.008 - i * 0.021], [0, 0.0885 + i * 0.0085, 0.012 - i * 0.021], [0.016, 0.0815 + i * 0.0085, 0.008 - i * 0.021]], 0.0024, { color: 0xd8d2c4, rough: 0.9 }, { steps: 6, sides: 6 }));
   const black: Look = { color: 0x1a1b1c, rough: 0.7 }, pedal = join(dress(place(new THREE.BoxGeometry(0.09, 0.02, 0.018), [0, 0, 0.034]), black), dress(place(new THREE.BoxGeometry(0.09, 0.02, 0.018), [0, 0, -0.034]), black), dress(place(new THREE.BoxGeometry(0.012, 0.016, 0.07), [0.039, 0, 0]), black), dress(place(new THREE.BoxGeometry(0.012, 0.016, 0.07), [-0.039, 0, 0]), black),
     dress(place(new THREE.BoxGeometry(0.05, 0.012, 0.004), [0, 0, 0.0445]), { color: 0xe08a1a, rough: 0.2 }), dress(place(new THREE.BoxGeometry(0.05, 0.012, 0.004), [0, 0, -0.0445]), { color: 0xe08a1a, rough: 0.2 }), sweep([[-0.045, 0, 0], [0.045, 0, 0]], 0.0065, { color: 0x8f9498, rough: 0.35, metal: 0.9 }, { sides: 8 }));
-  return join(body, sole, ...laces, pedal);
+  const shoe = join(body, sole, ...laces), all = join(shoe, pedal); all.userData.pedal = corners(shoe); return all;
 }
 
 /** One ring of a limb: place (0..1 upper, 1..2 lower), half width, reach to the outside and inside of the bend, colour, kind. */

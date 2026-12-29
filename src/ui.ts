@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 import type { Box, World } from './world';
 import { onSwitch, press, touching } from './input';
+import type { Offer, State } from './character';
 import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STORE = 'velo-olten-funde';
-const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'],
+const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'], ['E', 'absteigen, Velo nehmen'],
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['J', 'Jahreszeit'], ['F', 'Schnee'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
+/** On foot the same keys do other things. */
+const FOOT: Record<string, string> = { 'W / ↑': 'gehen', 'S / ↓': 'anhalten, rückwärts gehen', 'A D / ← →': 'drehen', Umschalt: 'rennen', Fahren: 'halten: gehen. Zweimal tippen und halten: rennen', Bremse: 'halten: anhalten, dann rückwärts gehen', Links: 'Daumen auflegen und seitwärts ziehen: drehen', B: 'klingeln, nur auf dem Velo', '🔔': 'klingeln, nur auf dem Velo' };
+const LABEL: Record<string, string> = { Fahren: 'Gehen', Bremse: 'Stopp' };
 const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und seitwärts ziehen: lenken'], ['Fahren', 'halten: treten. Zweimal tippen und halten: aus dem Sattel, schneller'], ['Bremse', 'halten: bremsen, im Stand rückwärts'],
-  ['Hopp', 'hüpfen'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
+  ['Hopp', 'hüpfen'], ['Absteigen', 'im Stand: weiter zu Fuss. «Velo nehmen» erscheint bei jedem Velo und Veloständer'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
 
 export class Ui {
   readonly found = new Set<string>();
@@ -28,7 +32,20 @@ export class Ui {
   }
 
   private keys() {
-    $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
+    $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => this.foot ? [LABEL[k] ?? k, FOOT[k] ?? t] : [k, t]).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
+  }
+
+  private foot = false; private idle = 0; private shown = '';
+  /** Texts and buttons for riding or for walking. */
+  state(s: State) {
+    this.foot = s !== 'ride'; document.body.classList.toggle('foot', this.foot); this.keys();
+    $('ride').textContent = this.foot ? 'Gehen' : 'Fahren'; $('stop').textContent = this.foot ? 'Stopp' : 'Bremse'; $('ways').textContent = this.foot ? 'So gehst du' : 'So fährst du';
+  }
+
+  /** What the action key does here, as a button for the thumb or a hint with the key. Riding it shows up only when the bike stands or nearly so, with keys after a while. */
+  offer(o: Offer | null, riding: boolean, speed: number, dt: number) {
+    const slow = Math.abs(speed) < (this.idle > 0 ? 2.4 : 1.2); this.idle = riding && !slow ? 0 : this.idle + dt; const text = o && (!riding || slow && (touching() ? this.idle > 0.15 : this.idle > 2.5 && this.idle < 9)) ? o.text : '';
+    if (text === this.shown) return; this.shown = text; $('act').hidden = $('offer').hidden = !text; if (text) { $('act').textContent = text; $('offerText').textContent = text; }
   }
 
   /** The small functions of the touch controls. */
@@ -100,7 +117,7 @@ export class Ui {
       for (const [, , a, , b] of w.data.finds) { const [u, q] = at(a, b); taken.push([u - size, q - size, u + size, q + size]); }
       const [u, q] = at(p.x, p.z), r = 15 * ratio; taken.push([u - r, q - r, u + r, q + r]);
       const bar = [2000, 1000, 500, 200, 100, 50].find(m => m * scale < 110) ?? 50, foot = H - 14 * ratio; taken.push([0, H - 40 * ratio, bar * v.scale + 28 * ratio, H]);
-      g.setTransform(v.scale, 0, 0, v.scale, W / 2 - x * v.scale, H / 2 - z * v.scale); this.marks(g, size / v.scale);
+      g.setTransform(v.scale, 0, 0, v.scale, W / 2 - x * v.scale, H / 2 - z * v.scale); this.marks(g, size / v.scale); this.wheels(g, size * 1.1 / v.scale);
       this.atlas.label(g, v, taken);
       g.setTransform(ratio * 0.8, 0, 0, ratio * 0.8, u, q); g.rotate(Math.PI - this.heading); this.pointer(g);
       g.setTransform(ratio, 0, 0, ratio, 0, 0); g.lineCap = 'butt'; g.lineWidth = 2; g.strokeStyle = g.fillStyle = '#1d292d'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = '600 12px "Avenir Next", "Segoe UI", system-ui, sans-serif';
@@ -152,13 +169,21 @@ export class Ui {
     d.onclose = () => { watch.disconnect(); this.atlas.hide(); };
   }
 
+  /** Where the own bike stands while its owner walks. */
+  private bike: THREE.Vector3 | null = null;
+  private wheels(g: CanvasRenderingContext2D, size: number) {
+    if (!this.bike) return; const { x, z } = this.bike; g.strokeStyle = '#fff'; g.lineWidth = size * 0.9; g.lineCap = 'round';
+    for (const color of ['#fff', '#c4252d']) { g.strokeStyle = color; g.beginPath(); for (const s of [-0.8, 0.8]) { g.moveTo(x + s * size + size * 0.55, z); g.arc(x + s * size, z, size * 0.55, 0, 7); } g.stroke(); g.lineWidth = size * 0.35; }
+  }
+
   /** The rider seen from above, upwards. */
   private pointer(g: CanvasRenderingContext2D) {
     g.beginPath(); g.moveTo(0, -20); g.lineTo(13, 14); g.lineTo(0, 7); g.lineTo(-13, 14); g.closePath();
     g.lineJoin = 'miter'; g.fillStyle = '#c4252d'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke();
   }
 
-  update(dt: number, p: THREE.Vector3, heading: number, speed: number, camera: THREE.PerspectiveCamera) {
+  update(dt: number, p: THREE.Vector3, heading: number, speed: number, camera: THREE.PerspectiveCamera, bike: THREE.Vector3 | null = null) {
+    this.bike = bike;
     $('speed').textContent = String(Math.round(Math.abs(speed) * 3.6));
     const street = this.world.street(p.x, p.z, p.y), s = $('street'); if (s.textContent !== street) s.textContent = street;
     let best = Infinity, next: World['data']['finds'][number] | null = null;
@@ -173,7 +198,7 @@ export class Ui {
     const g = this.mini, k = 1.15, turn = heading + Math.PI, s0 = Math.sin(turn), c0 = Math.cos(turn);
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#cfd3c6'; g.fillRect(0, 0, 360, 360);
     g.translate(180, 180); g.scale(k, k); g.rotate(turn); g.translate(-p.x, -p.z);
-    this.atlas.around(g, p.x, p.z, 160); this.marks(g, 9);
+    this.atlas.around(g, p.x, p.z, 160); this.marks(g, 9); this.wheels(g, 9);
     // Names stay upright.
     g.setTransform(1, 0, 0, 1, 0, 0); g.font = '600 21px "Avenir Next", "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = '#f7f3e8e0'; g.fillStyle = '#465a3f';
     for (const [name, kind, x, z] of this.world.data.map?.names ?? []) {

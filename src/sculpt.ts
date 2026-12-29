@@ -20,6 +20,14 @@ export function dress(g: THREE.BufferGeometry, look: Look, at?: Float32Array): T
 }
 
 export const join = (...parts: THREE.BufferGeometry[]) => mergeGeometries(parts)!;
+/** How many corners are drawn. */
+export const corners = (g: THREE.BufferGeometry) => g.index?.count ?? g.getAttribute('position').count;
+/** A stretch of the corners of a geometry as one of its own; it shares all numbers and needs no further memory. */
+export function stretch(g: THREE.BufferGeometry, from = 0, to = corners(g)): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry(); out.setIndex(g.index); for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+  out.morphAttributes = g.morphAttributes; out.morphTargetsRelative = g.morphTargetsRelative; if (!g.boundingSphere) g.computeBoundingSphere(); out.boundingSphere = g.boundingSphere;
+  out.setDrawRange(from, to - from); return out;
+}
 
 /** The same part for the other side of the body or bike. */
 export function mirror(g: THREE.BufferGeometry): THREE.BufferGeometry {

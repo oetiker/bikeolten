@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { BAMBOO, CONCRETE, DIVE, ISLAND, LEVEL, MASTS, PARASOLS, PAVING, PLAZA, POOLS, POSTS, SHALLOW, STAIRS, SWIM, TOWER, TUBS, TURN, WADE, WATER, at, bath } from './badi-plan';
-import type { Bike } from './bike';
+import type { Body } from './character';
 import { device } from './device';
 import { box, model, piece, random, tube } from './kit';
 import { current, onSeason } from './season';
@@ -213,7 +213,7 @@ export class Badi {
   }
 
   /** The bike has fallen into a deep pool: true when it is one of the bath's. It goes under and is put back by `update`. */
-  dive(bike: Bike): boolean {
+  dive(bike: Body): boolean {
     const { x, z } = bike.position, kind = bath(x, z); if (kind !== SWIM && kind !== DIVE) return false; if (this.under > 0) return true;
     this.under = 1.5; const fast = Math.abs(bike.speed), dx = sin(bike.heading) * bike.speed, dz = cos(bike.heading) * bike.speed;
     for (let i = 0; i < SPLASH; i++) { const a = i * 2.4, r = 0.3 + Math.random() * 0.6, up = 2.5 + Math.random() ** 1.5 * (4 + fast * 0.4), out = (0.4 + Math.random() * 1.6) * (7 / (up + 2)); this.spray(x + sin(a) * r, -WATER, z + cos(a) * r, sin(a) * out + dx * 0.25, up, cos(a) * out + dz * 0.25, 0.015 + Math.random() ** 2 * 0.055); }
@@ -228,7 +228,7 @@ export class Badi {
   private spray(x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number) { Object.assign(this.drop[this.next++ % SPLASH], { x, y, z, vx, vy, vz, r }); this.live = 2.5; }
 
   /** `riding` false: the game stands still. Returns 'out' when the bike is back on the rim, 'wade' now and then while it rides through shallow water. */
-  update(dt: number, bike: Bike, eye: THREE.Vector3): 'out' | 'wade' | null {
+  update(dt: number, bike: Body, eye: THREE.Vector3): 'out' | 'wade' | null {
     const { position: p } = bike, d = hypot(eye.x + 35, eye.z - 250), near = d < (device.near ? device.far : 1300); let says: 'out' | 'wade' | null = null;
     this.group.visible = near; if (!near) return null;
     this.time.value += dt;
