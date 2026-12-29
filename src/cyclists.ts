@@ -80,6 +80,8 @@ export class Cyclists {
   onGreet: (text: string, at: THREE.Vector3) => void = () => {};
   /** Somebody rings back, so many metres away. */
   onBell: (distance: number) => void = () => {};
+  /** Metres until somebody on foot crosses or waits at a zebra, see crossing.ts. */
+  crossing: (x: number, y: number, z: number, dx: number, dz: number) => number = () => Infinity;
   private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0;
   private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private world: World;
   private levels: { data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.InstancedBufferGeometry; n: number }[] = [];
@@ -258,6 +260,7 @@ export class Cyclists {
       const vx = o.dx * o.speed - dx * c.v, vz = o.dz * o.speed - dz * c.v, v2 = vx * vx + vz * vz, t = v2 > 0.1 ? -(rx * vx + rz * vz) / v2 : -1;
       if ((t > 0 && t < 2.4 && hypot(rx + vx * t, rz + vz * t) < 2.1 && f > 1.2) || (f > 0.6 && f < 4.6 && abs(s) < 2.2)) limit = min(limit, sqrt(max(0, 2 * 2 * (f - 3.2))));
     }
+    if (c.wait < 8) limit = min(limit, sqrt(2 * 1.9 * max(0, this.crossing(c.x, c.y, c.z, dx, dz) - long - 1.7)));
     // Try some lines beside the route and take the one with the fewest obstacles.
     let best = Infinity, aim = 0; const room = here.room, polite = c.free > 0 ? 0.35 : 0;
     for (const k of [0, 0.35, -0.5, 0.75, -1, -1.5, -2.1, -2.7]) {

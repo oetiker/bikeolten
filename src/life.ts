@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { device } from './device';
 import { Traffic } from './cars';
+import { Crossing, Plan, type Walker } from './crossing';
 import { Cyclists } from './cyclists';
 import { GiveWay } from './giveway';
 import { model, piece, random, tube } from './kit';
@@ -30,8 +31,6 @@ class Fleet {
 
 /** `held`: 1 for a car that waits for a bike or somebody on foot, 0 for the others; `calm`: seconds it has waited for walkers, below 0 it goes on; `stuck`: seconds behind a bike that stands, after five it goes round it. */
 interface Car { on: boolean; f: Scout; lane: Lane; level: [front: number, rear: number]; held: number; calm: number; stuck: number; speed: number; x: number; y: number; z: number; dx: number; dz: number }
-/** `side` is a share of the width of the way, -0.5 to 0.5. */
-interface Walker { on: boolean; f: Follower; pace: number; side: number }
 
 const CARS = Math.round(70 * device.crowd), BUSES = 4, WALKERS = Math.round(260 * device.crowd), SWANS = 26;
 /** Metres from the rider: nobody appears or disappears nearer than HIDE, nor nearer than SIGHT where one is looking; how far cars, walkers and swans are kept, and where new ones begin. */
@@ -54,7 +53,7 @@ export class Life {
   onGreet: (text: string, at: THREE.Vector3) => void = () => {};
   /** Distance from the listener to the nearest moving train. */
   get trainDistance() { return this.trains.distance; }
-  private cars: Car[] = []; private giveway: GiveWay; private walkers: Walker[] = [];
+  private cars: Car[] = []; private giveway: GiveWay; private crossing: Crossing; private walkers: Walker[] = [];
   private traffic: Traffic; private people: People; private swans: Fleet; readonly cyclists: Cyclists; private trains: Trains;
   private streets: Streets; private asphalt: Asphalt; private nets: { drive: Net; line: Net; foot: Net }; private stock: { drive: Stock; line: Stock; foot: Stock; talk: Stock };
   private was = { x: 1e9, z: 0 }; private turn = 0;
@@ -76,9 +75,10 @@ export class Life {
     this.asphalt = new Asphalt(world);
     for (let i = 0; i < CARS; i++) this.cars.push({ on: false, f: null!, lane: null!, level: [NaN, NaN], held: 0, calm: 0, stuck: 0, speed: 6, x: 1e4, y: 0, z: 1e4, dx: 0, dz: 1 });
     this.giveway = new GiveWay(this.cars, this.cars.map((_, n) => this.traffic.size(n)));
-    for (let i = 0; i < WALKERS; i++) this.walkers.push({ on: false, f: null!, pace: 0.9 + rnd() * 0.7, side: rnd() - 0.5 });
+    for (let i = 0; i < WALKERS; i++) this.walkers.push({ on: false, f: null!, pace: 0.9 + rnd() * 0.7, side: rnd() - 0.5, plan: new Plan(this.nets.foot) }); // `side` is a share of the width of the way
     this.people = new People(world, this.walkers.map(w => w.pace)); this.group.add(this.people.group); for (const w of this.people.all) w.x = w.z = 1e4;
-    this.cyclists = new Cyclists(streets); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
+    this.crossing = new Crossing(world, streets, this.people, this.cars, this.giveway, r => LANES.has(r.k), rnd);
+    this.cyclists = new Cyclists(streets); this.cyclists.crossing = this.crossing.ahead; this.people.lane = (x, y, z) => this.crossing.lane(x, y, z); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
     const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this.swans = new Fleet(model(piece(new THREE.SphereGeometry(0.3, 12, 8).scale(0.75, 0.6, 1.35), 0xf6f5ef, 0, 0.12), piece(tube(0.045, 0.06, 0.55), 0xf6f5ef, 0, 0.45, 0.36, 0.2),
       piece(new THREE.SphereGeometry(0.08, 8, 6), 0xf6f5ef, 0, 0.74, 0.45), piece(new THREE.ConeGeometry(0.03, 0.13, 6), 0xe07a1f, 0, 0.72, 0.56, Math.PI / 2)), SWANS, null, cloth);
@@ -134,14 +134,15 @@ export class Life {
     c.f = s; c.lane = new Lane(this.asphalt, s, net, W, -axles[1]); c.level = [NaN, NaN]; c.held = c.calm = c.stuck = 0; c.on = true; c.speed = Math.min(7, c.lane.limit()); c.lane.point(0, front); c.x = front.x; c.y = front.y; c.z = front.z;
   }
 
-  private leave(i: number) { const w = this.people.all[i]; this.walkers[i].on = false; w.x = w.z = 1e4; w.fresh = true; if (w.mate) w.mate.x = w.mate.z = 1e4; }
+  private leave(i: number) { const w = this.people.all[i]; this.walkers[i].on = false; this.walkers[i].plan.reset(); w.seek = 0; w.x = w.z = 1e4; w.fresh = true; if (w.mate) w.mate.x = w.mate.z = 1e4; }
 
   private stroll(i: number, near: number, tries: number) {
     const walker = this.walkers[i], w = this.people.all[i];
     for (; tries > 0; tries--) {
       const seg = this.stock.foot.pick(this.rnd); if (seg < 0) return; const { r, i: k } = this.streets.at(seg); if (!this.far(r.p[k * 3], r.p[k * 3 + 2], near < 100 ? near : SEEN, SEEN)) continue;
-      const f = walker.f = new Follower(r, this.nets.foot), back = this.rnd() < 0.5; f.i = back ? k + 1 : k; f.dir = back ? -1 : 1; f.step(this.rnd() * 3);
-      const a = f.road.p, j = f.i * 3; w.x = a[j]; w.y = a[j + 1]; w.z = a[j + 2]; w.level = NaN; w.off = 0; w.check = 0; w.fresh = true; walker.on = true; return;
+      const f = walker.f = new Follower(r, walker.plan as unknown as Net), back = this.rnd() < 0.5; f.i = back ? k + 1 : k; f.dir = back ? -1 : 1; f.step(this.rnd() * 3);
+      const p = f.step(0), e = LANES.has(f.road.k) ? this.crossing.beside(p, walker.side < 0 ? -1 : 1, Math.abs(walker.side)) : null; if (e ? e.mouth : this.crossing.lane(p.x, p.y, p.z)) { walker.plan.reset(); continue; } // nobody begins on a carriageway
+      const off = e ? (walker.side < 0 ? -e.off : e.off) : 0; w.x = p.x - p.dz * off; w.y = p.y; w.z = p.z + p.dx * off; w.level = NaN; w.off = off; walker.plan.pace = walker.pace; w.check = 0; w.fresh = true; walker.on = true; return;
     }
   }
 
@@ -154,7 +155,7 @@ export class Life {
       const off = side * (cars ? w / 2 + 1.2 : Math.max(0.8, w / 2 - 1.1) * part), x = p[i] + dx * k - dz / l * off, z = p[i + 2] + dz * k + dx / l * off; if (part < 1 && (cars || w < 9)) return;
       // Not in the middle of a lane or at its mouth, where everybody has to pass.
       if (!cars) { const e = p.length - 3, end = Math.min(Math.hypot(p[0] - x, p[2] - z), Math.hypot(p[e] - x, p[e + 2] - z)); if (w < (end < 7 ? 9 : 5.4)) return; }
-      if (this.far(x, z, near, 0) && this.people.vacant(x, z, y) && this.streets.clear(x, z, y, 2.8, r)) { this.people.regroup(g, seg, x, z, y); return; }
+      if (this.far(x, z, near, 0) && !this.crossing.lane(x, y, z) && this.people.vacant(x, z, y) && this.streets.clear(x, z, y, 2.8, r)) { this.people.regroup(g, seg, x, z, y); return; }
     }
   }
 
@@ -176,7 +177,7 @@ export class Life {
   update(dt: number, rider: THREE.Vector3): boolean {
     this.clock += dt;
     if (Math.hypot(rider.x - this.was.x, rider.z - this.was.z) > 150) this.fill(rider.x, rider.z, rider.y); else { this.was.x = rider.x; this.was.z = rider.z; this.renew(dt); }
-    let hit = false; this.giveway.update(dt);
+    let hit = false; this.giveway.update(dt); this.crossing.begins(dt, rider, this.cyclists.all);
     this.cars.forEach((c, i) => {
       if (!c.on) return;
       const long = this.traffic.extra(i); // buses and vans reach further than a car
@@ -187,8 +188,9 @@ export class Life {
       let held = 0; if (near(rider.y) && (ahead(rider.x, rider.z, 11 + long) || this.giveway.meets(i, rider.x, rider.z, 9.5 + long))) { target = 0; held = 1; }
       const slow = this.cyclists.behind(c.x, c.z, c.dx, c.dz, 10 + long, c.y); if (slow < target && c.stuck <= 5) { target = slow; held = 1; }
       c.stuck = c.stuck > 5 ? (c.stuck > 11 ? 0 : c.stuck + dt) : Math.max(0, c.stuck + (slow < 0.6 && c.speed < 0.6 ? dt : -dt));
+      const foot = this.crossing.brake(i); if (foot < target) { target = foot; held = 1; }
       // Whoever crosses on foot is let through, but not for ever.
-      if (!held && c.calm >= 0 && Math.hypot(c.x - rider.x, c.z - rider.z) < SEEN && this.walkers.some((o, n) => { const w = this.people.all[n]; return o.on && Math.abs(w.x - c.x) < 14 && Math.abs(w.z - c.z) < 14 && near(w.y) && this.giveway.meets(i, w.x, w.z, 6 + long + c.speed * 0.8); })) { target = 0; held = 1; c.calm += dt; if (c.calm > 3.5) c.calm = -8; } else c.calm = c.calm < 0 ? Math.min(0, c.calm + dt) : Math.max(0, c.calm - dt);
+      if (foot < 1.5) { c.calm = Math.max(0, c.calm) + dt; if (c.calm > 12) c.calm = -8; } else if (!held && c.calm >= 0 && Math.hypot(c.x - rider.x, c.z - rider.z) < SEEN && this.walkers.some((o, n) => { const w = this.people.all[n]; return o.on && !o.plan.act && Math.abs(w.x - c.x) < 14 && Math.abs(w.z - c.z) < 14 && near(w.y) && this.giveway.meets(i, w.x, w.z, 6 + long + c.speed * 0.8); })) { target = 0; held = 1; c.calm += dt; if (c.calm > 3.5) c.calm = -8; } else c.calm = c.calm < 0 ? Math.min(0, c.calm + dt) : Math.max(0, c.calm - dt);
       c.held = held;
       c.speed += THREE.MathUtils.clamp(target - c.speed, -12 * dt, 3 * dt);
       // Both axles stand on the planned way, so a long bus keeps off the islands with all its wheels.
@@ -203,16 +205,20 @@ export class Life {
     });
     this.traffic.done();
 
+    this.crossing.gather();
     this.walkers.forEach((walker, i) => {
-      if (!walker.on) return; const w = this.people.all[i], near = Math.hypot(w.x - rider.x, w.z - rider.z);
-      const { f } = walker, { road, dir } = f, go = walker.pace * dt * (w.behind > 0.3 ? 0.5 : 1); let p = f.step(go); // whoever is behind is waited for
+      if (!walker.on) return; const w = this.people.all[i], near = Math.hypot(w.x - rider.x, w.z - rider.z), { plan } = walker; plan.rest -= dt; plan.failed -= dt;
+      if (!plan.act && (plan.left -= walker.pace * dt) <= 0 && w.level === w.level) this.crossing.look(w, walker);
+      if (plan.act) { this.crossing.go(w, walker, dt); return; } w.seek = 0; if (plan.turning && plan.pace < 0.1) { this.crossing.back(walker); w.check = 0; }
+      const { f } = walker, { road, dir } = f, go = plan.speed(plan.turning ? 0 : walker.pace * (w.behind > 0.3 ? 0.5 : 1), dt) * dt; let p = f.step(go); // whoever is behind is waited for
       if (f.road !== road) { // over to the next line, or back where a wall is in between
         const e = dir > 0 ? road.p.length - 3 : 0;
-        if (!this.people.passage(road.p[e], road.p[e + 1], road.p[e + 2], p.x, p.y, p.z)) { f.road = road; f.i = e / 3; f.dir = -dir; f.t = 0; p = f.step(go); }
+        if (!this.people.passage(road.p[e], road.p[e + 1], road.p[e + 2], p.x, p.y, p.z)) { f.road = road; f.i = e / 3; f.dir = -dir; f.t = 0; p = f.step(go); plan.turns.length = 0; }
+        else { const s = plan.passed(f.road, f.dir); if (s) walker.side = s; }
         w.check = 0;
       }
       if (f.road === road && f.dir !== dir) walker.side = -walker.side; // turned round, but not over to the other side of the street
-      const own = LANES.has(f.road.k) ? (walker.side < 0 ? -1 : 1) * (p.w / 2 + 0.5 + Math.abs(walker.side)) : walker.side * Math.max(0.6, p.w - 2), rx = w.x - p.x, rz = w.z - p.z, lost = rx * rx + rz * rz > 225; if (lost) w.check = 0;
+      const car = LANES.has(f.road.k), own = walker.side * Math.max(0.6, p.w - 2), rx = w.x - p.x, rz = w.z - p.z, lost = rx * rx + rz * rz > 225; if (lost) w.check = 0;
       if (near < 3.2 || (w.check -= go) <= 0) {
         // The place a little further on counts as well, so that they turn aside before a wall begins.
         const q = f.road.p, a = { ...p }; let left = 1.2; for (let j = f.i + f.dir; left > 0 && q[j * 3] !== undefined; j += f.dir) {
@@ -221,20 +227,26 @@ export class Life {
         }
         const h = this.people.ground(p); let k = this.people.ground(a);
         if (Math.abs(k - h) > 0.9 && near > 4) { // some lines run straight up a wall: turn round there, and get away from it first
-          f.i += f.dir; f.dir = -f.dir; f.t = Math.hypot(q[f.i * 3] - p.x, q[f.i * 3 + 2] - p.z); w.off = 0; w.check = 3; walker.side = -walker.side;
+          f.i += f.dir; f.dir = -f.dir; f.t = Math.hypot(q[f.i * 3] - p.x, q[f.i * 3 + 2] - p.z); w.off = 0; w.check = 3; walker.side = -walker.side; plan.turns.length = 0; plan.left = 0;
         } else {
           if (left > 0) { a.x += a.dx * left; a.z += a.dz * left; k = this.people.ground(a); } // beyond the end of a wide bridge the next path may be narrow
           // Out of the way of the bike, but not into a wall or up a bank.
-          w.off = (near < 3.2 && this.people.room(p, a, h, k, own + Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9)) || this.people.room(p, a, h, k, own); w.check = 0.6;
+          if (car) { // on the pavement, else at the edge; never further in, also not for the bike
+            const s = walker.side < 0 ? -1 : 1, e = this.crossing.beside(p, s, Math.abs(walker.side)), { mouth, off, kerb } = e; this.crossing.beside(a, s, Math.abs(walker.side)); let out = mouth ? Math.abs(w.off) : e.mouth ? off : Math.min(off, e.off);
+            if (near < 3.2) { const push = Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * s * (3.2 - near) * 0.9; for (let k = 1; k > 0; k -= 0.25) { const o = Math.max(kerb - 0.35, out + push * k), x = p.x - p.dz * o * s, z = p.z + p.dx * o * s; if (!this.world.blocked(x, z) && this.people.level(x, z, w.level)) { out = o; break; } } }
+            w.off = out * s;
+          } else w.off = (near < 3.2 && this.people.room(p, a, h, k, own + Math.sign((w.x - rider.x) * -p.dz + (w.z - rider.z) * p.dx || 1) * (3.2 - near) * 0.9)) || this.people.room(p, a, h, k, own); w.check = 0.6;
         }
       }
       // Along the line they keep up with it, across it nobody moves faster than people walk (back to it in good time before a wall), unless a bike comes.
       let along = rx * p.dx + rz * p.dz, side = rz * p.dx - rx * p.dz;
       if (lost) { along = 0; side = w.off; w.fresh = true; w.level = NaN; }
       else {
-        const miss = w.off - side, walk = miss * side < 0 ? 1.8 : 0.9, pace = (near < 4 ? Math.max(walk, 6 * Math.abs(miss)) : walk) * dt;
-        side += Math.max(-pace, Math.min(pace, miss));
-        along = along < 0 ? Math.min(0, along + go + 0.7 * dt) : along + 0.4 * Math.min(go, along); // on the inside of a corner they are ahead and slow down
+        const miss = w.off - side, walk = miss * side < 0 ? 1.8 : 0.9;
+        if (near < 4) { const pace = Math.max(walk, 6 * Math.abs(miss)) * dt; side += plan.across = Math.max(-pace, Math.min(pace, miss)); plan.across = Math.max(-1, Math.min(1, plan.across / dt)); }
+        else { plan.across = plan.ease(plan.across, Math.max(-walk, Math.min(walk, 1.4 * miss)), dt); side += plan.across * dt; }
+        // Catching up or waiting, by and by; on the inside of a corner they are ahead and slow down.
+        const lag = along + go; plan.along = plan.ease(plan.along, Math.max(-0.6 * plan.pace, Math.min(0.7, -1.2 * lag)), dt); along = lag + plan.along * dt;
       }
       if (this.world.blocked(p.x + p.dx * along - p.dz * side, p.z + p.dz * along + p.dx * side)) { const k = Math.max(0, 1 - dt * 6); along *= k; side *= k; }
       w.behind = -along; w.x = p.x + p.dx * along - p.dz * side; w.z = p.z + p.dz * along + p.dx * side;

@@ -85,6 +85,15 @@ export class GiveWay {
     return false;
   }
 
+  /** Metres of way between the front of a car and the line from (ax, az) to (bx, bz); -1 if the car stands on that line, Infinity if it does not come there within `reach`. */
+  before(i: number, ax: number, az: number, bx: number, bz: number, reach: number) {
+    const P = this.paths[i], c = this.cars[i], front = c.lane.s + P.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+    for (let s = Math.ceil(c.lane.s - P.half); s <= Math.min(P.hi, front + reach); s++) {
+      const k = s & N - 1, x = P.x[k], z = P.z[k], t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)); if (Math.hypot(ax + dx * t - x, az + dz * t - z) < P.w[k] + 0.4) return s < front ? -1 : s - front;
+    }
+    return Infinity;
+  }
+
   /** Whether the row of cars in which this one waits ends at a bike: then nobody may lose patience. */
   private bike(i: number) { for (let n = 0; n < 24 && i >= 0; n++) { if (this.cars[i].held) return true; i = this.by[i]; } return false; }
 

@@ -82,6 +82,8 @@ interface Person extends Look {
   /** Where the body stood in the last frame, for the true speed over ground. */
   lx: number; lz: number; v: number; fresh: boolean; phase: number;
   /** Direction to face when not moving. */
+  /** Turn of the head of somebody who looks for cars, 0 for nobody. */
+  seek: number;
   face: number; look: number; lookAt: number; wave: number; mood: number; next: number; idle: number;
   /** Eased joint angles, for left and right: shoulder, elbow, spread, inward turn, turn of the hand, grip; then chest turn, lean, head turn, head pitch, sway. */
   a: Float32Array; row: number;
@@ -202,6 +204,8 @@ export class People {
   private data: Float32Array; private folk: THREE.DataTexture; private feet: List;
   private eye = new THREE.Vector3(1e9, 0, 0); private ahead = new THREE.Vector3(0, 0, 1);
   private rnd = random(7); private clock = 0;
+  /** Whether a place is part of a carriageway: there two walk side by side only while they cross, else one behind the other. */
+  lane: (x: number, y: number, z: number) => boolean = () => false;
 
   constructor(private world: World, paces: number[]) {
     const r = this.rnd;
@@ -256,7 +260,7 @@ export class People {
 
   private person(kind: Parameters<typeof dress>[1]): Person {
     const r = this.rnd, look = dress(r, kind);
-    return { ...look, x: 0, y: 0, z: 0, level: NaN, lag: 0, off: 0, check: 0, behind: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
+    return { ...look, x: 0, y: 0, z: 0, level: NaN, lag: 0, off: 0, check: 0, behind: 0, h: r() * 6.28, tall: look.size * 1.75, jump: 0, greeted: -9, lx: 0, lz: 0, v: 0, fresh: true, phase: r(), face: 0, seek: 0, look: 0, lookAt: 0, wave: 0, mood: r() * 6.28, next: 0, idle: Math.floor(r() * POSES), a: new Float32Array(17), row: 0, beside: r() < 0.5 ? -1 : 1 };
   }
 
   /** Small groups that stand and talk at the edge of the streets. */
@@ -331,7 +335,7 @@ export class People {
   private accompany(lead: Person, w: Person, dt: number, rider: THREE.Vector3) {
     const fx = sin(lead.h), fz = cos(lead.h), wide = max(0.95, 0.52 * (lead.size + w.size)) * w.beside;
     if ((w.check -= dt) <= 0) { // on the other side, or behind, where a wall is in the way; and they stay on that side
-      const free = (gap: number) => [0, 0.8, 1.7].every(f => { const x = lead.x + fz * gap + fx * f, z = lead.z - fx * gap + fz * f; return !this.shut(x, z, lead.level) && this.level(x, z, lead.level); });
+      const dry = !lead.seek, free = (gap: number) => !(dry && this.lane(lead.x + fz * gap, lead.level, lead.z - fx * gap)) && [0, 0.8, 1.7].every(f => { const x = lead.x + fz * gap + fx * f, z = lead.z - fx * gap + fz * f; return !this.shut(x, z, lead.level) && this.level(x, z, lead.level); });
       w.check = 0.25; w.off = 1; if (!free(wide)) { if (free(-wide)) w.beside = -w.beside; else { w.off = 0; w.check = 2; } }
     }
     const gap = Math.abs(wide) * w.beside; let tx = lead.x + fz * gap, tz = lead.z - fx * gap;
@@ -431,6 +435,7 @@ export class People {
     const group = w.home?.group, talk = !!group && group.all.length > 1, speaker = talk ? group.all[group.speaker] : undefined, speaks = speaker === w;
     let gaze = sin(w.mood) * (w.home && !talk ? 0.7 : 0.28), nod = -0.04 + 0.05 * cos(w.mood * 3), T = this.clock + w.phase;
     if (w.look > 0 || w.wave > 0) { w.lookAt = atan2(rider.x - w.x, rider.z - w.z); gaze = clamp(wrap(w.lookAt - w.h), -1.35, 1.35); nod = 0; }
+    else if (w.seek || w.lead?.seek) { gaze = w.seek || w.lead!.seek; nod = 0; }
     else if (near < 7 && cos(w.mood) > -0.2) { const g = wrap(atan2(rider.x - w.x, rider.z - w.z) - w.h); if (Math.abs(g) < 1.7) gaze = clamp(g, -1.2, 1.2); }
     else if (speaker) { const to = speaks ? group!.all[(group!.speaker + 1 + Math.floor(T / 2.3) % (group!.all.length - 1)) % group!.all.length] ?? speaker : speaker; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.7, -0.45, 0.45) + (speaks ? 0.04 * sin(T * 5) : 0.07 * max(0, sin(T * 1.1 + w.mood)) * sin(T * 6)); }
 
