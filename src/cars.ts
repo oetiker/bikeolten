@@ -545,6 +545,9 @@ vec3 surroundings(vec3 d, float rough){
 
 float ball(vec3 o, vec3 d, vec3 c, vec3 r){ vec3 p = (o - c) / r, q = d / r; float a = dot(q, q), b = dot(p, q), k = b * b - a * (dot(p, p) - 1.); return k < 0. ? 1e3 : (-b - sqrt(k)) / a; }
 
+/** Lamplight inside a bus, as its panes show it from near and from far; hardly to be seen while the sky is bright. */
+vec3 glow(float y){ return vec3(.5, .47, .4) * dark * mix(.12, 1., night) * mix(.08, .28, smoothstep(1.1, 2.6, y)); }
+
 /** Seats and people behind the panes. room: half width, floor, roof, z of the rear wall; seats: z of the front seats, height of their cushion, belt line, z of the dashboard. */
 vec3 cabin(vec3 o, vec3 d){
   vec3 soft = wallSoft * .5 + wallSun * .08, trim = vec3(.035, .036, .04), col; float seed = vState.w;
@@ -553,7 +556,7 @@ vec3 cabin(vec3 o, vec3 d){
   tx = max(tx, 0.); ty = max(ty, 0.); tz = max(tz, 0.);
   float t = min(tx, min(ty, tz)); vec3 p = o + d * t;
   bool bus = bounds.z > .5, solid = bounds.y > .5 && d.z < 0.;
-  #define SEEN surroundings(transformDirection_(d), .3) * (bus ? .42 : .6)
+  #define SEEN surroundings(transformDirection_(d), .3) * .6
   bool through = false;
   float post = bus ? smoothstep(.62, .68, abs(fract(p.z / 1.45) - .5) * 1.45) : max(smoothstep(.07, .05, abs(p.z - bounds.w)), 0.);
   if (t == ty) col = d.y > 0. ? vec3(.4) * soft : trim * soft * .5;
@@ -568,13 +571,13 @@ vec3 cabin(vec3 o, vec3 d){
       vec3 q = o + d * s; float n = floor((q.z + 4.) / .82), z = (fract((q.z + 4.) / .82) - .5) * .82, r = ch(n * 3.1 + x * 7. + seed);
       if (q.z > 2.4 || q.z < -4.2) continue;
       float seat = step(abs(z + .2 + (q.y - 1.3) * .15), .06) * step(q.y, 1.72), head = step(length((vec2(z + .04, q.y - 1.72)) * vec2(1., .85)), .1), body = step(length(vec2(z + .06, q.y - 1.3) * vec2(.85, .55)), .17);
-      vec3 light_ = (soft + vec3(.36) * lit) * (.45 + .55 * sqrt(max(0., 1. - pow(min(abs(z + .05) / (q.y > 1.6 ? .1 : .2), 1.), 2.))));
+      vec3 light_ = (soft * .6 + vec3(.36) * lit) * (.45 + .55 * sqrt(max(0., 1. - pow(min(abs(z + .05) / (q.y > 1.6 ? .1 : .2), 1.), 2.))));
       if ((r > .5 && head + body > 0.) || seat > 0.) through = false;
       if (r > .5 && head > 0.) { col = mix(vec3(.5, .33, .24), vec3(.12, .08, .06), step(z, -.05)) * light_; t = s; }
       else if (r > .5 && body > 0.) { col = (.05 + .3 * mix(vec3(ch(r)), vec3(ch(r + 3.), ch(r + 1.), ch(r + 2.)), .35)) * light_; t = s; }
       else if (seat > 0.) { col = vec3(.035, .05, .09) * light_; t = s; }
     }
-    return through ? SEEN : col;
+    return through ? skyLow * .045 + glow(p.y) : col; // tinted twice: next to nothing of the other side
   }
   float back = seats.x, sit = seats.y, best = t; vec3 c, r, n = vec3(0., 1., 0.), tone = vec3(0.); float s;
   float dash = (seats.z + .03 - o.y) * inv.y; if (d.y < 0. && dash > 0. && dash < best && o.z + d.z * dash > seats.w) { best = dash; tone = trim * .9; }
@@ -647,7 +650,7 @@ function material(shape: Shape, picture: Picture, [skin, what]: THREE.Texture[],
         a = textureGrad(skin, at / size, dx / size, dy / size); b = textureGrad(what, at / size, dx / size, dy / size).rgb;
       }
       void main() {
-        float coat = 1., rough = .5, metal = 0., mirror = 0.; vec3 shine = vec3(0.);`)
+        float coat = 1., rough = .5, metal = 0., mirror = 0., glaze = 0.; vec3 shine = vec3(0.);`)
       .replace('#include <color_fragment>', /* glsl */`{
         vec3 c = vPaint.rgb; metal = vPaint.a * .45; rough = mix(.55, .38, vPaint.a); float far_ = length(vAt - vEye);
         if (vPart < 1.5) {
@@ -659,9 +662,9 @@ function material(shape: Shape, picture: Picture, [skin, what]: THREE.Texture[],
           #endif
           shine += (bounds.z > .5 ? a.rgb : vec3(1., .96, .88)) * b.g * (.55 * (1. - night) + 7. * LIT) + vec3(1., .035, .02) * b.b * b.b * (.05 + 1.1 * LIT + 1.7 * vState.z);
           if (b.r > .01) {
-            vec3 in_ = far_ < SEATS && rich > .5 ? cabin(vAt, normalize(vAt - vEye)) : vec3(.05, .055, .06) * wallSoft + (bounds.z > .5 ? vec3(.5, .5, .46) * dark * .6 : vec3(0.));
+            vec3 in_ = far_ < SEATS && rich > .5 ? cabin(vAt, normalize(vAt - vEye)) : vec3(.05, .055, .06) * wallSoft + (bounds.z > .5 ? glow(vAt.y) : vec3(0.));
             float tint = bounds.z > .5 ? .8 : vAt.z < bounds.w - .05 && vPaint.a > .2 ? .38 : .72;
-            c *= 1. - b.r; shine += in_ * tint * b.r; rough = mix(rough, 1., b.r); metal *= 1. - b.r;
+            c *= 1. - b.r; shine += in_ * tint * b.r; rough = mix(rough, 1., b.r); metal *= 1. - b.r; if (bounds.z > .5) glaze = b.r;
           }
           // Dirt and shade towards the ground.
           c *= mix(.72, 1., smoothstep(.12, .55, vAt.y));
@@ -697,9 +700,12 @@ function material(shape: Shape, picture: Picture, [skin, what]: THREE.Texture[],
       // The clear coat (and glass) on top. three's own costs twice as much, because it lights everything a second time; here it
       // only mirrors the surroundings and the sun, which is the last light in the loop and still holds its shadow.
       .replace('#include <opaque_fragment>', /* glsl */`{
-        float nv = saturate(dot(normal, geometryViewDir)), f = mirror > .5 ? .8 : coat * (.04 + .96 * pow(1. - nv, 5.)); vec3 h = normalize(directLight.direction + geometryViewDir);
+        float nv = saturate(dot(normal, geometryViewDir)), f = mirror > .5 ? .8 : coat * (.04 + .96 * pow(1. - nv, 5.)); f += glaze * mix(.11, .05, dark) * (1. - f); vec3 h = normalize(directLight.direction + geometryViewDir);
         float nh = saturate(dot(normal, h)), a = nh * nh * (4e-4 - 1.) + 1.;
-        if (f > .001) outgoingLight = outgoingLight * (1. - f) + f * (surroundings(transformDirectionByInverseViewMatrix(reflect(-geometryViewDir, normal), viewMatrix), .03) + directLight.color * step(0., dot(normal, directLight.direction)) * min(4e-4 / (a * a) * .08, 60.));
+        // The tall panes of a bus are dark glass that mirrors the street, each a little bent; one looks into it and not through it.
+        vec3 back_ = transformDirectionByInverseViewMatrix(reflect(-geometryViewDir, normal), viewMatrix); if (glaze > 0.) back_ = normalize(back_ + vec3(.03, .018, .03) * sin(vAt.z * 2.3 + vAt.x * 1.9 + vState.w) * glaze);
+        outgoingLight = mix(outgoingLight, shine, glaze); // no dull sheen of the sun on them
+        if (f > .001) outgoingLight = outgoingLight * (1. - f) + f * (surroundings(back_, .03) + directLight.color * step(0., dot(normal, directLight.direction)) * min(4e-4 / (a * a) * .08, 60.));
       }
       ${CAVE}#include <opaque_fragment>`)
       // Little light from the sky reaches the lower side of a car.
