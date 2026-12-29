@@ -13,6 +13,7 @@ import { Builder, arch, paint, rect, side, span, top, within, type Hole, type Mo
 import type { Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
+import { cityCorner } from './house-corner';
 import { frieden, friedenHouse } from './church-frieden';
 import { marien, marienTower } from './church-marien';
 import { paulus, paulusBells, paulusBlock } from './church-paulus';
@@ -241,6 +242,6 @@ const mauritius: Step[] = (() => {
   return [tower, nave, choir, court];
 })();
 
-const BUILD: Record<string, Step[]> = { 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
+const BUILD: Record<string, Step[]> = { 'house-city-corner': cityCorner, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
   'church-paulus': paulus, 'church-paulus-block': paulusBlock, 'church-paulus-bells': paulusBells,
   'church-marien': marien, 'church-marien-tower': marienTower };

@@ -223,11 +223,11 @@ def write_far(out):
         ids = ids.reshape(-1, 3)[:, 0] if len(ids) == 3 * len(pos) else ids
         for b in np.unique(ids):
             entry = head["buildings"][b]
-            church = len(entry) > 5 and str(entry[5]).startswith("church-")  # src/churches.ts draws them with their tile only
+            church = len(entry) > 5 and str(entry[5]).startswith(("church-", "house-"))  # src/churches.ts draws them with their tile only
             if entry[2] == 8 or len(entry) > 5 and not church:  # the covered bridge; buildings that src/town-buildings.ts always draws
                 continue
             roof = pos[ids == b][:, :, [0, 2, 1]]
-            for q in (q for part in (steeple(roof) if church else [roof]) for q in boxes(part)):
+            for q in (q for part in (steeple(roof) if church and entry[5].startswith("church-") else [roof]) for q in boxes(part)):
                 rows.append((*q, entry[0], entry[1], entry[2]))
     own = len(rows)
 

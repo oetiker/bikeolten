@@ -148,7 +148,7 @@ def first_tiles(folder, tiles):
     known, out = {tuple(t) for t in tiles}, set()
     for i, j in sorted(known):
         head, a = unpack(os.path.join(folder, "t", f"{i}_{j}.bin"))
-        own = [k for k, b in enumerate(head["buildings"]) if (len(b) > 5 and b[5] and not b[5].startswith("church-")) or (len(b) > 4 and b[4] and len(b[4]) > 7 and b[4][7])]
+        own = [k for k, b in enumerate(head["buildings"]) if (len(b) > 5 and b[5] and not b[5].startswith(("church-", "house-"))) or (len(b) > 4 and b[4] and len(b[4]) > 7 and b[4][7])]
         if not own:
             continue
         for k in own:

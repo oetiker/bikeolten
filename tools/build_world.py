@@ -846,8 +846,11 @@ def low_walls(wall, ground):
 
 
 # Arcades of the churches of Olten that one can ride into, then their piers and the steps before the doors (src/church-*.ts; written by hand from the same numbers).
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "churches_solid.json")) as f:
-    for _what, _rings in json.load(f).items():
+# The same for the houses of src/house-*.ts (junctions_solid.json).
+for _name in ("churches_solid.json", "junctions_solid.json"):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), _name)) as f:
+        _parts = json.load(f)
+    for _what, _rings in _parts.items():
         solid[rasterize([Polygon([(x + OE, ON - z) for x, z in ring]) for ring in _rings], out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0] = _what == "shut"
 
 
