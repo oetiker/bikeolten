@@ -6,6 +6,7 @@ import { lengthen } from './lists';
 import { guardStatue } from './toulouse';
 import { WADE, bath, bathFloor, guardBath } from './badi-plan';
 import { guardHall, hallFloor, moveFootway } from './stadthalle-plan';
+import { guardZementi } from './zementi-plan';
 import { guardTrack, moveFind, trackFloor } from './pumptrack-plan';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
@@ -192,7 +193,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardZementi(t, this.data.base); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */

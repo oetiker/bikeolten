@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Sound } from './audio';
 import { Badi } from './badi';
 import { lightHall } from './stadthalle-grounds';
+import { paintYard } from './zementi-plan';
+import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
 import { Contact } from './contact';
 import { Crows } from './crows';
@@ -72,9 +74,9 @@ async function main() {
   const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t); tiles.onPictures = clearHut;
+  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); paintYard(t); };
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
-  lightHall(street.lampGlow);
+  lightHall(street.lampGlow); lightStation(street.lampGlow);
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
