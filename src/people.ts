@@ -122,6 +122,11 @@ function sole(k: number, out = F) {
 }
 /** Height of the hip: walking it is lowest while both feet carry and highest over the standing leg, in a jog the other way round. */
 const height = (u: number) => G.mean - G.bob * cos(4 * PI * (u - G.at));
+/**
+ * How much a walking body lifts from its lowest to its highest, in metres at the head: natural near by. On the small picture of a phone that is less than a
+ * point from 20 metres on, and people seem to glide; so everything above the legs moves more the further away somebody is.
+ */
+const LIFT = [0.04, 0.09], FROM = 7, TO = 42;
 function gait(v: number, old: boolean, slope: number) {
   const run = G.run = smooth(v, 1.8, 2.3), stride = G.stride = min(mix(1.235 * Math.sqrt(v), 0.45 + 0.585 * v, run) * (old ? 0.85 : 1) * (1 - 0.6 * Math.abs(slope)), v / 0.32), drive = min(1, stride / 1.25);
   const duty = G.duty = mix(0.7 - 0.06 * v, clamp(0.5 - 0.045 * v, 0.33, 0.45), run); G.front = stride * duty * mix(0.39, 0.3, run);
@@ -442,7 +447,8 @@ export class People {
     else if ((w.mate || w.lead) && cos(w.mood * 2) > 0) { const to = (w.mate ?? w.lead)!; gaze = clamp(wrap(atan2(to.x - w.x, to.z - w.z) - w.h), -1, 1); nod = clamp((to.tall - w.tall) * 0.5, -0.35, 0.35); }
 
     // Arms swing against the legs; on top of that what the hands do.
-    const free = step * (w.old ? 0.6 : 1), c = cos(u * 2 * PI), { run } = G, sweep = (0.14 + 0.19 * min(1.6, v)) * free, wide = 0.05 + max(0, w.fat) * 1.5;
+    const free = step * (w.old ? 0.6 : 1), c = cos(u * 2 * PI), { run } = G, wide = 0.05 + max(0, w.fat) * 1.5;
+    let sweep = (0.14 + 0.19 * min(1.6, v)) * free;
     const quiet = w.home && w.v < 0.4, phone = !!quiet && !talk && w.seed > 0.55, carries = w.parts.includes(PART.tote), loose = [1, 1]; let phoning = false, prop = 0;
     const rests = w.pockets && !quiet && run < 0.1 ? stance(w, 1) : stance(w, quiet ? w.idle : 0), arm = [[...rests[0]], [...rests[1]]];
     if (phone && w.look <= 0) { arm[1] = hold(w, 0.06, 1.24, 0.29, 0.6, 0.55, 0.6); phoning = true; nod = -0.4; gaze *= 0.15; }
@@ -459,7 +465,7 @@ export class People {
       const hy = tip + Math.sqrt(max(0.1, len * len - (z + 0.1 - hz) ** 2)); arm[1] = hold(w, 0.25, hy + lift * 0.5, hz - lift * 0.4, 0.05, 0, 1.3); prop = Math.asin(clamp((z + 0.1 - hz) / len, -0.6, 0.6)) - w.stoop;
     }
     arm.forEach((p, i) => { if (w.pram || p[5] < 0 || (i && (w.stick || phoning || carries)) || (!i && (w.strap || w.wave > 0))) loose[i] = carries && i ? 0.35 : 0; else p[2] = max(p[2], wide); });
-    const sway = quiet ? 0.035 * sin(this.clock * 0.3 + w.tall * 40) : 0.012 * sin(u * 2 * PI + 0.6) * step, k = ease(6);
+    const sway = quiet ? 0.035 * sin(this.clock * 0.3 + w.tall * 40) : 0, k = ease(6);
     for (let i = 0; i < 12; i++) { const p = arm[i < 6 ? 0 : 1][i % 6]; a[i] += (p - a[i]) * (w.pram || (w.stick && i > 5) ? 1 : k); }
     const chest = clamp(gaze, -1, 1) * (w.look > 0 || w.wave > 0 ? 0.35 : 0.12), lean = w.stoop + 0.02 * step + 0.13 * run + (speaks ? 0.03 * sin(T * 1.7) : 0);
     a[12] += (chest - a[12]) * k; a[13] += (lean - a[13]) * k; a[14] += (gaze - chest - a[14]) * ease(5); a[15] += (nod + lean * 0.75 - a[15]) * k; a[16] += (sway - a[16]) * ease(4);
@@ -467,10 +473,13 @@ export class People {
 
     const away = hypot(w.x - this.eye.x, w.y + 1 - this.eye.y, w.z - this.eye.z), before = (w.x - this.eye.x) * this.ahead.x + (w.y + 1 - this.eye.y) * this.ahead.y + (w.z - this.eye.z) * this.ahead.z;
     const seen = before > -2, casts = away < 140; if (!seen && !casts) return;
-    const o = this.data, i = w.row * ROW * 4, l0 = -sweep * c * loose[0], r0 = sweep * c * loose[1], twist = 0.09 * c * step * (w.pram ? 0.3 : 1), still_ = a[16] * (quiet ? 1 : 0.6);
-    o[i] = w.x; o[i + 1] = w.y; o[i + 2] = w.z; o[i + 3] = w.h; o[i + 4] = still_; o[i + 5] = hip - J.hip; o[i + 6] = roll; o[i + 7] = w.size;
-    o[i + 8] = a[13]; o[i + 9] = a[12] + twist; o[i + 10] = -roll * 1.25;
-    qa.setFromAxisAngle(Y, a[14] - twist).multiply(qb.setFromAxisAngle(X, -a[15])).multiply(qb.setFromAxisAngle(Z, roll * 0.3 + 0.05 * sin(w.mood * 2) * still)); axis(o, i + 12);
+    // Up and down is made by size: the ground stays the ground, the angles of the legs stay as they are, and the head has the most of it.
+    const show = smooth(away, FROM, TO), beat = -cos(4 * PI * (u - G.at)) * step, extra = max(0, (LIFT[0] + (LIFT[1] - LIFT[0]) * show) * (w.pram || w.old ? 0.65 : 1) - 2 * G.bob) * min(1, G.stride) * (1 - 0.6 * hop), lift_ = 1 + extra / 2 / 1.75 * beat;
+    sweep *= 1 + 0.3 * show * (1 - run);
+    const o = this.data, i = w.row * ROW * 4, l0 = -sweep * c * loose[0], r0 = sweep * c * loose[1], twist = (0.1 + 0.07 * show) * c * step * (w.pram ? 0.3 : 1), sideways = a[16] + (0.014 + 0.014 * show) * (1 - 0.5 * run) * cos((u - duty / 2) * 2 * PI) * step; // over the leg that carries
+    o[i] = w.x; o[i + 1] = w.y; o[i + 2] = w.z; o[i + 3] = w.h; o[i + 4] = sideways; o[i + 5] = hip - J.hip; o[i + 6] = roll; o[i + 7] = w.size * lift_;
+    o[i + 8] = a[13] - (0.008 + 0.01 * show) * beat; o[i + 9] = a[12] + twist; o[i + 10] = -roll * 1.25;
+    qa.setFromAxisAngle(Y, a[14] - twist).multiply(qb.setFromAxisAngle(X, -a[15] - (0.012 + 0.02 * show) * beat)).multiply(qb.setFromAxisAngle(Z, roll * 0.3 + 0.05 * sin(w.mood * 2) * still)); axis(o, i + 12);
     for (let j = 0; j < 2; j++) {
       const s = j ? -1 : 1, d = j ? r0 : l0, p = j * 6, q = i + 16 + j * 4;
       qa.setFromAxisAngle(Z, s * a[p + 2]).multiply(qb.setFromAxisAngle(X, -(a[p] + d))).multiply(qb.setFromAxisAngle(Z, -s * REST)); axis(o, q); o[q + 3] = a[p + 1] + max(0, d) * 0.7;
