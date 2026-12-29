@@ -272,7 +272,7 @@ const enum Part { Road, Walk, Kerb, Wall, Ceiling, Lamp, Sign }
 
 export class Tunnels {
   readonly group = new THREE.Group();
-  private tubes: { t: Tunnel; mesh: THREE.Mesh; mist: { value: number }; sun: { value: THREE.Vector4 }[]; ends: { at: THREE.Vector3; out: THREE.Vector3 }[] }[] = [];
+  private tubes: { t: Tunnel; mesh: THREE.Mesh; mist: { value: number }; sun: { value: THREE.Vector4 }[]; ends: { at: THREE.Vector3; out: THREE.Vector3 }[]; unsure?: boolean }[] = [];
   private beam = { beamAt: { value: new THREE.Vector3() }, beamDir: { value: new THREE.Vector3(0, 0, 1) }, beamPower: { value: 0 } };
   private sunAt = new THREE.Vector3();
 
@@ -396,20 +396,23 @@ export class Tunnels {
     if (!this.tubes.length) return;
     const { x, y, z } = bike.position, s = Math.sin(bike.heading), c = Math.cos(bike.heading), b = this.beam;
     b.beamAt.value.set(x + s * 0.8, y + 1.1, z + c * 0.8); b.beamDir.value.set(s * 11.2, -1.7, c * 11.2).normalize(); b.beamPower.value = lit * 19;
-    if (!this.sunAt.equals(light.skyDir.value)) { this.sunAt.copy(light.skyDir.value); for (const q of this.tubes) q.ends.forEach((e, i) => this.shine(e, q.sun[i].value)); }
+    const moved = !this.sunAt.equals(light.skyDir.value); this.sunAt.copy(light.skyDir.value);
     for (const q of this.tubes) {
       const inside = this.world.bores.ceiling(camera.x, camera.z, camera.y) < Infinity;
       let near = Infinity; for (const e of q.ends) { const ahead = (camera.x - e.at.x) * e.out.x + (camera.z - e.at.z) * e.out.z; if (ahead > -0.5) near = Math.min(near, Math.hypot(camera.x - e.at.x, camera.y - e.at.y, camera.z - e.at.z)); }
-      q.mesh.visible = inside || near < 700; q.mist.value = inside ? 0 : 1 - Math.exp(-((this.density() * near) ** 2));
+      q.mesh.visible = inside || near < 700; if (moved) q.unsure = true;
+      if (q.unsure && q.mesh.visible) q.unsure = !q.ends.map((e, i) => this.shine(e, q.sun[i].value)).every(Boolean); // again as long as tiles in front are still on their way
+      q.mist.value = inside ? 0 : 1 - Math.exp(-((this.density() * near) ** 2));
     }
   }
   density = () => 0;
 
-  /** Direction to the sun as seen from a mouth: outwards, to the right of the tunnel's direction, up; w: how low it may shine in over what stands in front. */
-  private shine(e: { at: THREE.Vector3; out: THREE.Vector3 }, to: THREE.Vector4) {
+  /** Direction to the sun as seen from a mouth: outwards, to the right of the tunnel's direction, up; w: how low it may shine in over what stands in front. False if a tile there is missing. */
+  private shine(e: { at: THREE.Vector3; out: THREE.Vector3 }, to: THREE.Vector4): boolean {
     const d = this.sunAt, w = this.world, first = to === this.tubes.find(q => q.sun[0].value === to)?.sun[0].value, sign = first ? -1 : 1, rx = -e.out.z * sign, rz = e.out.x * sign;
-    to.set(d.x * e.out.x + d.z * e.out.z, d.x * rx + d.z * rz, d.y, 0);
-    for (let r = 1.5; r < 160; r *= 1.12) { const x = e.at.x + d.x * r, z = e.at.z + d.z * r, high = w.blocked(x, z) ? w.surface(x, z) + 7 : w.surface(x, z); to.w = Math.max(to.w, high - e.at.y - d.y * r); }
+    let whole = true; to.set(d.x * e.out.x + d.z * e.out.z, d.x * rx + d.z * rz, d.y, 0);
+    for (let r = 1.5; r < 160; r *= 1.12) { const x = e.at.x + d.x * r, z = e.at.z + d.z * r, there = w.ready(x, z), high = there && w.blocked(x, z) ? w.surface(x, z) + 7 : w.surface(x, z); to.w = Math.max(to.w, high - e.at.y - d.y * r); whole &&= there; }
+    return whole;
   }
 }
 

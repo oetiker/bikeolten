@@ -43,6 +43,43 @@ def unpack(path):
     return head, out
 
 
+def spread(value, digits):
+    """Puts the long lists of numbers back into the head of town.bin ("~count/stride/scale")."""
+    if isinstance(value, dict):
+        return {k: spread(v, digits) for k, v in value.items()}
+    if isinstance(value, list):
+        return [spread(v, digits) for v in value]
+    if not (isinstance(value, str) and value[:1] == "~"):
+        return value
+    n, stride, scale = (int(v) for v in value[1:].split("/"))
+    d = np.array([next(digits) for _ in range(n)], np.int64).reshape(stride, -1)
+    d = np.where(d & 1, -(d >> 1) - 1, d >> 1)
+    first, d = d[:, :1].copy(), d.copy()
+    d[:, 0] = 0  # the step to the first number is not one that goes on
+    return ((first + np.cumsum(np.cumsum(d, 1), 1)).T.ravel() / scale).tolist()
+
+
+def numbers(data):
+    """Whole numbers of seven bits a byte; the last byte of each is below 128."""
+    v = at = 0
+    for b in data.tolist():
+        v += (b % 128) * 128 ** at
+        at += 1
+        if b < 128:
+            yield v
+            v = at = 0
+
+
+def whole_town(folder):
+    town, arrays = unpack(os.path.join(folder, "town.bin"))
+    if town.get("lists"):
+        _, hills = unpack(os.path.join(folder, "hills.bin"))
+        town = spread({k: v for k, v in town.items() if k != "lists"}, numbers(arrays.pop("lists")))
+        full = lambda a, n: (np.cumsum(np.cumsum(a.reshape(-1, n).astype(np.int64), 0), 1) % 65536).astype("<u2").ravel()
+        arrays = {"backHeight": full(hills["backHeight"], town["back"]["n"]), "backColor": hills["backColor"], "farHeight": full(arrays["farHeight"], town["far"]["cols"])}
+    return town, arrays
+
+
 class Whole:
     """One form for both kinds of files. Heights in cm and 0.05 m above sea, everything else from ORIGIN."""
     def __init__(self, box, base):
@@ -90,7 +127,7 @@ def old_world(folder):
 
 
 def tiled_world(folder, loud=False):
-    town, arrays = unpack(os.path.join(folder, "town.bin"))
+    town, arrays = whole_town(folder)
     w = Whole(town["box"], town["base"])
     w.head, w.arrays, w.town = {k: v for k, v in town.items() if k != "arrays"}, arrays, town
     x0, z0, x1, z1 = w.box

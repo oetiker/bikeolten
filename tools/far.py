@@ -2,9 +2,7 @@
 
 Reads the finished world (town.bin and its tiles) and, for the houses of the neighbours, the building sheets in data/raw. Format: docs/tiles.md.
 """
-import gzip
 import io
-import json
 import os
 import sys
 
@@ -23,15 +21,6 @@ TILE, FINE, STEP = 256, 2, 4  # metres: tile, pixel of the computed picture, pix
 BEYOND = 1500  # metres around the box in which the houses of the neighbours stand
 RIM = 120  # the world has houses up to here beyond the communes, as in build_world.py
 WATER = (.035, .10, .085)
-
-
-def unpack(path):
-    with open(path, "rb") as f:
-        raw = gzip.decompress(f.read())
-    n = int.from_bytes(raw[:4], "little")
-    head = json.loads(raw[4:4 + n])
-    kinds = {"u1": np.uint8, "u2": "<u2", "i2": "<i2"}
-    return head, {k: np.frombuffer(raw, kinds[t], c, 4 + n + o) for k, (o, c, t) in head["arrays"].items()}
 
 
 def linear(v):
@@ -165,7 +154,7 @@ def coarse(town, arrays, x, z):
 
 def write_far(out):
     """Writes far.bin beside town.bin; returns its size."""
-    town, arrays = unpack(os.path.join(out, "town.bin"))
+    town, arrays = tiles.read_town(out)
     grid, base, (bx0, bz0, bx1, bz1) = town["far"], town["base"], town["box"]
     x0, z0 = grid["x0"], grid["z0"]
     w, h = grid["cols"] * 16 // FINE, grid["rows"] * 16 // FINE
@@ -205,7 +194,7 @@ def write_far(out):
     water, inside = np.zeros((h, w), np.float32), np.zeros((h, w), bool)
     trees, rows = [], []
     for i, j in town["tiles"]:
-        head, a = unpack(os.path.join(out, "t", f"{i}_{j}.bin"))
+        head, a = tiles.unpack(os.path.join(out, "t", f"{i}_{j}.bin"))
         r, c = (TILE * j - z0) // FINE, (TILE * i - x0) // FINE
         a0, b0 = max(0, -r), max(0, -c)
         a1, b1 = min(128, h - r), min(128, w - c)

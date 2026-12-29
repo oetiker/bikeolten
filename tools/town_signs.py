@@ -14,7 +14,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 sys.argv, FOLDER = sys.argv[:1], sys.argv[1]
-from check_tiles import TILE, unpack  # noqa: E402
+from tiles import TILE, read_town, unpack  # noqa: E402
 
 BEFORE = 14  # metres of street between the sign and the end of the ride
 W, R, S = "Wangen b. Olten", "Rickenbach SO", "Starrkirch-Wil"
@@ -33,7 +33,7 @@ BETWEEN = [(-258, -675, 1, "Trimbach", "Olten", (0, -1)), (101, -671, 0, "Trimba
 OTHER = {(1195, -1986): None, (-1511, 527): [-1467.27, 518.74, -1.262]}
 STREETS = ("primary", "secondary", "tertiary", "unclassified", "residential", "living_street")
 
-head, _ = unpack(os.path.join(FOLDER, "town.bin"))
+head, _ = read_town(FOLDER)
 edge = Polygon(np.reshape(head["edge"], (-1, 2)))
 lines = [(r, LineString(np.reshape(r["p"], (-1, 3))[:, [0, 2]])) for r in head["roads"] if r["k"] in STREETS and len(r["p"]) > 3]
 tiles = {}

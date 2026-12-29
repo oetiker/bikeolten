@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { once } from './device';
 import { random } from './kit';
 
 const N = 512;
@@ -32,7 +33,7 @@ export function grain(): THREE.DataTexture {
     for (const [f, k] of wide) b += f(x, y) * k;
     out.set([128 + (at(x - 1, y) - at(x + 1, y)) * 110, 128 + (at(x, y - 1) - at(x, y + 1)) * 110, Math.max(0, Math.min(255, (b - 0.5) * 420 + 128)), Math.min(255, at(x, y) / 2.65 * 255)], (y * N + x) * 4);
   }
-  shared = new THREE.DataTexture(out, N, N);
+  shared = once(new THREE.DataTexture(out, N, N));
   shared.wrapS = shared.wrapT = THREE.RepeatWrapping;
   shared.minFilter = THREE.LinearMipmapLinearFilter; shared.magFilter = THREE.LinearFilter;
   shared.generateMipmaps = true; shared.anisotropy = 8; shared.needsUpdate = true;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { device, once } from './device';
+import { once, settle } from './device';
 import { farHouses, type FarHead } from './far-houses';
 import { LEAVES, farTrees, reach } from './far-trees';
 import { less } from './snow';
@@ -39,12 +39,15 @@ export class Far implements Layer {
   readonly group = new THREE.Group();
   private taken: THREE.DataTexture; private i0: number; private j0: number;
   private photo = { value: new THREE.Texture() }; private shine = { value: new THREE.Texture() }; private there = { value: 0 };
-  private covered: Covered; private work: Generator<void> | null = null; private fading = new Set<number>(); private last = 0;
+  private covered: Covered; private work: Generator<void>[] = [];
+  /** Colours of the hills, for the ground until its picture has come; before that the green of a meadow. */
+  private tint = { value: new THREE.DataTexture(new Uint8Array([96, 104, 78, 255]), 1, 1) };
+  private fading = new Set<number>(); private last = 0;
   /** Meshes of houses and trees: `reach` is half their side, `stays` says that some of it never goes. */
   private parts: { mesh: THREE.Mesh; reach: number; stays: boolean }[] = []; private changed = false;
 
   constructor(private world: World) {
-    const { x0, z0, cols, rows, step } = world.data.far, [a, b, c, d] = world.data.core.map((v, i) => (i < 2 ? Math.floor(v / TILE) : Math.ceil(v / TILE)) * TILE), h = world.array('farHeight'), { base, tiles, back } = world.data;
+    const { x0, z0, cols, rows, step } = world.data.far, h = world.array('farHeight'), { base, tiles, back } = world.data;
     this.i0 = Math.min(...tiles.map(t => t[0])); this.j0 = Math.min(...tiles.map(t => t[1]));
     const w = Math.max(...tiles.map(t => t[0])) + 1 - this.i0, l = Math.max(...tiles.map(t => t[1])) + 1 - this.j0;
     // Red: the ground is there; green: houses and trees are there, rising while they take over.
@@ -55,10 +58,8 @@ export class Far implements Layer {
       bool gone(vec2 at, float chance, float stays){
         vec2 q = (at / ${TILE.toFixed(1)} - squares.xy) / squares.zw;
         return stays < .5 && q == clamp(q, 0., 1.) && textureLod(taken, q, 0.).g > chance * .98 + .01; }` };
-    // The colours of the hills until the picture has come.
-    const rgb = world.array('backColor'), n = back.n, four = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) four.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255], i * 4);
-    const hills = new THREE.DataTexture(four, n, n); hills.colorSpace = THREE.SRGBColorSpace; hills.minFilter = hills.magFilter = THREE.LinearFilter; hills.needsUpdate = true;
-    const uniforms = { ...this.covered.uniforms, photo: this.photo, shine: this.shine, there: this.there, hills: { value: hills }, extent: { value: new THREE.Vector4(x0, z0, 1 / (cols * step), 1 / (rows * step)) }, wide: { value: new THREE.Vector4(back.x0, back.z0, 1 / (n * back.step), 0) } };
+    this.tint.value.colorSpace = THREE.SRGBColorSpace; this.tint.value.needsUpdate = true;
+    const uniforms = { ...this.covered.uniforms, photo: this.photo, shine: this.shine, there: this.there, hills: this.tint, extent: { value: new THREE.Vector4(x0, z0, 1 / (cols * step), 1 / (rows * step)) }, wide: { value: new THREE.Vector4(back.x0, back.z0, 1 / (back.n * back.step), 0) } };
     const m = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, uniforms);
@@ -72,41 +73,51 @@ export class Far implements Layer {
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(1., .12, wet);');
     };
     const at = (i: number, j: number) => base + h[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))] / 100;
+    let whole: THREE.BufferAttribute | null = null; // the index of a full block, the same for all of them
     for (let j0 = 0; j0 < rows - 1; j0 += BLOCK) for (let i0 = 0; i0 < cols - 1; i0 += BLOCK) {
       const n = Math.min(BLOCK, cols - 1 - i0), k = Math.min(BLOCK, rows - 1 - j0), index: number[] = [], cx = x0 + (i0 + n / 2) * step, cz = z0 + (j0 + k / 2) * step;
       for (let j = 0; j < k; j++) for (let i = 0; i < n; i++) {
         const x = x0 + (i0 + i + 0.5) * step, z = z0 + (j0 + j + 0.5) * step, p = j * (n + 1) + i, q = p + n + 1;
-        // Nothing below the tiles of the core, which never go (on phones they do), and nothing beyond the border.
-        if ((!device.near && x >= a && x + step <= c && z >= b && z + step <= d) || x < world.minX - step || z < world.minZ - step || x > world.maxX || z > world.maxZ) continue;
+        // Nothing beyond the border.
+        if (x < world.minX - step || z < world.minZ - step || x > world.maxX || z > world.maxZ) continue;
         index.push(p, q, p + 1, p + 1, q, q + 1);
       }
       if (!index.length) continue;
-      const pos = new Float32Array((n + 1) * (k + 1) * 3), nor = new Float32Array(pos.length), v = new THREE.Vector3();
+      const pos = new Float32Array((n + 1) * (k + 1) * 3), nor = new Int16Array((n + 1) * (k + 1) * 4), v = new THREE.Vector3();
       for (let j = 0; j <= k; j++) for (let i = 0; i <= n; i++) {
         const o = (j * (n + 1) + i) * 3, u = i0 + i, r = j0 + j; pos[o] = x0 + (u + 0.5) * step - cx; pos[o + 1] = at(u, r) - LOWER; pos[o + 2] = z0 + (r + 0.5) * step - cz;
-        v.set(at(u - 1, r) - at(u + 1, r), 2 * step, at(u, r - 1) - at(u, r + 1)).normalize().toArray(nor, o);
+        v.set(at(u - 1, r) - at(u + 1, r), 2 * step, at(u, r - 1) - at(u, r + 1)).normalize().multiplyScalar(32767).toArray(nor, o / 3 * 4);
       }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(index);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); if (index.length === BLOCK * BLOCK * 6) g.setIndex(whole ??= new THREE.BufferAttribute(new Uint16Array(index), 1)); else g.setIndex(index);
       const mesh = new THREE.Mesh(g, m); mesh.position.set(cx, 0, cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.renderOrder = 1; this.group.add(mesh);
     }
-    // Drawn after the town, which hides most of it.
-    const land = this.hills(); land.renderOrder = 1; this.group.add(land);
   }
 
+  /** Builds the hills as soon as the world knows them. */
+  surround() { this.work.unshift(this.hills()); }
+
   /** The hills around the town, coarse and coloured from the air; dark green is wood and stands as high as its trees. */
-  private hills(): THREE.Mesh {
+  private *hills(): Generator<void> {
     const { world } = this, { x0, z0, n, step } = world.data.back, h = world.array('backHeight'), rgb = world.array('backColor');
+    const four = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { four[i * 4] = rgb[i * 3]; four[i * 4 + 1] = rgb[i * 3 + 1]; four[i * 4 + 2] = rgb[i * 3 + 2]; four[i * 4 + 3] = 255; }
+    const hills = once(new THREE.DataTexture(four, n, n)); hills.colorSpace = THREE.SRGBColorSpace; hills.minFilter = hills.magFilter = THREE.LinearFilter; hills.needsUpdate = true; this.tint.value = hills; yield;
     const pos = new Float32Array(n * n * 3), col = new Float32Array(n * n * 4), index: number[] = [], c = new THREE.Color();
-    for (let r = 0; r < n; r++) for (let i = 0; i < n; i++) {
+    for (let r = 0; r < n; r++, yield) for (let i = 0; i < n; i++) {
       const k = r * n + i, x = x0 + (i + 0.5) * step, z = z0 + (r + 0.5) * step;
       c.setRGB(rgb[k * 3] / 255, rgb[k * 3 + 1] / 255, rgb[k * 3 + 2] / 255, THREE.SRGBColorSpace);
       const near = world.inside(x, z, -90), smooth = THREE.MathUtils.smoothstep, wood = (1 - smooth((c.r + c.g + c.b) / 3, 0.09, 0.14)) * smooth(c.g - Math.max(c.r, c.b), 0.004, 0.016);
       pos.set([x, h[k] - (near ? 3 : 0) + (near ? 0 : wood * 13), z], k * 3); col.set([c.r, c.g, c.b, wood], k * 4);
       if (i && r && !(world.inside(x, z, 60) && world.inside(x - step, z - step, 60))) index.push(k - n - 1, k - 1, k - n, k - n, k - 1, k);
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seen', new THREE.BufferAttribute(col, 4)); g.setIndex(index); g.computeVertexNormals();
-    const m = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
-    m.onBeforeCompile = s => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(index); yield; g.computeVertexNormals(); yield;
+    // Only the corners that are drawn: below the town there are none.
+    const nor = g.getAttribute('normal').array, place = new Int32Array(n * n).fill(-1); let m = 0; for (const k of index) if (place[k] < 0) place[k] = m++;
+    const at = new Float32Array(m * 3), up = new Int16Array(m * 4), seen = new Uint16Array(m * 4); yield;
+    for (let k = 0; k < n * n; k++) { const q = place[k]; if (q < 0) continue; for (let i = 0; i < 3; i++) { at[q * 3 + i] = pos[k * 3 + i]; up[q * 4 + i] = nor[k * 3 + i] * 32767; } for (let i = 0; i < 4; i++) seen[q * 4 + i] = col[k * 4 + i] * 65535; }
+    for (let i = 0; i < index.length; i++) index[i] = place[index[i]]; yield;
+    g.setAttribute('position', new THREE.BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 4, true)); g.setAttribute('seen', new THREE.BufferAttribute(seen, 4, true)); g.setIndex(index); yield;
+    const look = less(new THREE.MeshStandardMaterial({ roughness: 1 }));
+    look.onBeforeCompile = s => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 seen; varying vec4 vSeen; varying vec2 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeen = seen; vP = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
           varying vec4 vSeen; varying vec2 vP;
@@ -123,7 +134,8 @@ export class Far implements Layer {
           }
           diffuseColor.rgb = mix(yearly(land(vSeen.rgb), 0.), trees * shade, wood);`);
     };
-    return new THREE.Mesh(g, m);
+    // Drawn after the town, which hides most of it.
+    const land = new THREE.Mesh(g, look); land.renderOrder = 1; this.group.add(land);
   }
 
   /** Takes far.bin: the picture at once, houses and trees in pieces. */
@@ -133,14 +145,14 @@ export class Far implements Layer {
     const shine = once(new THREE.DataTexture(wet, width, height, THREE.RedFormat)), photo = once(new THREE.Texture(file.aerial));
     for (const t of [shine, photo]) { t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; }
     photo.colorSpace = THREE.SRGBColorSpace; this.shine.value = shine; this.photo.value = photo;
-    const { world, covered } = this, add = (mesh: THREE.Mesh, reach: number, stays: boolean) => { mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.renderOrder = 1; this.group.add(mesh); this.parts.push({ mesh, reach, stays }); this.changed = true; };
-    this.work = function* () { yield* farHouses(world, file, covered, add); yield* farTrees(world, file, covered, add); }();
+    const { world, covered } = this, add = (mesh: THREE.Mesh, reach: number, stays: boolean) => { settle(mesh.geometry); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.renderOrder = 1; this.group.add(mesh); this.parts.push({ mesh, reach, stays }); this.changed = true; };
+    this.work.push(farHouses(world, file, covered, add), farTrees(world, file, covered, add));
   }
 
   update(camera: THREE.Vector3, dt: number) {
     this.covered.full.value = reach(camera.y - this.world.coarse(camera.x, camera.z));
     if (this.photo.value.version) this.there.value = Math.min(1, this.there.value + dt * 2);
-    if (this.work) { const start = performance.now(); while (performance.now() - start < PIECE) if (this.work.next().done) { this.work = null; break; } }
+    for (const start = performance.now(); this.work.length && performance.now() - start < PIECE;) if (this.work[0].next().done) this.work.shift();
     if (this.changed) { this.changed = false; for (const p of this.parts) p.mesh.visible = p.stays || !this.hidden(p.mesh.position, p.reach); }
     const data = this.taken.image.data as Uint8Array; if (!this.fading.size) return;
     // In steps of a few frames: every change sends the small picture again.

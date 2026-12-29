@@ -96,7 +96,8 @@ export class Atlas {
     const void_ = outline && Math.min(...[[0, 0], [TILE, 0], [0, TILE], [TILE, TILE], [TILE / 2, TILE / 2]].map(([a, b]) => outline.distance(t.x0 + a, t.z0 + b))) < 0;
     for (let z = 0; z < TILE; z++) for (let x = 0; x < TILE; x++) {
       const k = z * TILE + x, solid = t.solid[(2 * z + 1) * TILE / 4 + (2 * x + 1 >> 3)] >> (2 * x + 1 & 7) & 1;
-      data[k] = t.wet[k] & 1 ? WATER : solid ? HOUSE : t.wet[k] & 2 || t.road[(2 * z + 1) * 2 * TILE + 2 * x + 1] ? PAVED : LAND;
+      const wet = t.wet[k >> 2] >> (x & 3) * 2, paved = t.road[(2 * z + 1) * TILE / 4 + (2 * x + 1 >> 3)] >> (2 * x + 1 & 7) & 1;
+      data[k] = wet & 1 ? WATER : solid ? HOUSE : wet & 2 || paved ? PAVED : LAND;
       if (void_ && solid) { const px = t.x0 + x + 0.5, pz = t.z0 + z + 0.5; if ((px < core[0] || px > core[2] || pz < core[1] || pz > core[3]) && outline.distance(px, pz) < -BUILT) data[k] = LAND; }
     }
     const [small, s] = canvas(TILE, TILE), [c, g] = canvas(TILE * SHARP, TILE * SHARP); s.putImageData(img, 0, 0);

@@ -32,7 +32,7 @@ import { mastLights } from './portals';
 import { Street } from './street';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
-import { Tiles, loadWorld } from './tiles';
+import { Tiles, loadWorld, patient } from './tiles';
 import { TownSigns } from './town-signs';
 import { Toulouse } from './toulouse';
 import { Tunnels } from './tunnels';
@@ -49,7 +49,8 @@ async function main() {
   const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
   // The graphics card wakes up while the files are on their way.
   told(); step('files');
-  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * (device.near ? 50 : 80) + '%'; }), loadTextures()]);
+  const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
+  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 50 + '%'; }, first), loadTextures()]);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
   let memory: Groups = [], dead = false;
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: bike.position.x, z: bike.position.z, h: bike.heading } : undefined)); });
@@ -65,16 +66,15 @@ async function main() {
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
   const nature = new Nature(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, life.layer, ground.far, townSigns]);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+  tiles.onLoad = t => buildings.known(t);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
-  // Phones draw only what is near, but the world knows all streets at once.
-  if (device.near) for (const t of world.loaded) for (const _ of life.layer.attach(t));
-  else { step('tiles'); tiles.finish(); }
-  // The town beyond the tiles; without it the game goes on with bare hills.
-  fetcher.far().then(f => ground.far.fill(f), (e: unknown) => console.warn('far.bin', e));
+  // The hills and the town beyond the tiles; nobody waits for them.
+  if (world.array('backHeight')) ground.far.surround(); else void patient(() => fetcher.hills()).then(f => { world.hills(f); ground.far.surround(); });
+  void patient(() => fetcher.far()).then(f => ground.far.fill(f));
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = less(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 }));
@@ -120,8 +120,7 @@ async function main() {
     away = true; document.body.classList.add('away'); ui.toast('Olten wird nachgeladen', 'Einen Moment, bitte.', 8);
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
-  const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
-  if (device.near) { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
+  step('tiles'); { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
   place(first.x, first.z);
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - bike.position.x, -230 - bike.position.z); if (Math.cos(toBridge - bike.heading) < 0) bike.heading += Math.PI; }
@@ -233,7 +232,7 @@ async function main() {
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
-    if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed);
+    if (!away) tiles.update(dt, bike.position.x, bike.position.z, bike.heading, bike.speed, playing ? undefined : 10);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 : 620, dt);
     contact.update(bike, world); parking.update(camera); snow.update(dt, camera.position, playing ? bike : null);
     sound.update(dt, Math.abs(bike.speed), playing && !bike.pedalling && !bike.airborne, life.trainDistance);

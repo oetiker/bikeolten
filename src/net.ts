@@ -9,6 +9,19 @@ const { hypot, floor, min, max, abs, ceil } = Math;
 export const WATER = 2, WALL = 4, STEEP = 8;
 const KNOWN = 1;
 
+/** Numbers in lists by place, in plain memory: for a whole town the arrays of a Map would take many times as much. Every list keeps the order in which its numbers came. */
+export class Hash {
+  private head: Int32Array; private tail: Int32Array; private after: Int32Array;
+  constructor(room: number) { const n = 2 ** Math.ceil(Math.log2(max(16, room / 2))); this.head = new Int32Array(n).fill(-1); this.tail = new Int32Array(n); this.after = new Int32Array(room); }
+  private slot(i: number, j: number) { return (Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca6b)) >>> 7 & this.head.length - 1; }
+  put(i: number, j: number, n: number) { const s = this.slot(i, j); if (this.head[s] < 0) this.head[s] = n; else this.after[this.tail[s]] = n; this.tail[s] = n; this.after[n] = -1; }
+  /** The first number of a cell or -1, and the one after another; some may belong to other cells. */
+  first(i: number, j: number) { return this.head[this.slot(i, j)]; }
+  next(n: number) { return this.after[n]; }
+  /** Nothing more will be put in; `n` numbers are there. */
+  close(n: number) { this.tail = new Int32Array(0); this.after = this.after.slice(0, n); }
+}
+
 /**
  * All pieces of street between two points, numbered through. Each one is looked at once, when the squares it lies in are loaded: that is done
  * in small steps while the squares come in, see `check`.
@@ -17,6 +30,8 @@ export class Streets {
   /** Number of the first piece of every road. */
   private first = new Map<Road, number>(); readonly count: number;
   readonly road: Int32Array; private flag: Uint8Array;
+  /** All points of all streets by cells of 5 m; point i of road q has the number from[q] + i. */
+  private places: Hash; private from: Int32Array; private owner: Uint16Array;
   /** Pieces by the squares of their two ends. */
   private tiles = new Map<number, number[]>(); private later = new Set<number>();
   /** Somebody may want to know at once that a piece is closed. */
@@ -27,8 +42,16 @@ export class Streets {
     this.count = n; this.road = new Int32Array(n); this.flag = new Uint8Array(n); let s = 0;
     const put = (k: number) => { let l = this.tiles.get(k); if (!l) this.tiles.set(k, l = []); l.push(s); };
     roads.forEach((r, q) => { const { p } = r; for (let i = 0; i + 5 < p.length; i += 3) { this.road[s] = q; const a = this.key(p[i], p[i + 2]), b = this.key(p[i + 3], p[i + 5]); put(a); if (b !== a) put(b); s++; } });
+    const all = roads.reduce((n, r) => n + r.p.length / 3, 0); this.places = new Hash(all); this.from = new Int32Array(roads.length); this.owner = new Uint16Array(all); let m = 0;
+    roads.forEach(({ p }, q) => { this.from[q] = m; for (let i = 0; i < p.length; i += 3) { this.owner[m] = q; this.places.put(floor(p[i] / 5), floor(p[i + 2] / 5), m++); } }); this.places.close(all);
   }
   private key(x: number, z: number) { return (floor(x / TILE) + 512) * 1024 + floor(z / TILE) + 512; }
+
+  /** Points of streets in the cell that lies di, dj cells beside a place, in the order of the streets. */
+  points(x: number, z: number, di: number, dj: number, take: (r: Road, i: number) => void) {
+    const { roads } = this.world.data, a = floor(x / 5) + di, b = floor(z / 5) + dj;
+    for (let n = this.places.first(a, b); n >= 0; n = this.places.next(n)) { const q = this.owner[n], r = roads[q], i = n - this.from[q]; if (floor(r.p[i * 3] / 5) === a && floor(r.p[i * 3 + 2] / 5) === b) take(r, i); }
+  }
 
   /** The piece between the points i and j = i ± 1 of a road. */
   seg(r: Road, i: number, j: number) { return this.first.get(r)! + min(i, j); }
@@ -123,21 +146,17 @@ const MAIN = new Set(['primary', 'secondary', 'tertiary']); // these end only at
 
 /** The streets of one kind of road users, joined at their ends. */
 export class Net {
-  private bins = new Map<number, number[]>(); private on = new Set<Road>(); private closed = new Set<number>(); private pockets = new Map<number, Pocket | null>();
+  private on = new Set<Road>(); private closed = new Set<number>(); private pockets = new Map<number, Pocket | null>();
   /** Whether there is no room for one more car in a dead end. Two that meet in a narrow one, or three in a short one, would never get past each other. */
   full: (p: Pocket) => boolean = () => false;
   /** `like`: how much a street is preferred at a crossing; in the long run the traffic on it grows in proportion, 0 for never. `wheels`: for cars, which do not take sharp corners if there is another way. */
   constructor(private streets: Streets, private like: (r: Road) => number, private rnd: () => number, private wheels = false) {
-    streets.world.data.roads.forEach((r, q) => {
-      if (!like(r)) return; this.on.add(r);
-      for (let i = 0; i < r.p.length / 3; i++) { const key = this.key(r.p[i * 3], r.p[i * 3 + 2]); let l = this.bins.get(key); if (!l) this.bins.set(key, l = []); l.push(q, i); }
-    });
+    for (const r of streets.world.data.roads) if (like(r)) this.on.add(r);
     // A street over water without a bridge is closed from the last crossing on, so that nobody drives onto half a bridge to turn there.
     streets.onClosed.push((seg, flag) => { if (!(flag & WATER)) return; const { r, i } = streets.at(seg); if (!this.on.has(r)) return; this.pockets.clear(); this.closed.add(seg); this.onClosed(seg); if (wheels) { this.spread(r, i, -1, 60); this.spread(r, i + 1, 1, 60); } });
   }
   onClosed: (seg: number) => void = () => {};
   has(r: Road) { return this.on.has(r); }
-  private key(x: number, z: number) { return (floor(x / 5) + 4096) * 16384 + floor(z / 5) + 8192; }
 
   /** Whether one cannot go from point i to the next one, j. */
   shut(r: Road, i: number, j: number) { return this.gap(r, i, j) || (this.wheels && this.taken(r, i, j)); }
@@ -168,8 +187,8 @@ export class Net {
 
   /** Other streets at a point: [road, point, road, point, ...]. */
   private others(r: Road, i: number): [Road, number][] {
-    const { roads } = this.streets.world.data, x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2], out: [Road, number][] = [];
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = this.bins.get(this.key(x + a * 5, z + b * 5)); if (l) for (let n = 0; n < l.length; n += 2) { const o = roads[l[n]], j = l[n + 1]; if (o !== r && hypot(o.p[j * 3] - x, o.p[j * 3 + 2] - z) <= 3 && abs(o.p[j * 3 + 1] - y) <= 1.5) out.push([o, j]); } }
+    const { on, streets } = this, x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2], out: [Road, number][] = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) streets.points(x, z, a, b, (o, j) => { if (o !== r && hypot(o.p[j * 3] - x, o.p[j * 3 + 2] - z) <= 3 && abs(o.p[j * 3 + 1] - y) <= 1.5 && on.has(o)) out.push([o, j]); });
     return out;
   }
 

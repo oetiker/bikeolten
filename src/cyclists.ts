@@ -151,7 +151,7 @@ export class Cyclists {
     const { ways, me } = this, room = near > 100 ? 22 : 12;
     for (; tries > 0; tries--) {
       const seg = this.stock.pick(this.rnd), at = seg < 0 ? -1 : ways.start(seg); if (at < 0) continue;
-      const n = ways.nodes[at]; if (!this.far(n.x, n.z, near) || this.all.some(o => o !== c && hypot(o.x - n.x, o.z - n.z) < room)) continue;
+      const n = ways.node(at); if (!this.far(n.x, n.z, near) || this.all.some(o => o !== c && hypot(o.x - n.x, o.z - n.z) < room)) continue;
       const e = ways.pick(at, me.x - n.x, me.z - n.z, -1, me.x, me.z); if (!e) continue;
       c.route = []; c.i = 0; c.shift = c.aim = 0; c.wait = 0; ways.extend(c.route, at, e, c.habit, false); c.came = at; c.node = e.to; this.plan(c);
       if (c.route.length < 6) { this.leave(c); continue; }
@@ -182,7 +182,7 @@ export class Cyclists {
     const { ways, me } = this, r = c.route; let from = r.length;
     for (let guard = 0; guard < 60 && r[r.length - 1].s - r[c.i].s < 60; guard++) {
       const last = r[r.length - 1], e = ways.pick(c.node, last.dx, last.dz, c.came, me.x, me.z) ?? ways.pick(c.node, -last.dx, -last.dz, -1, me.x, me.z); if (!e) break; // back where a street turned out to be closed
-      ways.extend(r, c.node, e, c.habit, ways.nodes[c.node].out.length > 2); c.came = c.node; c.node = e.to;
+      ways.extend(r, c.node, e, c.habit, ways.exits(c.node) > 2); c.came = c.node; c.node = e.to;
     }
     if (from < r.length) ways.smooth(r, max(1, from - 2)); from = min(c.i, c.kid?.i ?? 1e9) - 6;
     if (from > 40) { r.splice(0, from); c.i -= from; if (c.kid) c.kid.i -= from; }

@@ -5,15 +5,19 @@ import { TILE, type House, type Tile } from './tile';
 export interface Order { id: number; url: string; town: boolean; patience?: number;
   /** Without the pictures of the ground, but with the packed file. */
   lean?: boolean;
-  /** Only the pictures of the ground out of a file that is here already, one pixel for `coarse` x `coarse`. */
+  /** Large pictures with one point for `shrink` x `shrink`. */
+  shrink?: number;
+  /** Only what the drawing needs out of a file that is here already, one pixel for `coarse` x `coarse`. */
   file?: ArrayBuffer; coarse?: number }
-/** Pictures of the ground, three planes of the masks in each. */
-export type Pictures = Pick<Tile, 'maskA' | 'maskB' | 'aerial'>;
+/** What only the drawing needs: walls and roofs. Phones have it as long as a tile is being built. */
+export const SHAPES = ['wallPos', 'wallInfo', 'wallId', 'roofPos', 'roofId'] as const;
+/** Pictures of the ground, three planes of the masks in each, and the walls and roofs. */
+export type Pictures = Pick<Tile, 'maskA' | 'maskB' | 'aerial' | typeof SHAPES[number]>;
 export type Arrays = Record<string, Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | Int16Array<ArrayBuffer>>;
 export interface TownFile { head: unknown; arrays: Arrays; aerial: ImageBitmap | null }
 export type Answer = { id: number; bytes: number; tile?: Tile; town?: TownFile; pictures?: Pictures; error?: string };
 
-interface Head { arrays: Record<string, [offset: number, count: number, type: 'u1' | 'u2' | 'i2']>; i: number; j: number; buildings: House[]; objects: Tile['objects']; signs: Tile['signs'] }
+interface Head { far?: { cols: number }; lists?: number; width?: number; height?: number;  arrays: Record<string, [offset: number, count: number, type: 'u1' | 'u2' | 'i2']>; i: number; j: number; buildings: House[]; objects: Tile['objects']; signs: Tile['signs'] }
 
 const RIM = 8, MASK = 2 * TILE + 2 * RIM, GRID = TILE / 2 + 3;
 
@@ -36,12 +40,12 @@ async function unpack(file: ArrayBuffer, only?: string[]) {
   return { head, arrays, bytes: file.byteLength };
 }
 
-const picture = (file: Uint8Array<ArrayBuffer> | undefined) => file?.length ? createImageBitmap(new Blob([file], { type: file[0] === 0xff ? 'image/jpeg' : 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : null;
+const picture = (file: Uint8Array<ArrayBuffer> | undefined, width?: number) => file?.length ? createImageBitmap(new Blob([file], { type: file[0] === 0xff ? 'image/jpeg' : 'image/webp' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(width ? { resizeWidth: width, resizeQuality: 'medium' as const } : {}) }) : null;
 
 /** Heights are stored as differences of differences. */
-function heights(d: Uint16Array) {
-  for (let i = GRID; i < d.length; i++) d[i] += d[i - GRID];
-  for (let i = 0; i < d.length; i++) if (i % GRID) d[i] += d[i - 1];
+function heights(d: Uint16Array, row = GRID) {
+  for (let i = row; i < d.length; i++) d[i] += d[i - row];
+  for (let i = 0; i < d.length; i++) if (i % row) d[i] += d[i - 1];
 }
 
 /** Three planes side by side as one picture. */
@@ -59,10 +63,10 @@ function weave(masks: Uint8Array, first: number, coarse = 1) {
 async function tile(url: string, patience?: number, lean = false): Promise<{ tile: Tile; bytes: number }> {
   const file = await get(url, patience), { head, arrays, bytes } = await unpack(file), { i, j, buildings, objects, signs } = head, masks = arrays.masks as Uint8Array, plane = MASK * MASK;
   heights(arrays.height as Uint16Array);
-  const road = new Uint8Array(4 * TILE * TILE), wet = new Uint8Array(TILE * TILE);
-  for (let r = 0; r < 2 * TILE; r++) for (let c = 0; c < 2 * TILE; c++) road[r * 2 * TILE + c] = masks[(r + RIM) * MASK + c + RIM] > 127 ? 1 : 0;
+  const road = new Uint8Array(TILE * TILE / 2), wet = new Uint8Array(TILE * TILE / 4);
+  for (let r = 0; r < 2 * TILE; r++) for (let c = 0; c < 2 * TILE; c++) if (masks[(r + RIM) * MASK + c + RIM] > 127) road[(r * 2 * TILE + c) >> 3] |= 1 << (c & 7);
   const mean = (k: number) => masks[k] + masks[k + 1] + masks[k + MASK] + masks[k + MASK + 1] + 2 >> 2; // as a picture drawn at half its size
-  for (let r = 0; r < TILE; r++) for (let c = 0; c < TILE; c++) { const k = (2 * r + RIM) * MASK + 2 * c + RIM; wet[r * TILE + c] = (mean(5 * plane + k) > 140 ? 1 : 0) | (mean(4 * plane + k) > 128 ? 2 : 0); }
+  for (let r = 0; r < TILE; r++) for (let c = 0; c < TILE; c++) { const k = (2 * r + RIM) * MASK + 2 * c + RIM; wet[(r * TILE + c) >> 2] |= ((mean(5 * plane + k) > 140 ? 1 : 0) | (mean(4 * plane + k) > 128 ? 2 : 0)) << (c & 3) * 2; }
   const x0 = i * TILE, z0 = j * TILE, rest = arrays as unknown as Pick<Tile, 'height' | 'solid' | 'houseId' | 'wallPos' | 'wallInfo' | 'wallId' | 'roofPos' | 'roofId' | 'trees' | 'treeKind' | 'kerb'>;
   return { bytes, tile: {
     i, j, x0, z0, cx: x0 + TILE / 2, cz: z0 + TILE / 2, buildings, objects, signs, road, wet, maskA: lean ? null : weave(masks, 0), maskB: lean ? null : weave(masks, 3), aerial: lean ? null : await picture(arrays.aerial as Uint8Array<ArrayBuffer>), file: lean ? file : null,
@@ -71,20 +75,35 @@ async function tile(url: string, patience?: number, lean = false): Promise<{ til
 }
 
 async function pictures(file: ArrayBuffer, coarse: number): Promise<{ pictures: Pictures; bytes: number }> {
-  const { arrays } = await unpack(file, ['masks', 'aerial']), masks = arrays.masks as Uint8Array;
-  return { bytes: 0, pictures: { maskA: weave(masks, 0, coarse), maskB: weave(masks, 3, coarse), aerial: await picture(arrays.aerial as Uint8Array<ArrayBuffer>) } };
+  const { arrays } = await unpack(file, ['masks', 'aerial', ...SHAPES]), masks = arrays.masks as Uint8Array;
+  return { bytes: 0, pictures: { maskA: weave(masks, 0, coarse), maskB: weave(masks, 3, coarse), aerial: await picture(arrays.aerial as Uint8Array<ArrayBuffer>), ...Object.fromEntries(SHAPES.map(k => [k, arrays[k]])) as Pick<Tile, typeof SHAPES[number]> } };
 }
 
-async function town(url: string): Promise<{ town: TownFile; bytes: number }> {
-  const { head, arrays, bytes } = await unpack(await get(url)), aerial = await picture(arrays.farAerial as Uint8Array<ArrayBuffer> | undefined);
+/** Pixels of the picture from afar above which phones take it smaller. */
+const LARGE = 1e6;
+
+/** The bits for the gloss of the water, one for `f` x `f`, set where half of them are. */
+function thin(bits: Uint8Array, width: number, height: number, f: number) {
+  const row = Math.ceil(width / 8), w = Math.floor(width / f), h = Math.floor(height / f), wide = Math.ceil(w / 8), out = new Uint8Array(wide * h);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { let n = 0; for (let a = r * f; a < (r + 1) * f; a++) for (let b = c * f; b < (c + 1) * f; b++) n += bits[a * row + (b >> 3)] >> (b & 7) & 1; if (2 * n >= f * f) out[r * wide + (c >> 3)] |= 1 << (c & 7); }
+  return out;
+}
+
+async function town(url: string, shrink = 1): Promise<{ town: TownFile; bytes: number }> {
+  const { head, arrays, bytes } = await unpack(await get(url)), { width = 0, height = 0 } = head, small = shrink > 1 && width * height > LARGE;
+  if (small) { arrays.water = thin(arrays.water as Uint8Array, width, height, shrink); head.width = Math.floor(width / shrink); head.height = Math.floor(height / shrink); }
+  const aerial = await picture(arrays.farAerial as Uint8Array<ArrayBuffer> | undefined, small ? head.width : undefined);
   delete arrays.farAerial;
+  // Since the hills have a file of their own, these are coded like the heights of a tile.
+  if (head.lists) heights(arrays.farHeight as Uint16Array, head.far!.cols);
+  if (arrays.backHeight && !head.far) heights(arrays.backHeight as Uint16Array, Math.sqrt(arrays.backHeight.length));
   return { town: { head, arrays, aerial }, bytes };
 }
 
 self.onmessage = async (e: MessageEvent<Order>) => {
-  const { id, url, patience, file, coarse, lean } = e.data;
+  const { id, url, patience, file, coarse, lean, shrink } = e.data;
   let answer: Answer;
-  try { answer = { id, ...await (file ? pictures(file, coarse ?? 1) : e.data.town ? town(url) : tile(url, patience, lean)) }; } catch (error) { answer = { id, bytes: 0, error: String(error) }; }
+  try { answer = { id, ...await (file ? pictures(file, coarse ?? 1) : e.data.town ? town(url, shrink) : tile(url, patience, lean)) }; } catch (error) { answer = { id, bytes: 0, error: String(error) }; }
   const all: Transferable[] = [], collect = (o: object) => { for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) all.push(v.buffer as ArrayBuffer); else if (v instanceof ArrayBuffer) all.push(v); else if (v instanceof ImageBitmap) all.push(v); };
   if (answer.tile) collect(answer.tile);
   if (answer.pictures) collect(answer.pictures);

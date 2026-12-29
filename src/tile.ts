@@ -17,9 +17,9 @@ export interface Tile {
   height: Uint16Array<ArrayBuffer>;
   /** 512 x 512 bits. */
   solid: Uint8Array<ArrayBuffer>;
-  /** 256 x 256, one byte per square metre: 1 water, 2 cobbles. */
+  /** 256 x 256, four square metres a byte, the first in the lowest bits: 1 water, 2 cobbles. */
   wet: Uint8Array<ArrayBuffer>;
-  /** 512 x 512, 1 where there is asphalt. */
+  /** 512 x 512 bits, set where there is asphalt. */
   road: Uint8Array<ArrayBuffer>;
   /** 528 x 528 RGBA each: road, paved, green, - and ballast, sett, water, -. Freed after the upload. */
   maskA: Uint8Array<ArrayBuffer> | null; maskB: Uint8Array<ArrayBuffer> | null;

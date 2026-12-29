@@ -138,7 +138,7 @@ export class Snow {
 
   /** Whether snow lies at a place: not on streets, on cobbles, on bridges and below roofs. */
   private lies(x: number, z: number, y: number): boolean {
-    const { world } = this, t = world.tile(x, z); if (!t || world.deck(x, z, y + 1) !== null || world.bores.ceiling(x, z, y + 1) < Infinity) return false;
-    const c = Math.floor(x - t.x0), r = Math.floor(z - t.z0); return t.road[Math.floor((z - t.z0) * 2) * 512 + Math.floor((x - t.x0) * 2)] !== 1 && t.wet[r * 256 + c] === 0;
+    const { world } = this; if (!world.tile(x, z) || world.deck(x, z, y + 1) !== null || world.bores.ceiling(x, z, y + 1) < Infinity) return false;
+    return !world.asphalt(x, z) && !world.cobbled(x, z) && !world.inWater(x, z);
   }
 }

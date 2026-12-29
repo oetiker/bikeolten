@@ -151,11 +151,18 @@ export class Street implements Layer {
     }
     yield* this.lettering(tile, pace);
     for (const s of this.spans.get(number(tile)) ?? []) {
-      s.on.add(tile); if (s.mesh || !s.at.every(k => this.world.ready(((k >> 10) - 511.5) * TILE, ((k & 1023) - 511.5) * TILE))) continue;
-      yield* pace.rest();
-      s.work ??= this.build(s, pace);
-      for (let r = s.work.next(); !r.done; r = s.work.next()) yield;
+      s.on.add(tile); yield* this.whole(s, pace);
     }
+  }
+
+  /** A tile has come, not drawn yet: bridges that were waiting for its ground and begin where tiles are drawn. */
+  *arrive(tile: Tile): Generator<void> { for (const s of this.spans.get(number(tile)) ?? []) if (s.on.size) yield* this.whole(s, new Pace()); }
+
+  private *whole(s: Span, pace: Pace): Generator<void> {
+    if (s.mesh || !s.at.every(k => this.world.ready(((k >> 10) - 511.5) * TILE, ((k & 1023) - 511.5) * TILE))) return;
+    yield* pace.rest();
+    const work = s.work ??= this.build(s, pace);
+    for (let r = work.next(); !r.done; r = work.next()) { yield; if (s.work !== work) return; } // its last tile has gone meanwhile
   }
 
   private *build(s: Span, pace: Pace): Generator<void> {

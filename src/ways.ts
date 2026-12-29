@@ -1,4 +1,4 @@
-import { STEEP, WALL, WATER, type Streets } from './net';
+import { Hash, STEEP, WALL, WATER, type Streets } from './net';
 import type { Road, World } from './world';
 
 /** A point of a route: where to ride, how fast at most, how far along, and what comes there. */
@@ -18,65 +18,109 @@ const NAMES = Object.keys(KINDS);
 export const CLOSED = STEEP | WALL | WATER;
 /** How many cyclists there are to a metre: more in a town, more where it is pleasant. */
 export const riders = (r: Road, urban: number) => KINDS[r.k] && !r.t ? (r.k === 'track' ? 0.00012 : 0.0006 + 0.004 * urban * KINDS[r.k][1]) : 0;
+const cell = (v: number) => Math.floor(v / 4);
 export const PEDESTRIAN = NAMES.indexOf('pedestrian');
 
 /** The streets for bicycles as a net of crossings, without dead ends, and the routes through it. */
 export class Ways {
-  readonly nodes: { x: number; y: number; z: number; out: Edge[] }[] = [];
+  // Nodes and edges stand in plain arrays: as objects those of the whole town took 30 MB. An edge goes one way; those that leave node i are
+  // out[first[i]] to out[first[i] + count[i] - 1], and enter[enters[i]] ... are the nodes from which one came to it at the beginning.
+  private nx: Float64Array; private ny: Float64Array; private nz: Float64Array;
+  private to: Int32Array; private kind: Uint8Array; private wide: Float64Array; private piece: Int32Array;
+  private first: Int32Array; private out: Int32Array; private count: Int32Array; private enters: Int32Array; private enter: Int32Array;
   /** The node at the first point of every piece of street, -1 where nobody cycles. */
-  private at: Int32Array; private into: number[][];
+  private at: Int32Array;
+  /** Nodes by cells of 4 m. */
+  private bins: Hash;
   private world: World;
 
   constructor(private streets: Streets, private rnd: () => number) {
     const world = this.world = streets.world; this.at = new Int32Array(streets.count).fill(-1);
-    const bins = new Map<number, number[]>(), key = (x: number, z: number) => Math.floor(x / 4) * 65536 + Math.floor(z / 4);
-    const near = (x: number, y: number, z: number, reach: number) => { let best = reach, hit = -1; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of bins.get(key(x + a * 4, z + b * 4)) ?? []) { const n = this.nodes[i], d = Math.hypot(n.x - x, n.z - z); if (d < best && Math.abs(n.y - y) < 1.2) { best = d; hit = i; } } return hit; };
-    const node = (x: number, y: number, z: number) => { let i = near(x, y, z, 0.6); if (i < 0) { i = this.nodes.push({ x, y, z, out: [] }) - 1; const k = key(x, z); (bins.get(k) ?? bins.set(k, []).get(k)!).push(i); } return i; };
-    const link = (a: number, b: number, kind: number, w: number, both: boolean, seg = -1) => {
-      const p = this.nodes[a], q = this.nodes[b], len = Math.hypot(q.x - p.x, q.z - p.z); if (a === b || len < 0.05) return;
-      p.out.push({ to: b, kind, w, len, dx: (q.x - p.x) / len, dz: (q.z - p.z) / len, seg }); if (both) q.out.push({ to: a, kind, w, len, dx: (p.x - q.x) / len, dz: (p.z - q.z) / len, seg });
+    const roads = world.data.roads.filter(r => KINDS[r.k] && !r.t), room = roads.reduce((n, r) => n + r.p.length / 3, 0), ends: [number, number, number][] = [];
+    const nx = this.nx = new Float64Array(room), ny = this.ny = new Float64Array(room), nz = this.nz = new Float64Array(room), bins = this.bins = new Hash(room); let nodes = 0, edges = 0;
+    const node = (x: number, y: number, z: number) => { let i = this.near(x, y, z, 0.6); if (i < 0) { i = nodes++; nx[i] = x; ny[i] = y; nz[i] = z; bins.put(cell(x), cell(z), i); } return i; };
+    // Both ways one after the other; a single one leaves the second half empty.
+    const most = 2 * (room + 2 * roads.length), a = new Int32Array(most), to = new Int32Array(most), kinds = new Uint8Array(most), wide = new Float64Array(most), piece = new Int32Array(most), degree = new Int32Array(room);
+    const half = (p: number, q: number, kind: number, w: number, seg: number) => { a[edges] = p; to[edges] = q; kinds[edges] = kind; wide[edges] = w; piece[edges++] = seg; degree[p]++; };
+    const link = (p: number, q: number, kind: number, w: number, both: boolean, seg = -1) => {
+      if (p === q || Math.hypot(nx[q] - nx[p], nz[q] - nz[p]) < 0.05) return;
+      half(p, q, kind, w, seg); if (both) half(q, p, kind, w, seg);
     };
-    const roads = world.data.roads.filter(r => KINDS[r.k] && !r.t), ends: [number, number, number][] = [];
     for (const r of roads) {
       const kind = NAMES.indexOf(r.k), n = r.p.length / 3, first = streets.seg(r, 0, 1); let last = -1;
       for (let i = 0; i < n; i++) {
-        const x = r.p[i * 3], y = r.p[i * 3 + 1], z = r.p[i * 3 + 2];
-        const here = node(x, y, z); if (last >= 0) link(last, here, kind, Math.min(r.wide[i - 1], r.wide[i]), !r.o, first + i - 1); if (i < n - 1) this.at[first + i] = here; last = here;
+        const here = node(r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]); if (last >= 0) link(last, here, kind, Math.min(r.wide[i - 1], r.wide[i]), !r.o, first + i - 1); if (i < n - 1) this.at[first + i] = here; last = here;
         if (!i || i === n - 1) ends.push([here, kind, r.w]);
       }
     }
-    // Ends that miss the next street by a little are joined to it.
+    // Ends that miss the next street by a little are joined to it. Such an end has one edge at most, and what has been joined here meanwhile.
+    const only = new Map<number, number[]>(); for (const [i] of ends) only.set(i, []); for (let e = 0; e < edges; e++) only.get(a[e])?.push(to[e]);
     for (const [i, kind, w] of ends) {
-      const p = this.nodes[i]; if (p.out.length > 1) continue; let best = 3.2, hit = -1;
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of bins.get(key(p.x + a * 4, p.z + b * 4)) ?? []) { const q = this.nodes[j], d = Math.hypot(q.x - p.x, q.z - p.z); if (j !== i && d < best && Math.abs(q.y - p.y) < 1 && !p.out.some(e => e.to === j)) { best = d; hit = j; } }
-      if (hit >= 0) link(i, hit, kind, w, true);
+      if (degree[i] > 1) continue; const hit = this.near(nx[i], ny[i], nz[i], 3.2, j => j === i || only.get(i)!.includes(j)), before = edges;
+      if (hit >= 0) { link(i, hit, kind, w, true); if (edges > before) { only.get(i)!.push(hit); only.get(hit)?.push(i); } }
     }
-    this.into = this.nodes.map(() => []); this.nodes.forEach((n, i) => { for (const e of n.out) this.into[e.to].push(i); });
-    this.prune(this.nodes.map((_, i) => i));
-    // Pieces that turn out to be closed are taken away as soon as somebody has looked at them; until then nobody rides there.
-    streets.onClosed.push((seg, flag) => {
-      const i = this.at[seg]; if (i < 0 || !(flag & CLOSED)) return; const { r, i: k } = streets.at(seg), j = near(r.p[k * 3 + 3], r.p[k * 3 + 4], r.p[k * 3 + 5], 0.6), todo: number[] = [];
-      for (const q of [i, j]) if (q >= 0) { const n = this.nodes[q], keep = n.out.filter(e => e.seg !== seg); if (keep.length < n.out.length) { n.out = keep; todo.push(q, ...this.into[q]); } }
+    this.nx = nx.slice(0, nodes); this.ny = ny.slice(0, nodes); this.nz = nz.slice(0, nodes); bins.close(nodes);
+    this.to = to.slice(0, edges); this.kind = kinds.slice(0, edges); this.wide = wide.slice(0, edges); this.piece = piece.slice(0, edges);
+    const sorted = (by: Int32Array, value: (e: number) => number, order?: Int32Array) => {
+      const first = new Int32Array(nodes + 1), list = new Int32Array(edges); for (let e = 0; e < edges; e++) first[by[e] + 1]++; for (let i = 0; i < nodes; i++) first[i + 1] += first[i];
+      const next = first.slice(); for (let k = 0; k < edges; k++) { const e = order ? order[k] : k; list[next[by[e]]++] = value(e); } return [first, list] as const;
+    };
+    [this.first, this.out] = sorted(a, e => e); [this.enters, this.enter] = sorted(this.to, e => a[e], this.out); this.count = degree.slice(0, nodes);
+    this.prune(Int32Array.from({ length: nodes }, (_, i) => i));
+    this.listen();
+  }
+
+  /** The nearest node in reach. */
+  private near(x: number, y: number, z: number, reach: number, not?: (n: number) => boolean): number {
+    const { nx, ny, nz, bins } = this; let best = reach, hit = -1;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let i = bins.first(cell(x) + a, cell(z) + b); i >= 0; i = bins.next(i)) { const d = Math.hypot(nx[i] - x, nz[i] - z); if (d < best && Math.abs(ny[i] - y) < (not ? 1 : 1.2) && !not?.(i)) { best = d; hit = i; } }
+    return hit;
+  }
+
+  /** Pieces that turn out to be closed are taken away as soon as somebody has looked at them; until then nobody rides there. Not in the constructor: a function made there keeps all its lists. */
+  private listen() {
+    this.streets.onClosed.push((seg, flag) => {
+      const i = this.at[seg]; if (i < 0 || !(flag & CLOSED)) return; const { r, i: k } = this.streets.at(seg), j = this.near(r.p[k * 3 + 3], r.p[k * 3 + 4], r.p[k * 3 + 5], 0.6), todo: number[] = [];
+      for (const q of [i, j]) if (q >= 0 && this.keep(q, e => this.piece[e] !== seg)) { todo.push(q); this.before(q, n => todo.push(n)); }
       if (todo.length) this.prune(todo);
     });
   }
 
+  /** Leaves only some of the edges of a node; whether any went. */
+  private keep(i: number, good: (e: number) => boolean): boolean {
+    const { out, first, count } = this, a = first[i], n = count[i]; let m = 0;
+    for (let k = 0; k < n; k++) { const e = out[a + k]; if (good(e)) out[a + m++] = e; }
+    count[i] = m; return m < n;
+  }
+  private before(i: number, take: (n: number) => void) { for (let k = this.enters[i]; k < this.enters[i + 1]; k++) take(this.enter[k]); }
+
   /** Dead ends are taken away until none is left: whoever turns into a street gets out at its other end. */
-  private prune(todo: number[]) {
-    while (todo.length) {
-      const next = new Set<number>();
-      for (const i of todo) { const n = this.nodes[i]; if (!n.out.length) continue; const keep = n.out.filter(e => this.nodes[e.to].out.some(o => o.to !== i)); if (keep.length < n.out.length) { n.out = keep; for (const j of this.into[i]) next.add(j); } }
-      todo = [...next];
+  private prune(todo: Iterable<number>) {
+    const { out, first, count, to } = this;
+    const on = (n: number, i: number) => { for (let k = first[n]; k < first[n] + count[n]; k++) if (to[out[k]] !== i) return true; return false; };
+    for (let next = new Set<number>(); ; next = new Set<number>()) {
+      for (const i of todo) if (count[i] && this.keep(i, e => on(to[e], i))) this.before(i, j => next.add(j));
+      if (!next.size) return; todo = next;
     }
   }
 
+  node(i: number) { return { x: this.nx[i], y: this.ny[i], z: this.nz[i] }; }
+  /** In how many directions one can leave a node. */
+  exits(i: number) { return this.count[i]; }
+  private edges(i: number): Edge[] {
+    return Array.from({ length: this.count[i] }, (_, k) => {
+      const e = this.out[this.first[i] + k], to = this.to[e], x = this.nx[to] - this.nx[i], z = this.nz[to] - this.nz[i], len = Math.hypot(x, z);
+      return { to, kind: this.kind[e], w: this.wide[e], len, dx: x / len, dz: z / len, seg: this.piece[e] };
+    });
+  }
+
   /** The node where a ride on a piece of street may start, or -1. */
-  start(seg: number) { const i = this.at[seg]; return i >= 0 && this.nodes[i].out.some(e => this.free(e)) ? i : -1; }
+  start(seg: number) { const i = this.at[seg]; return i >= 0 && this.edges(i).some(e => this.free(e)) ? i : -1; }
   private free(e: Edge) { return e.seg < 0 || this.streets.good(e.seg, CLOSED); }
 
   /** Where to go from a node, coming with a direction; mostly straight on, along pleasant streets and rather towards (tx, tz). */
   pick(at: number, dx: number, dz: number, from: number, tx: number, tz: number): Edge | undefined {
-    const n = this.nodes[at], pull = Math.hypot(tx - n.x, tz - n.z), options = n.out.filter(e => e.to !== from && this.free(e)); let sum = 0;
+    const n = this.node(at), pull = Math.hypot(tx - n.x, tz - n.z), options = this.edges(at).filter(e => e.to !== from && this.free(e)); let sum = 0;
     const weights = options.map(e => {
       const straight = e.dx * dx + e.dz * dz, home = pull > 70 ? (e.dx * (tx - n.x) + e.dz * (tz - n.z)) / pull : 0;
       const w = KINDS[NAMES[e.kind]][1] * Math.max(0.004, (straight + 0.75) * (options.length > 2 ? 1 : 3)) * (1 + 0.8 * home); sum += w; return w;
@@ -86,7 +130,7 @@ export class Ways {
 
   /** Adds an edge to a route: marks every two metres, shifted to the right as far as the walls allow. */
   extend(route: Mark[], from: number, e: Edge, habit: number, junction: boolean) {
-    const { world } = this, a = this.nodes[from], b = this.nodes[e.to], [speed, , right] = KINDS[NAMES[e.kind]], n = Math.max(1, Math.round(e.len / 2)), last = route[route.length - 1];
+    const { world } = this, a = this.node(from), b = this.node(e.to), [speed, , right] = KINDS[NAMES[e.kind]], n = Math.max(1, Math.round(e.len / 2)), last = route[route.length - 1];
     const slope = (b.y - a.y) / Math.max(1, e.len);
     if (last && junction) { const cross = last.dx * e.dz - last.dz * e.dx, along = last.dx * e.dx + last.dz * e.dz; if (Math.abs(cross) > 0.6 || along < -0.3) last.turn = cross > 0 ? 1 : -1; }
     for (let i = last ? 1 : 0; i <= n; i++) {

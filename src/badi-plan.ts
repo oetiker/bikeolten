@@ -83,6 +83,14 @@ const solid = (x: number, z: number): boolean => {
 export const STAIRS = Array.from({ length: 18 }, (_, i) => { const t = i / 17, a = (1 - t) ** 2, b = 2 * t * (1 - t), c = t * t; return { x: -32.9 * a - 31.6 * b - 27.2 * c, z: 280.9 * a + 277.3 * b + 277.3 * c, turn: Math.atan2(1.3 * (1 - t) + 4.4 * t, -3.6 * (1 - t)), top: 0.31 * (i + 1) }; });
 const onStairs = (x: number, z: number) => STAIRS.some(s => Math.hypot(s.x - x, s.z - z) < 0.95);
 
+/** What `solid` of a tile gets, in its cells of half a metre: 1 free, 2 solid, 0 as it was. Worked out once: a tile may come again many times. */
+let cells: Uint8Array | undefined;
+function pieces(): Uint8Array {
+  if (cells) return cells; cells = new Uint8Array(COLS * ROWS / 4);
+  for (let r = 0; r < ROWS / 2; r++) for (let c = 0; c < COLS / 2; c++) { const x = X0 + (c + 0.5) / 2, z = Z0 + (r + 0.5) / 2; cells[r * COLS / 2 + c] = solid(x, z) ? 2 : bath(x, z) ? 1 : 0; }
+  return cells;
+}
+
 /** Prepares a tile: level ground below the paving, a hollow below the pools, solid pieces, and no trees where the survey of heights took bamboo or slides for some. */
 export function guardBath(t: Tile, base: number) {
   if (t.x0 > X0 + 64 || t.x0 + TILE < X0 || t.z0 > Z0 + 134 || t.z0 + TILE < Z0) return;
@@ -94,10 +102,9 @@ export function guardBath(t: Tile, base: number) {
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const v = bath(x + a, z + b); if (v > PLAZA) pool = true; if (v) some = true; else all = false; }
     if (some) t.height[k] = Math.min(t.height[k], Math.round((LEVEL - (pool ? 1 : all ? 0.25 : 0.05) - base) * 100));
   }
-  const bits = TILE * 2;
-  for (let r = 0; r < bits; r++) for (let c = 0; c < bits; c++) {
-    const x = t.x0 + (c + 0.5) / 2, z = t.z0 + (r + 0.5) / 2; if (x < X0 || x > X0 + 64 || z < Z0 || z > Z0 + 134) continue;
-    const k = r * (bits / 8) + (c >> 3), bit = 1 << (c & 7); if (bath(x, z)) t.solid[k] &= ~bit; if (solid(x, z)) t.solid[k] |= bit;
+  const bits = TILE * 2, from = pieces(), u = (t.x0 - X0) * 2, v = (t.z0 - Z0) * 2;
+  for (let r = Math.max(0, -v); r < Math.min(bits, ROWS / 2 - v); r++) for (let c = Math.max(0, -u); c < Math.min(bits, COLS / 2 - u); c++) {
+    const what = from[(r + v) * COLS / 2 + c + u], k = r * (bits / 8) + (c >> 3), bit = 1 << (c & 7); if (what === 1) t.solid[k] &= ~bit; else if (what) t.solid[k] |= bit;
   }
   const n = t.trees.length / t.treeKind.length, keep = [...t.treeKind.keys()].filter(i => { const x = t.trees[i * n] * 0.05 + t.cx, z = t.trees[i * n + 2] * 0.05 + t.cz; return !bath(x, z) && !solid(x, z); });
   if (keep.length < t.treeKind.length) { t.trees = Int16Array.from(keep.flatMap(i => [...t.trees.subarray(i * n, i * n + n)])); t.treeKind = Uint8Array.from(keep, i => t.treeKind[i]); }

@@ -6,7 +6,7 @@ import type { Answer, Order, Pictures, TownFile } from './tile-worker';
 import { World } from './world';
 
 /** Metres from the rider to the square: loaded when nearer, dropped when further. */
-const LOAD = 600, DROP = 800;
+const LOAD = 600, DROP = device.near ? 680 : 800;
 const AT_ONCE = 4, RETRY = [1, 3, 9], AHEAD = 6; // requests, seconds, seconds of travel
 /** Seconds after which an answer is given up while riding: a request that hangs would keep its place for ever. */
 const PATIENCE = 20;
@@ -14,8 +14,12 @@ const PATIENCE = 20;
 const START = [0.5, 1.5, 4];
 /** Milliseconds a frame for the pictures of new tiles. */
 const BUDGET = 4;
-/** Squares of the first version's area, asked for before town.bin has said which they are: saves one round trip. */
-const CORE = { i: [-4, 3], j: [-3, 3] };
+/** Metres around the rider within which everything is drawn before the start; the rest comes while the start page is shown. */
+const READY = device.near || 330;
+/** Squares below the old town, asked for before town.bin has said which are needed: saves one round trip. */
+const TOWN = { i: [-3, 1], j: [-2, 1] };
+/** Metres from a point to the nearest of a square. */
+const reach = (i: number, j: number, x: number, z: number) => Math.hypot(Math.max(0, i * TILE - x, x - (i + 1) * TILE), Math.max(0, j * TILE - z, z - (j + 1) * TILE));
 
 /** Fetches and unpacks in the background. */
 export class Fetcher {
@@ -38,7 +42,9 @@ export class Fetcher {
   }
   async town(): Promise<TownFile> { return (await this.ask('town.bin', true)).town!; }
   /** The town as it looks from afar. */
-  async far(): Promise<TownFile> { return (await this.ask('far.bin', true)).town!; }
+  async far(): Promise<TownFile> { return (await this.ask('far.bin', true, undefined, { shrink: device.shrink })).town!; }
+  /** The hills around it. */
+  async hills(): Promise<TownFile> { return (await this.ask('hills.bin', true)).town!; }
   /** `patience`: seconds until it fails; without it as long as the browser waits. */
   async tile(i: number, j: number, patience?: number): Promise<Tile> { return (await this.ask(`t/${i}_${j}.bin`, false, patience, { lean: device.near > 0 })).tile!; }
   /** Unpacks the pictures of the ground of a tile that came without them. */
@@ -51,17 +57,30 @@ async function stubborn<T>(ask: () => Promise<T>): Promise<T> {
   return ask();
 }
 
-/** The world with all tiles of its core. */
-export async function loadWorld(root: string, progress: (share: number) => void): Promise<{ world: World; fetcher: Fetcher }> {
+/** For what the game can do without for a while: asks until it comes. */
+export async function patient<T>(ask: () => Promise<T>): Promise<T> {
+  for (let n = 0; ; n++) try { return await ask(); } catch { await new Promise(f => setTimeout(f, RETRY[Math.min(n, RETRY.length - 1)] * 1000)); }
+}
+
+/** The world with the tiles that are needed before the start: around the place `at`, and those of what is built once for the whole town. */
+export async function loadWorld(root: string, progress: (share: number) => void, at: { x: number; z: number }): Promise<{ world: World; fetcher: Fetcher }> {
   const fetcher = new Fetcher(root), early = new Map<string, Promise<Tile | null>>(); let done = 0, all = 1;
   const step = <T>(p: Promise<T>) => p.then(v => { progress(++done / all); return v; });
   const town = step(stubborn(() => fetcher.town()));
-  for (let i = CORE.i[0]; i <= CORE.i[1]; i++) for (let j = CORE.j[0]; j <= CORE.j[1]; j++) { all++; early.set(i + ',' + j, step(fetcher.tile(i, j)).catch(() => null)); }
+  const near = (i: number, j: number) => reach(i, j, at.x, at.z) < READY || (Math.abs(Math.floor(at.x / TILE) - i) <= 1 && Math.abs(Math.floor(at.z / TILE) - j) <= 1), ci = Math.floor(at.x / TILE), cj = Math.floor(at.z / TILE), wanted = new Set<string>();
+  for (let i = TOWN.i[0]; i <= TOWN.i[1]; i++) for (let j = TOWN.j[0]; j <= TOWN.j[1]; j++) wanted.add(i + ',' + j);
+  for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) if (near(i, j)) wanted.add(i + ',' + j);
+  for (const [i, j] of [...wanted].map(k => k.split(',').map(Number))) { all++; early.set(i + ',' + j, step(fetcher.tile(i, j)).catch(() => null)); }
   const world = new World(await town), [x0, z0, x1, z1] = world.data.core;
-  const core = world.data.tiles.filter(([i, j]) => (i + 1) * TILE > x0 && i * TILE < x1 && (j + 1) * TILE > z0 && j * TILE < z1);
-  for (const t of await Promise.all(core.map(async ([i, j]) => await early.get(i + ',' + j) ?? stubborn(() => fetcher.tile(i, j))))) world.put(t);
+  const { tiles, first } = world.data, once = first && new Set(first.map(String));
+  const need = tiles.filter(([i, j]) => near(i, j) || (once ? once.has(i + ',' + j) : (i + 1) * TILE > x0 && i * TILE < x1 && (j + 1) * TILE > z0 && j * TILE < z1));
+  all = 1 + early.size + need.filter(([i, j]) => !early.has(i + ',' + j)).length;
+  for (const t of await Promise.all(need.map(async ([i, j]) => { const k = i + ',' + j; return await early.get(k) ?? (early.has(k) ? stubborn(() => fetcher.tile(i, j)) : step(stubborn(() => fetcher.tile(i, j)))); }))) world.put(t);
   return { world, fetcher };
 }
+
+/** Phones: walls and roofs are not kept, they come again with the pictures. */
+function bare(t: Tile) { t.wallPos = t.roofPos = new Int16Array(0); t.wallInfo = t.wallId = t.roofId = new Uint16Array(0); }
 
 /** Draws a new mesh once without asking whether it is in the picture, so that it reaches the graphics card now and not when the camera turns. */
 export function show(mesh: THREE.Mesh) {
@@ -76,9 +95,11 @@ interface Wait { i: number; j: number; tries: number; at: number }
 export class Tiles {
   /** Milliseconds: longest work on tiles in a frame, and longest frame while tiles came in. */
   longest = 0; longestFrame = 0; longestStep = 0;
-  /** Called for every tile as soon as it is unpacked. */
+  /** Called for every tile as soon as it is unpacked, before anything else sees it. */
   onLoad: (t: Tile) => void = () => {};
-  private attached = new Set<Tile>(); private keep = new Set<Tile>(); private asked = new Set<number>(); private failed = new Map<number, Wait>();
+  /** What has to look once at every tile that comes, drawn or not. */
+  private arrived: Generator<void>[] = [];
+  private attached = new Set<Tile>(); private asked = new Set<number>(); private failed = new Map<number, Wait>();
   private now: { tile: Tile; layer: number; work: Generator<void> } | null = null;
   /** Phones: tiles whose pictures are being unpacked. */
   private painting = new Set<Tile>();
@@ -86,13 +107,11 @@ export class Tiles {
   /** A place that is going to be visited, before the rider is there. */
   private goal: { x: number; z: number } | null = null;
 
-  constructor(private world: World, private fetcher: Fetcher, private layers: Layer[]) { for (const t of world.loaded) this.keep.add(t); }
+  constructor(private world: World, private fetcher: Fetcher, private layers: Layer[], private arrive: ((t: Tile) => Generator<void>)[]) { for (const t of world.loaded) this.greet(t); }
+
+  private greet(t: Tile) { for (const f of this.arrive) this.arrived.push(f(t)); }
 
   private key(i: number, j: number) { return (i + 512) * 1024 + j + 512; }
-  private reach(i: number, j: number, x: number, z: number) { return Math.hypot(Math.max(0, i * TILE - x, x - (i + 1) * TILE), Math.max(0, j * TILE - z, z - (j + 1) * TILE)); }
-
-  /** Attaches everything that is loaded, without pauses. */
-  finish() { while (this.step()); }
 
   /** Whether the nine squares around a place are drawn. */
   around(x: number, z: number): boolean {
@@ -103,16 +122,20 @@ export class Tiles {
     return true;
   }
 
-  /** Whether everything is drawn that belongs there. */
-  get complete() { return this.order.length === 0 && [...this.world.loaded].every(t => this.attached.has(t) || !this.wanted(t)); }
+  /** Whether everything near a place is drawn. */
+  private complete(x: number, z: number) {
+    if (this.arrived.length) return false; const r = Math.ceil(READY / TILE), ci = Math.floor(x / TILE), cj = Math.floor(z / TILE);
+    for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) if (reach(i, j, x, z) < READY) { const px = (i + 0.5) * TILE, pz = (j + 0.5) * TILE, t = this.world.tile(px, pz); if (t ? !this.attached.has(t) : !this.world.ready(px, pz)) return false; }
+    return true;
+  }
   /** The nine around the rider always: at a corner of the middle one the opposite ones are 360 m away. */
   private beside(t: Tile) { return Math.abs(Math.floor(this.at.x / TILE) - t.i) <= 1 && Math.abs(Math.floor(this.at.z / TILE) - t.j) <= 1; }
-  private wanted(t: Tile) { return !device.near || this.beside(t) || this.reach(t.i, t.j, this.at.x, this.at.z) < device.near; }
+  private wanted(t: Tile) { return !device.near || this.beside(t) || reach(t.i, t.j, this.at.x, this.at.z) < device.near; }
 
-  /** Loads the surroundings of a place, or with `all` the whole circle that is drawn; false when they are not there in time. */
+  /** Loads the surroundings of a place, or with `all` the whole circle that belongs to a start; false when they are not there in time. */
   async visit(x: number, z: number, seconds = 8, all = false): Promise<boolean> {
     const end = performance.now() + seconds * 1000; this.goal = { x, z }; this.failed.clear(); this.looked = -1;
-    while (!(this.around(x, z) && (!all || this.complete)) && performance.now() < end) { this.update(0.03, x, z, 0, 0, 25); await new Promise(f => setTimeout(f, 5)); }
+    while (!(this.around(x, z) && (!all || this.complete(x, z))) && performance.now() < end) { this.update(0.03, x, z, 0, 0, 25); await new Promise(f => setTimeout(f, 5)); }
     this.goal = null; this.looked = -1; return this.around(x, z);
   }
 
@@ -132,19 +155,20 @@ export class Tiles {
   /** Small numbers come first: the nine around the rider, then what is near on the way ahead. */
   private rank(i: number, j: number) {
     const { x, z, dx, dz } = this.at, cx = (i + 0.5) * TILE - x, cz = (j + 0.5) * TILE - z, l = Math.hypot(cx, cz) || 1, near = Math.abs(Math.floor(x / TILE) - i) <= 1 && Math.abs(Math.floor(z / TILE) - j) <= 1;
-    return (near ? -1e4 : 0) + this.reach(i, j, x, z) - Math.max(0, (cx * dx + cz * dz) / l);
+    return (near ? -1e4 : 0) + reach(i, j, x, z) - Math.max(0, (cx * dx + cz * dz) / l);
   }
 
   private look() {
     const { x, z } = this.at, r = Math.ceil(LOAD / TILE), ci = Math.floor(x / TILE), cj = Math.floor(z / TILE); this.order = [];
-    for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) if (this.reach(i, j, x, z) < LOAD && !this.world.ready((i + 0.5) * TILE, (j + 0.5) * TILE)) this.order.push([i, j]);
+    for (let i = ci - r; i <= ci + r; i++) for (let j = cj - r; j <= cj + r; j++) if (reach(i, j, x, z) < LOAD && !this.world.ready((i + 0.5) * TILE, (j + 0.5) * TILE)) this.order.push([i, j]);
     this.order.sort((a, b) => this.rank(a[0], a[1]) - this.rank(b[0], b[1]));
-    if (!this.goal) for (const t of this.world.loaded) if (!this.keep.has(t) && this.reach(t.i, t.j, x, z) > DROP) { this.drop(t); break; } // one at a time is quick enough
+    if (!this.goal) for (const t of this.world.loaded) if (reach(t.i, t.j, x, z) > DROP) { this.drop(t); break; } // one at a time is quick enough
   }
 
   /** Phones: asks for the pictures of the next tiles, two at a time so that they do not pile up. */
   private unpack() {
-    for (const t of this.attached) if (this.reach(t.i, t.j, this.at.x, this.at.z) > device.far && !this.beside(t)) { this.clear(t); break; } // before the next one comes
+    for (const t of this.attached) if (reach(t.i, t.j, this.at.x, this.at.z) > device.far && !this.beside(t)) { this.clear(t); break; } // before the next one comes
+    for (const t of this.world.loaded) if (!t.maskA && t.wallId.length + t.roofId.length && this.now?.tile !== t) bare(t);
     if (this.painting.size > 1 || [...this.world.loaded].filter(t => t.maskA && !this.attached.has(t)).length > 1) return;
     let best = Infinity, tile: Tile | null = null;
     for (const t of this.world.loaded) if (!t.maskA && !this.attached.has(t) && this.now?.tile !== t && !this.painting.has(t) && this.wanted(t)) { const r = this.rank(t.i, t.j); if (r < best) { best = r; tile = t; } }
@@ -171,14 +195,15 @@ export class Tiles {
       this.asked.add(k);
       this.fetcher.tile(i, j, PATIENCE).then(t => {
         this.asked.delete(k); this.failed.delete(k);
-        if (this.reach(i, j, this.at.x, this.at.z) > DROP) { t.aerial?.close(); return; }
-        this.world.put(t); this.onLoad(t);
+        if (reach(i, j, this.at.x, this.at.z) > DROP) { t.aerial?.close(); return; }
+        this.onLoad(t); this.world.put(t); this.greet(t);
       }, () => { const tries = wait ? wait.tries + 1 : 0; this.asked.delete(k); this.failed.set(k, { i, j, tries, at: performance.now() + RETRY[Math.min(tries, RETRY.length - 1)] * 1000 }); });
     }
   }
 
   /** One piece of work for the picture; false when there is nothing to do. */
   private step(): boolean {
+    if (this.arrived.length && !this.now) { if (this.arrived[0].next().done) this.arrived.shift(); return true; }
     if (!this.now) {
       let best = Infinity, tile: Tile | null = null;
       for (const t of this.world.loaded) if (!this.attached.has(t) && (!device.near || (t.maskA && this.wanted(t)))) { const r = this.rank(t.i, t.j); if (r < best) { best = r; tile = t; } }
@@ -201,7 +226,7 @@ export class Tiles {
   /** For the console: `velo.tiles.info()`; `reset()` starts the longest times anew. */
   info() {
     const mega = (n: number) => Math.round(n / 1e5) / 10;
-    return { exist: this.world.data.tiles.length, loaded: this.world.loaded.size, attached: this.attached.size, core: this.keep.size, asked: this.asked.size, failed: this.failed.size, megabytes: mega(this.fetcher.bytes),
+    return { exist: this.world.data.tiles.length, loaded: this.world.loaded.size, attached: this.attached.size, asked: this.asked.size, failed: this.failed.size, megabytes: mega(this.fetcher.bytes),
       longest: this.longest, longestStep: this.longestStep, longestFrame: this.longestFrame };
   }
   reset() { this.longest = this.longestStep = this.longestFrame = 0; }

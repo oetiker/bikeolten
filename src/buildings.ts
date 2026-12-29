@@ -35,7 +35,9 @@ export class Buildings implements Layer {
   /** Which marked buildings src/town-buildings.ts draws; without the detailed fronts (device `safe`) only those of PLAIN, the tiles go on drawing the others. */
   private shaped: (special: string | undefined) => boolean = () => false;
   /** Device `safe`: the marked buildings of a tile as plain boxes, seen while the tile is not drawn, because far.bin leaves these buildings out. */
-  private boxes = new Map<Tile, THREE.Mesh>();
+  private boxes = new Map<string, THREE.Mesh>();
+  /** Signs that hang on the detailed fronts. */
+  private hung = new Set<string>();
   /** Rectangles around the tunnels, where cellars must not hang into the tube. */
   private bored: number[][];
 
@@ -50,12 +52,16 @@ export class Buildings implements Layer {
   facades(tiles: Tile[]) {
     const own = tiles.filter(t => t.buildings.some(b => b[4]?.[7])), some = tiles.filter(t => own.some(o => Math.abs(o.i - t.i) < 2 && Math.abs(o.j - t.j) < 2));
     const town = merge(some), all = town.signs, fronts = new Facades(this.world, town), left = new Set(town.signs);
-    if (left.size < all.length) for (const t of some) t.signs = t.signs.filter(s => left.has(s));
+    for (const s of all) if (!left.has(s)) this.hung.add(name(s));
+    for (const t of some) this.known(t);
     this.detailed = fronts.ids; this.group.add(fronts.group);
     const special = tiles.filter(t => t.buildings.some(b => b[5]));
     this.shaped = special => special !== undefined;
     if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
   }
+
+  /** For a tile that has just come: takes the signs out that hang on the detailed fronts. */
+  known(t: Tile) { if (this.hung.size) t.signs = t.signs.filter(s => !this.hung.has(name(s))); }
 
   /** Instead of `facades` where there are no detailed fronts: keeps the marked buildings in sight beyond the tiles. */
   plain(tiles: Tile[]) {
@@ -71,7 +77,7 @@ export class Buildings implements Layer {
       take(t.wallPos, t.wallId, 0); take(t.roofPos, t.roofId, 1); if (!pos.length) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       const mesh = new THREE.Mesh(g, m); mesh.scale.setScalar(0.05); mesh.position.set(t.cx, this.world.data.base, t.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
-      this.boxes.set(t, mesh); this.group.add(mesh);
+      this.boxes.set(`${t.i},${t.j}`, mesh); this.group.add(mesh);
     }
   }
 
@@ -137,13 +143,13 @@ export class Buildings implements Layer {
     g.setAttribute('position', new THREE.BufferAttribute(four(roofPos), 4)); g.setAttribute('paint', new THREE.BufferAttribute(tint, 4)); g.setAttribute('under', new THREE.BufferAttribute(under, 4));
     g.setAttribute('tile', new THREE.BufferAttribute(planes.tile, 2)); g.setAttribute('plane', new THREE.BufferAttribute(four(planes.plane), 4, true));
     this.add(tile, g, this.roofs, base);
-    const box = this.boxes.get(tile); if (box) box.visible = false;
+    const box = this.boxes.get(`${tile.i},${tile.j}`); if (box) box.visible = false;
   }
 
   detach(tile: Tile) {
     for (const mesh of this.meshes.get(tile) ?? []) { this.group.remove(mesh); mesh.geometry.dispose(); }
     this.meshes.delete(tile);
-    const box = this.boxes.get(tile); if (box) box.visible = true;
+    const box = this.boxes.get(`${tile.i},${tile.j}`); if (box) box.visible = true;
   }
 
   /** `Bores.lift` for corners measured from the middle of a tile. */
@@ -336,6 +342,8 @@ function* roofPlanes(pos: ArrayLike<number>, id: ArrayLike<number>, pace: Pace):
   flush();
   return { tile, plane };
 }
+
+const name = ([trade, x, y, z]: Tile['signs'][number]) => `${trade} ${x} ${y} ${z}`;
 
 /** The houses of some tiles as src/facade.ts reads them. */
 function merge(tiles: Tile[]): Town {

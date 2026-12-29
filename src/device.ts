@@ -20,6 +20,8 @@ export interface Profile {
   coarse: 1 | 2;
   /** Metres from the rider within which tiles are drawn, and beyond which they are taken away; 0: all of the core, always. */
   near: number; far: number;
+  /** Points of the picture from afar in one, each way, where the area is large. */
+  shrink: number;
   /** Size of painted pictures: signs, bark and leaves, surfaces. */
   paint: number;
   /** The detailed fronts of the old town. */
@@ -30,9 +32,9 @@ export interface Profile {
   workers: number;
 }
 const PROFILES: Record<Kind, Profile> = {
-  full: { kind: 'full', ratio: 2, shadow: 2048, level: 2, direct: false, coarse: 1, near: 0, far: 0, paint: 1, fronts: true, crowd: 1, workers: 3 },
-  phone: { kind: 'phone', ratio: 2, shadow: 1024, level: 1, direct: true, coarse: 1, near: 330, far: 450, paint: 0.5, fronts: true, crowd: 0.7, workers: 1 },
-  safe: { kind: 'safe', ratio: 1.25, shadow: 512, level: 0, direct: true, coarse: 2, near: 200, far: 300, paint: 0.25, fronts: false, crowd: 0.35, workers: 1 },
+  full: { kind: 'full', ratio: 2, shadow: 2048, level: 2, direct: false, coarse: 1, near: 0, far: 0, shrink: 1, paint: 1, fronts: true, crowd: 1, workers: 3 },
+  phone: { kind: 'phone', ratio: 2, shadow: 1024, level: 1, direct: true, coarse: 1, near: 330, far: 450, shrink: 2, paint: 0.5, fronts: true, crowd: 0.7, workers: 1 },
+  safe: { kind: 'safe', ratio: 1.25, shadow: 512, level: 0, direct: true, coarse: 2, near: 200, far: 300, shrink: 4, paint: 0.25, fronts: false, crowd: 0.35, workers: 1 },
 };
 
 const params = new URLSearchParams(location.search), TRACE = 'velo-trace', CRASH = 'velo-crash', KEEP = 'velo-level';
@@ -93,13 +95,19 @@ export function restart(level: Kind | null, at?: { x: number; z: number; h: numb
  * What has reached the graphics card is not needed a second time. three.js keeps it for good, which doubles the vertex data. Left alone: what changes while riding, and
  * what stands in rows (the trees read their places again). After a lost context the page starts anew, so nobody asks for it again.
  */
+const settled = new WeakSet<object>();
+/** Rows that are never read again either: houses and trees seen from afar. */
+export function settle(g: THREE.BufferGeometry) { for (const a of Object.values(g.attributes)) settled.add(a); }
 const owners = new WeakMap<object, THREE.BufferGeometry>(), set = THREE.BufferGeometry.prototype.setAttribute;
 THREE.BufferGeometry.prototype.setAttribute = function (this: THREE.BufferGeometry, ...a: Parameters<typeof set>) { if (a[0] === 'position') owners.set(a[1], this); return set.apply(this, a); } as typeof set;
 THREE.BufferAttribute.prototype.onUploadCallback = function (this: THREE.BufferAttribute) {
-  if (this.usage !== THREE.StaticDrawUsage || (this as Partial<THREE.InstancedBufferAttribute>).isInstancedBufferAttribute) return;
+  if (this.usage !== THREE.StaticDrawUsage || ((this as Partial<THREE.InstancedBufferAttribute>).isInstancedBufferAttribute && !settled.has(this))) return;
   const g = owners.get(this); if (g && !g.boundingSphere) g.computeBoundingSphere(); // now or never
   this.array = new (this.array.constructor as Uint8ArrayConstructor)(0);
 };
+/** The poses of a body (morph targets) go to the graphics card as a stack of pictures that three.js makes by itself and would keep. */
+const again = Object.getOwnPropertyDescriptor(THREE.Texture.prototype, 'needsUpdate')!;
+Object.defineProperty(THREE.DataArrayTexture.prototype, 'needsUpdate', { set(this: THREE.DataArrayTexture, v: boolean) { again.set!.call(this, v); if (v && this.type === THREE.FloatType) once(this); } });
 /** Gives back the memory of a picture as soon as it is on the graphics card. */
 export function once<T extends THREE.Texture>(t: T): T {
   t.onUpdate = () => {

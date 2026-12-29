@@ -1,4 +1,5 @@
 """Cuts the finished world into public/world/town.bin and public/world/t/<i>_<j>.bin; the format is described in docs/tiles.md.
+On its own: .venv/bin/python tools/tiles.py <world folder> packs the town.bin of a finished world anew (also one from before hills.bin); its tiles stay as they are.
 
 Everything comes in whole arrays over the box, x east and z south of ORIGIN, rows from north to south, so there are no seams to mend.
 """
@@ -7,12 +8,13 @@ import io
 import json
 import multiprocessing
 import os
+import sys
 
 import numpy as np
 from PIL import Image
 
 TILE = 256
-CORE = [-856, -728, 784, 816]  # the first version of the game: loaded before the start
+CORE = [-856, -728, 784, 816]  # the area of the first version of the game
 STEP, MASK, FAR = 2, 0.5, 16
 LIME_TREE, PLANE_TREE, STREET_TREE, CONIFER, SHRUB = range(5)  # as in src/plants.ts
 
@@ -34,6 +36,127 @@ def pack(head, arrays):
     text = json.dumps({**head, "arrays": table}, separators=(",", ":"), ensure_ascii=False).encode()
     text += b" " * (-len(text) % 4)
     return gzip.compress(len(text).to_bytes(4, "little") + text + bytes(blob), 9, mtime=0)
+
+
+def unpack(path):
+    """The opposite of `pack`: head and arrays as they are in the file."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    raw = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    n = int.from_bytes(raw[:4], "little")
+    head = json.loads(raw[4:4 + n])
+    table = head.pop("arrays")
+    return head, {k: np.frombuffer(raw, {"u1": np.uint8, "u2": "<u2", "i2": "<i2"}[t], c, 4 + n + o) for k, (o, c, t) in table.items()}
+
+
+# Long lists of numbers in the head of town.bin stand in one array as differences of differences; in their place is "~count/stride/scale".
+# Stride: x, y, z of a line are three columns, each by itself.
+STRIDE = dict(p=3, ring=2, top=2, open=2, land=2, seam=2, piers=2, hole=2, border=2, edge=2)
+LONG = 8
+
+
+def shorten(value, out, stride=1):
+    """`value` with its long lists of numbers taken out and appended to the bytes `out`."""
+    if isinstance(value, dict):
+        return {k: shorten(v, out, STRIDE.get(k, 1)) for k, v in value.items()}
+    if not isinstance(value, list):
+        return value
+    if len(value) < LONG or not all(type(v) in (int, float) for v in value):
+        return [shorten(v, out, stride) for v in value]
+    stride = stride if len(value) % stride == 0 else 1
+    for scale in (1, 10, 100, 1000):
+        whole = [round(v * scale) for v in value]
+        if all(w / scale == v for w, v in zip(whole, value)):  # the game divides, too: it gets exactly these numbers
+            break
+    else:
+        return value
+    for c in range(stride):
+        last = step = 0
+        for i, v in enumerate(whole[c::stride]):
+            d = v - last - step
+            last, step = v, v - last if i else 0
+            d = 2 * d if d >= 0 else -2 * d - 1
+            while d > 127:  # seven bits a byte, the lowest first
+                out.append(d & 127 | 128)
+                d >>= 7
+            out.append(d)
+    return f"~{len(value)}/{stride}/{scale}"
+
+
+def lengthen(value, data):
+    """The opposite of `shorten`; `data` is an iterator over the bytes."""
+    if isinstance(value, dict):
+        return {k: lengthen(v, data) for k, v in value.items()}
+    if isinstance(value, list):
+        return [lengthen(v, data) for v in value]
+    if not (isinstance(value, str) and value.startswith("~")):
+        return value
+    n, stride, scale = map(int, value[1:].split("/"))
+    out = [0] * n
+    for c in range(stride):
+        last = step = 0
+        for i in range(c, n, stride):
+            d = shift = 0
+            while True:
+                b = next(data)
+                d |= (b & 127) << shift
+                shift += 7
+                if b < 128:
+                    break
+            v = (d >> 1 ^ -(d & 1)) + last + step
+            last, step = v, v - last if i >= stride else 0
+            out[i] = v if scale == 1 else v / scale
+    return out
+
+
+def twice(grid):
+    """Differences to the left neighbour, then to the row above, modulo 65536."""
+    a = np.diff(np.asarray(grid).astype(np.uint16), axis=1, prepend=np.uint16(0))
+    return np.diff(a, axis=0, prepend=np.uint16(0))
+
+
+HILLS = ("backHeight", "backColor")
+
+
+def write_town(folder, head, arrays):
+    """town.bin with what the game has to know before the start, hills.bin with the hills around, which may come later."""
+    arrays, lists = dict(arrays), bytearray()
+    hills = {k: arrays.pop(k) for k in HILLS}
+    n, far = head["back"]["n"], head["far"]
+    put(os.path.join(folder, "hills.bin"), pack({}, dict(hills, backHeight=twice(hills["backHeight"].reshape(n, n)))))
+    short = shorten({k: v for k, v in head.items() if k not in ("arrays", "lists")}, lists)
+    town = pack(dict(short, lists=2), dict(arrays, farHeight=twice(arrays["farHeight"].reshape(far["rows"], far["cols"])), lists=np.frombuffer(bytes(lists), np.uint8)))
+    put(os.path.join(folder, "town.bin"), town)
+    return len(town)
+
+
+def read_town(folder):
+    """Head and arrays as they were given to `write_town`, also from a world of the time before it."""
+    head, arrays = unpack(os.path.join(folder, "town.bin"))
+    if head.pop("lists", None):
+        head, back = lengthen(head, iter(arrays.pop("lists").tolist())), unpack(os.path.join(folder, "hills.bin"))[1]
+        full = lambda a, columns: np.cumsum(np.cumsum(a.reshape(-1, columns), 0, dtype=np.uint16), 1, dtype=np.uint16).ravel()
+        arrays.update(back, farHeight=full(arrays["farHeight"], head["far"]["cols"]), backHeight=full(back["backHeight"], head["back"]["n"]))
+    return head, arrays
+
+
+BESIDE = 45  # metres: as far as the fronts look at the walls and the ground around them
+
+
+def first_tiles(folder, tiles):
+    """Tiles that the game needs before the start wherever it begins: under and beside the fronts and buildings that are built once and for the whole town."""
+    known, out = {tuple(t) for t in tiles}, set()
+    for i, j in sorted(known):
+        head, a = unpack(os.path.join(folder, "t", f"{i}_{j}.bin"))
+        own = [k for k, b in enumerate(head["buildings"]) if (len(b) > 5 and b[5]) or (len(b) > 4 and b[4] and len(b[4]) > 7 and b[4][7])]
+        if not own:
+            continue
+        for k in own:
+            p = np.concatenate([a[q + "Pos"].reshape(-1, 3)[(a[q + "Id"] & 32767) == k] for q in ("wall", "roof")])[:, [0, 2]] / 20 + [TILE * (i + 0.5), TILE * (j + 0.5)]
+            if len(p):
+                (x0, z0), (x1, z1) = np.floor((p.min(0) - BESIDE) / TILE).astype(int), np.floor((p.max(0) + BESIDE) / TILE).astype(int)
+                out |= {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)} & known
+    return [list(map(int, t)) for t in sorted(out)]
 
 
 def jpeg(rgb, quality=85):
@@ -179,8 +302,7 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
         x, z, mid = TILE * i, TILE * j, np.array([size * i + size // 2, 0, size * j + size // 2])
         r, c = round((z - z0) / STEP), round((x - x0) / STEP)
         h = window(height, r - 1, c - 1, 131, 131).astype(np.uint16)
-        h = np.diff(h, axis=1, prepend=np.uint16(0))
-        h = np.diff(h, axis=0, prepend=np.uint16(0))
+        h = twice(h)
         air = window(aerial, r - 4, c - 4, 136, 136)
         r, c, k = round((z - z0) / MASK), round((x - x0) / MASK), 2 * TILE
         members = house_at.get(key, [])
@@ -206,10 +328,10 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
     with multiprocessing.get_context("fork").Pool(4, initializer=os.nice, initargs=(5,)) as pool:
         sizes = pool.map(run, tiles, chunksize=4)
     fx, fz, far = coarse(height, head["box"], STEP, FAR)
-    town = pack({**head, "core": core, "tile": TILE, "tiles": tiles, "houses": n,
-                 "far": dict(x0=fx, z0=fz, cols=far.shape[1], rows=far.shape[0], step=FAR)},
-                {**arrays, "farHeight": far.round().astype(np.uint16)})
-    put(os.path.join(out, "town.bin"), town)
+    first = first_tiles(out, tiles)
+    town = write_town(out, {**head, "core": core, "tile": TILE, "tiles": tiles, "first": first, "houses": n,
+                            "far": dict(x0=fx, z0=fz, cols=far.shape[1], rows=far.shape[0], step=FAR)},
+                      {**arrays, "farHeight": far.round().astype(np.uint16)})
     from far import write_far  # it needs pack() from here
     write_far(out)
 
@@ -219,10 +341,22 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
     left["things"] = sum(len(v) for k, at in thing_at.items() if k not in known for v in at.values())
     left["houses without corners"] = len(lost)
     q = np.percentile(sizes, [50, 95, 100]) / 1e3
-    print(f"tiles {len(tiles)}: {sum(sizes) / 1e6:.2f} MB, median {q[0]:.0f}, 95 % {q[1]:.0f}, largest {q[2]:.0f} kB; town.bin {len(town) / 1e3:.0f} kB;",
+    print(f"tiles {len(tiles)}: {sum(sizes) / 1e6:.2f} MB, median {q[0]:.0f}, 95 % {q[1]:.0f}, largest {q[2]:.0f} kB; town.bin {town / 1e3:.0f} kB, {len(first)} tiles before the start;",
           "left out", {k: v for k, v in left.items() if v} or "nothing", flush=True)
     return dict(zip(map(tuple, tiles), sizes))
 
 
 def run(t):
     return cut(t)
+
+
+if __name__ == "__main__":
+    folder = sys.argv[1]
+    old = os.path.getsize(os.path.join(folder, "town.bin"))
+    head, arrays = read_town(folder)
+    head["first"] = first_tiles(folder, head["tiles"])
+    size = write_town(folder, head, arrays)
+    again, back = read_town(folder)
+    if again != head or any(not np.array_equal(back[k], v) for k, v in arrays.items()):
+        sys.exit("town.bin does not read back as it was")
+    print(f"town.bin {old / 1e3:.0f} -> {size / 1e3:.0f} kB, hills.bin {os.path.getsize(os.path.join(folder, 'hills.bin')) / 1e3:.0f} kB, {len(head['first'])} tiles before the start: {head['first']}")

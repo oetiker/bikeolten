@@ -25,7 +25,7 @@ from shapely.ops import linemerge
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from survey import border, layer  # noqa: E402
 from swissbuildings import RAW  # noqa: E402
-from tiles import TILE, put  # noqa: E402
+from tiles import TILE, read_town, write_town  # noqa: E402
 
 OE, ON = 2635200, 1244500
 STEP = 2  # metres a pixel
@@ -133,7 +133,7 @@ def picture(folder, head, built, forest):
 
 def add(folder):
     path = os.path.join(folder, "town.bin")
-    head, blob = read(path)
+    head, arrays = read_town(folder)
     x0, z0, x1, z1 = head["box"]
     area = box(OE + x0, ON - z1, OE + x1, ON - z0)
     communes = border(RAW)
@@ -172,10 +172,8 @@ def add(folder):
     image.convert("RGB").save(os.path.join(folder, file + ".new"), "WEBP", lossless=True, quality=100, method=6)
     os.replace(os.path.join(folder, file + ".new"), os.path.join(folder, file))
     head["map"] = dict(file=file, step=STEP, names=names(communes, places, area), under=under)
-    text = json.dumps(head, separators=(",", ":"), ensure_ascii=False).encode()
-    text += b" " * (-len(text) % 4)
     old = os.path.getsize(path)
-    put(path, gzip.compress(len(text).to_bytes(4, "little") + text + blob, 9, mtime=0))
+    write_town(folder, head, arrays)
     print(f"map {image.width} x {image.height}, {os.path.getsize(os.path.join(folder, file)) / 1e3:.0f} kB; town.bin {old / 1e3:.0f} -> {os.path.getsize(path) / 1e3:.0f} kB;",
           f"border {len(head.get('border', [])) // 2} points, edge {len(head.get('edge', [])) // 2}, {len(head['map']['names'])} names, {len(under)} tunnels", flush=True)
 
