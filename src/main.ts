@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
 import { Badi } from './badi';
+import { lightHall } from './stadthalle-grounds';
 import { Bike } from './bike';
 import { Contact } from './contact';
 import { Crows } from './crows';
@@ -73,6 +74,7 @@ async function main() {
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
   tiles.onLoad = t => buildings.known(t); tiles.onPictures = clearHut;
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
+  lightHall(street.lampGlow);
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);

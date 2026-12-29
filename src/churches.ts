@@ -17,6 +17,8 @@ import { cityCorner } from './house-corner';
 import { customs } from './house-customs';
 import { arcadeHouses, courtHouse, southernHouse, terraceHouse } from './house-gables';
 import { postOffice } from './house-post';
+import { stadthalle } from './stadthalle';
+import { freeHall, hallExtras } from './stadthalle-grounds';
 import { frieden, friedenHouse } from './church-frieden';
 import { marien, marienTower } from './church-marien';
 import { paulus, paulusBells, paulusBlock } from './church-paulus';
@@ -42,7 +44,7 @@ export class Churches {
 
   *attach(tile: Tile): Generator<void> {
     for (const [k, house] of tile.buildings.entries()) {
-      const name = house[5]; if (!Churches.draws(name)) continue;
+      const name = house[5]; if (!Churches.draws(name) || !BUILD[name].length) continue;
       const model = read(tile, k, this.world.data.base), b = new Builder(this.world), clocks: Clock[] = []; yield;
       for (const step of BUILD[name]) { step(b, model, clocks); yield; }
       const main = b.main.build(), fine = b.fine.build(), panes = b.panes.build(); for (const g of [main, fine]) g.deleteAttribute('cell'); yield;
@@ -51,13 +53,15 @@ export class Churches {
       walls.castShadow = walls.receiveShadow = glass.receiveShadow = small.receiveShadow = true;
       main.computeBoundingSphere(); const { center, radius } = main.boundingSphere!;
       near.position.copy(center).negate(); near.add(small, ...clocks.flatMap(hands)); lod.position.copy(center); lod.addLevel(near, 0); lod.addLevel(new THREE.Object3D(), NEAR + radius);
-      this.built.set(tile, [...this.built.get(tile) ?? [], walls, glass, lod]); this.group.add(walls, glass, lod); show(walls); show(glass);
+      const more = name === 'house-stadthalle' ? hallExtras(b) : [];
+      this.built.set(tile, [...this.built.get(tile) ?? [], walls, glass, lod, ...more]); this.group.add(walls, glass, lod, ...more); show(walls); show(glass);
       yield;
     }
   }
 
   detach(tile: Tile) {
-    for (const o of this.built.get(tile) ?? []) { this.group.remove(o); o.traverse(m => { if (m instanceof THREE.Mesh) m.geometry.dispose(); }); }
+    freeHall(this.built.get(tile) ?? []);
+    for (const o of this.built.get(tile) ?? []) { this.group.remove(o); o.traverse(m => { if (m instanceof THREE.Mesh || m instanceof THREE.Points) m.geometry.dispose(); }); }
     this.built.delete(tile);
   }
 }
@@ -245,6 +249,7 @@ const mauritius: Step[] = (() => {
   return [tower, nave, choir, court];
 })();
 
-const BUILD: Record<string, Step[]> = { 'house-city-corner': cityCorner, 'house-post-customs': customs, 'house-post-arcade': arcadeHouses, 'house-post-bay': terraceHouse, 'house-post-court': courtHouse, 'house-post-south': southernHouse, 'house-post-office': postOffice, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
+const BUILD: Record<string, Step[]> = { 'house-stadthalle': stadthalle, 'house-stadthalle-stand': [], // drawn with the hall
+  'house-city-corner': cityCorner, 'house-post-customs': customs, 'house-post-arcade': arcadeHouses, 'house-post-bay': terraceHouse, 'house-post-court': courtHouse, 'house-post-south': southernHouse, 'house-post-office': postOffice, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
   'church-paulus': paulus, 'church-paulus-block': paulusBlock, 'church-paulus-bells': paulusBells,
   'church-marien': marien, 'church-marien-tower': marienTower };

@@ -9,6 +9,12 @@ const chunk = 'lights_fragment_begin', test = '( directLight.visible && receiveS
 if (!THREE.ShaderChunk[chunk].includes(test)) console.warn('three.js changed its sun shadow code; see src/sky.ts');
 THREE.ShaderChunk[chunk] = THREE.ShaderChunk[chunk].replace(test, '( directLight.visible && receiveShadow && dot( geometryNormal, directLight.direction ) > 0. ) ? getSunShadow(');
 
+// The far one of the two shadow maps has four times coarser pixels than the near one. With the same small bias every flat roof and square beyond some 35 m shaded
+// itself in fine curved lines. Its bias grows with the size of its pixels: some 0.4 m on the largest map, too little to be seen from that far.
+const pars = 'shadowmap_pars_fragment', bias = 'sunLightShadow.shadowBias,';
+if (!THREE.ShaderChunk[pars].includes(bias)) console.warn('three.js changed its sun shadow code; see src/sky.ts');
+THREE.ShaderChunk[pars] = THREE.ShaderChunk[pars].replace(bias, 'sunLightShadow.shadowBias - float( i ) * 2.4 / sunLightShadow.shadowMapSize.x,');
+
 // Haze lies in the valley: besides the even fog of three.js there is a part that thins out with height, so that hills and spires stand out in
 // layers above the town. It depends on the density of the fog: little by day, more in the morning and in the evening.
 const LOW = '395.', DEEP = '45.'; // height above sea where it is full, height over which it falls to a third

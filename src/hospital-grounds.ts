@@ -17,7 +17,7 @@ const BEIGE = paint(0xc3b29d, Skin.Stone), GRAVEL = paint(0xd2cec3, Skin.Stone),
 const LEAF = [0x4f6b33, 0x5b7538, 0x48602f].map(c => paint(c, Skin.Stone)), CARS = [0x2b2f33, 0x8e9396, 0xd9dad8, 0x33475e, 0x6b2a28, 0x4d5357, 0xb9bdc0].map(c => paint(c, Skin.Smooth));
 
 /** Flat paving that follows the terrain: triangles cut until no side is longer than 2.5 m. */
-function paving(b: Builder, ring: P2[], p: Paint, up = 0.05) {
+export function paving(b: Builder, ring: P2[], p: Paint, up = 0.05) {
   const v = (q: P2): V3 => [q[0], b.ground(q[0], q[1]) + up, q[1]];
   const cut = (t: P2[]) => {
     const l = t.map((q, i) => span(q, t[(i + 1) % 3])), i = l.indexOf(Math.max(...l));

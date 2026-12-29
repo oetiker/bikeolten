@@ -5,6 +5,7 @@ import { guard } from './landmarks';
 import { lengthen } from './lists';
 import { guardStatue } from './toulouse';
 import { WADE, bath, bathFloor, guardBath } from './badi-plan';
+import { guardHall, hallFloor, moveFootway } from './stadthalle-plan';
 import { guardTrack, moveFind, trackFloor } from './pumptrack-plan';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
@@ -144,7 +145,7 @@ export class World {
   private wide: Cells; private points: Sorted; private pointRoad: Int32Array; private pointAt: Int32Array;
 
   constructor(town: TownFile) {
-    const { lists } = town.arrays, data = this.data = (lists ? lengthen(town.head, lists as Uint8Array) : town.head) as CityData; moveFind(data.finds); this.arrays = town.arrays; delete town.arrays.lists; this.farAerial = town.aerial;
+    const { lists } = town.arrays, data = this.data = (lists ? lengthen(town.head, lists as Uint8Array) : town.head) as CityData; moveFind(data.finds); moveFootway(data.roads); this.arrays = town.arrays; delete town.arrays.lists; this.farAerial = town.aerial;
     this.farHeight = this.array('farHeight') as Uint16Array; this.backHeight = this.array('backHeight') as Uint16Array | undefined;
     [this.minX, this.minZ, this.maxX, this.maxZ] = data.box; this.border = new Border(data.edge, data.box);
     const is = data.tiles.map(t => t[0]), js = data.tiles.map(t => t[1]);
@@ -191,7 +192,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -201,7 +202,7 @@ export class World {
   }
 
   terrain(x: number, z: number): number {
-    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? bathFloor(x, z) ?? trackFloor(x, z) ?? this.surveyed(x, z);
+    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? bathFloor(x, z) ?? trackFloor(x, z) ?? hallFloor(x, z) ?? this.surveyed(x, z);
   }
   /** The ground between the surveyed heights, without what is corrected at tunnels and at the Alte Brücke. */
   surveyed = (x: number, z: number): number => {

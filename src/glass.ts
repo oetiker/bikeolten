@@ -89,7 +89,7 @@ vec4 goods(vec2 p, float pitch, float tall, float seed, float w){
 
 /**
  * view: from eye to pane, right / up / into the house. q: position on the pane from its centre, half_: half its size.
- * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark, -3 a milky pane, -4 a darker one.
+ * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark, -2.2 darker still behind brown curtains, trees in its mirror, -2.3 the same high up with more sky, -2.4 such a pane that is lit at night, -3 a milky pane, -4 a darker one.
  */
 Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3 P, vec3 N, float gap, float ground){
   Pane o; vec3 V = normalize(P - cameraPosition);
@@ -101,7 +101,7 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   bool shop = kind > .5;
   // What a shop sells: 0 books and boxes, 1 clothes, 2 a few fine things, 3 baskets above a counter.
   float ware = kind > 1.5 ? 0. : floor(gh(seed + 12.7) * 4.);
-  bool hall = kind < -.5; float on = shop ? 1. : hall ? 0. : step(.5, r4);
+  bool hall = kind < -.5; float on = shop ? 1. : kind < -2.35 ? step(.2, r4) : hall ? 0. : step(.5, r4);
   vec3 lamp = mix(vec3(1., .62, .30), vec3(1., .80, .55), shop && kind < 1.5 ? .8 : r2);
   o.fresnel = .075 + .925 * pow(1. - clamp(-dot(V, N), 0., 1.), 5.);
   if (rich < .5) {
@@ -200,6 +200,15 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   vec2 tilt = (vec2(gh2(leaf + seed), gh2(leaf + seed + 3.)) - .5) * (shop ? .008 : .03) + (vec2(skyNoise(q * 3. + seed), skyNoise(q * 3. + seed + 9.)) - .5) * (shop ? .006 : .02);
   tilt *= clamp(-dot(V, N) * 1.6, .04, 1.);
   o.mirror = across(P, reflect(V, normalize(N + T * tilt.x + vec3(0., tilt.y, 0.))), N, gap, ground);
+  if (kind < -2.1) { // the Stadthalle: almost black, folds of brown curtains, crowns of trees and some sky in the glass
+    vec3 R = reflect(V, normalize(N + T * tilt.x + vec3(0., tilt.y, 0.))), crowns = vec3(.055, .075, .032) * (wallSoft + wallSun * .25);
+    bool high = kind < -2.25 && kind > -2.35;
+    float a = atan(R.x, R.z), top = (high ? -.25 : 0.) + .2 + .34 * skyNoise(vec2(a * 5., 3.)) + .08 * skyNoise(vec2(a * 26., R.y * 20.));
+    vec3 trees = mix(crowns * (.4 + 1.1 * skyNoise(vec2(a * 34., R.y * 30.))), skyColor(normalize(vec3(R.x, abs(R.y) + .02, R.z)), 0.), smoothstep(top - .02, top + .03, R.y));
+    vec3 cloth = vec3(.05, .032, .024) * (.55 + .45 * sin(c.x * 31. + 2. * sin(c.x * 7. + seed))) * step(r1, .7) * smoothstep(-1.2, 1.2, c.y + .8);
+    o.inside = mix(o.inside * .07 + cloth * wallSoft, o.inside, on * night); o.mirror = mix(vec3(.07, .068, .06) * wallSoft, trees, smoothstep(-.03, .01, R.y)); if (high) { o.fresnel = min(1., o.fresnel * 1.6 + .06); o.mirror *= vec3(.72, .82, .95); }
+    return o;
+  }
   if (kind < -1.5) { o.inside *= .3; o.mirror *= vec3(.62, .72, .8); }
   return o;
 }`;
