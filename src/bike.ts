@@ -40,7 +40,7 @@ export class Bike implements Body {
   /** Without a rider: the bike rests on its stand. */
   parked = false; private chassis!: THREE.Mesh; private leg!: THREE.Mesh; private riderless: { mesh: THREE.Mesh; on: THREE.BufferGeometry; off: THREE.BufferGeometry }[] = [];
   /** Colour of the frame, and the numbers of every colour that was used. */
-  color = PAINT; private painted: { red: Int32Array[]; by: Map<number, THREE.BufferAttribute[]> } | null = null; private fork!: THREE.Mesh;
+  color = PAINT; private painted!: { base: Float32Array[]; red: Int32Array[]; by: Map<number, THREE.BufferAttribute[]> }; private fork!: THREE.Mesh;
   /** 0..1: fingers on the levers, and seconds since the bell was struck. */
   private braking = 0; private struck = 9; private turned = 0; private first = false; private stand = 0;
   /** Extra movement in the first person: how far the frame is shaken by the road, in metres. */
@@ -84,7 +84,7 @@ export class Bike implements Body {
     this.leg.quaternion.setFromUnitVectors(new THREE.Vector3(...STAND.up).sub(hinge).normalize(), new THREE.Vector3(...STAND.down).sub(hinge).normalize()); this.leg.position.copy(hinge).sub(hinge.clone().applyQuaternion(this.leg.quaternion));
     this.riderless = [{ mesh: this.chassis, on: g, off: stretch(g, 0, from) }, { mesh: this.hands, on: this.hands.geometry, off: stretch(this.hands.geometry, this.hands.geometry.userData.first[2]) },
       ...this.shoes.map(s => ({ mesh: s, on: s.geometry, off: stretch(s.geometry, shoe.userData.pedal) }))];
-    this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
+    this.keepPaint(); this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
     this.group.add(this.light, this.light.target);
   }
 
@@ -149,15 +149,18 @@ export class Bike implements Body {
   /** What the figure on foot shares with the rider, as only one of them is to be seen. */
   get person() { const [trunk, head, scarf] = this.body; return { trunk, head, scarf, hands: this.hands, shoes: this.shoes, limbs: this.limbs, skin: this.skin, on: this.riderless }; }
 
+  /** Keeps the colours of frame and fork while they are there: once on the graphics card the numbers are given back (src/device.ts). */
+  private keepPaint() {
+    const c = new THREE.Color(PAINT), own = [this.chassis, this.fork].map(m => m.geometry.getAttribute('color') as THREE.BufferAttribute);
+    const red = own.map(a => { const out: number[] = []; for (let i = 0; i < a.count; i++) if (Math.abs(a.getX(i) - c.r) + Math.abs(a.getY(i) - c.g) + Math.abs(a.getZ(i) - c.b) < 0.02) out.push(i); return Int32Array.from(out); });
+    this.painted = { base: own.map(a => Float32Array.from(a.array)), red, by: new Map([[PAINT, own]]) };
+  }
+
   /** The bike with a frame of another colour. */
   paint(color: number) {
-    if (color === this.color) return; const meshes = [this.chassis, this.fork], attribute = (m: THREE.Mesh) => m.geometry.getAttribute('color') as THREE.BufferAttribute;
-    if (!this.painted) {
-      const c = new THREE.Color(PAINT), red = meshes.map(m => { const a = attribute(m), out: number[] = []; for (let i = 0; i < a.count; i++) if (Math.abs(a.getX(i) - c.r) + Math.abs(a.getY(i) - c.g) + Math.abs(a.getZ(i) - c.b) < 0.02) out.push(i); return Int32Array.from(out); });
-      this.painted = { red, by: new Map([[PAINT, meshes.map(attribute)]]) };
-    }
-    const { red, by } = this.painted, c = new THREE.Color(color); let all = by.get(color);
-    if (!all) by.set(color, all = by.get(PAINT)!.map((a, k) => { const b = a.clone(); for (const i of red[k]) b.setXYZ(i, c.r, c.g, c.b); return b; }));
+    if (color === this.color) return;
+    const { base, red, by } = this.painted, c = new THREE.Color(color); let all = by.get(color);
+    if (!all) by.set(color, all = base.map((a, k) => { const b = new THREE.BufferAttribute(a.slice(), 3); for (const i of red[k]) b.setXYZ(i, c.r, c.g, c.b); return b; }));
     this.color = color; for (const { mesh, on, off } of this.riderless) if (mesh === this.chassis) for (const g of [on, off, this.leg.geometry]) g.setAttribute('color', all[0]); this.fork.geometry.setAttribute('color', all[1]);
   }
 

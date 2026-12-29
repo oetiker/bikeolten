@@ -17,6 +17,9 @@ const SKY: Record<string, string> = { Hopp: 'Rechts', Absteigen: 'Heimfliegen' }
 const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und ziehen. Nach vorne: treten, ganz bis an den Rand: aus dem Sattel, schneller. Zur Seite: lenken. Nach hinten: bremsen, im Stand rückwärts'],
   ['Hopp', 'hüpfen'], ['Absteigen', 'im Stand: weiter zu Fuss. «Velo nehmen» erscheint bei jedem Velo und Veloständer'], JETPACK, ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
 
+/** What the action key would do now, as a picture on its button. */
+const DOES: Record<string, string> = { Absteigen: '🚶', 'Velo nehmen': '🚲', 'Jetpack nehmen': '🚀', Abheben: '🚀', Weiterfliegen: '🚀', Heimfliegen: '🏠', 'Jetpack zurückgeben': '🏠' };
+
 export class Ui {
   readonly found = new Set<string>();
   private atlas: Atlas; private heading = 0;
@@ -38,7 +41,7 @@ export class Ui {
     $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => this.air ? [SKY[k] ?? k, AIR[k] ?? t] : this.foot ? [k, FOOT[k] ?? t] : [k, t]).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
   }
 
-  private foot = false; private air = false; private idle = 0; private shown = '';
+  private foot = false; private air = false; private idle = 0; private shown = ''; private can = 'Absteigen';
   /** Texts and buttons for riding or for walking. */
   state(s: State) {
     this.foot = s !== 'ride'; this.air = s === 'fly'; document.body.classList.toggle('fly', this.air); this.idle = 0; document.body.classList.toggle('foot', this.foot); this.keys();
@@ -47,6 +50,7 @@ export class Ui {
 
   /** What the action key does here, as a button for the thumb or a hint with the key. Riding it shows up only when the bike stands or nearly so, with keys after a while. */
   offer(o: Offer | null, riding: boolean, speed: number, dt: number) {
+    const can = o?.text ?? ''; if (can !== this.can) { this.can = can; const b = $<HTMLButtonElement>('step'); b.disabled = !can; if (can) { b.textContent = DOES[can] ?? '👉'; b.title = `${can} (E)`; } }
     const slow = Math.abs(speed) < (this.idle > 0 ? 2.4 : 1.2); this.idle = riding && !slow ? 0 : this.idle + dt; const text = o && (!riding || slow && (touching() ? this.idle > 0.15 : this.idle > 2.5 && this.idle < 9)) ? o.text : '';
     if (text === this.shown) return; this.shown = text; $('act').hidden = $('offer').hidden = !text; if (text) { $('act').textContent = text; $('offerText').textContent = text; }
   }
