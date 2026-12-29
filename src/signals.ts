@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { device, once } from './device';
 import type { GiveWay, Mover } from './giveway';
+import { approaches, middle, turning } from './lanes';
 import DATA from './signals.json';
 import type { World } from './world';
 
@@ -14,13 +15,18 @@ const { abs, floor, hypot, max, min, sqrt } = Math;
 export const RED = 0, AMBER = 1, GREEN = 2, READY = 3;
 const YELLOW = 3, SOON = 1; // seconds of amber, and of red with amber
 
-/** An approach: the middle of the street at the stop line, the direction of travel, half the width of the carriageway. */
-interface Stop { x: number; y: number; z: number; dx: number; dz: number; half: number; turns: string[]; at: Place; from: number; to: number; now: number; key: [number, number] }
+/** When something has green, seconds of the cycle, and what it shows now. */
+interface Light { at: Place; from: number; to: number; now: number }
+/**
+ * An approach: the middle of the street at the stop line, the direction of travel, half the width of the carriageway; for every lane its arrows and its light. Lanes that always have
+ * green together share one; the approach itself has that of straight on. `heads`: the different lights from the left, each with the arrows of its lanes.
+ */
+interface Stop extends Light { x: number; y: number; z: number; dx: number; dz: number; half: number; turns: string[]; lanes: Light[]; heads: { of: Light; turns: string }[]; key: [number, number] }
 /** A crossing: its middle, the direction of the street, half its length; `clear`: seconds after green until cars may come. */
 export interface Walk { x: number; y: number; z: number; dx: number; dz: number; half: number; at: Place; from: number; to: number; clear: number; now: number }
-interface Place { x: number; z: number; r: number; look: string; cycle: number; shift: number; stops: Stop[]; walks: Walk[]; done: boolean }
+interface Place { x: number; z: number; r: number; look: string; cycle: number; shift: number; stops: Stop[]; walks: Walk[]; lights: Light[]; done: boolean }
 /** What a car has before it: the next stop line, metres along its lane (`line`: that of the whole approach, it may lie further on); whether it has to wait there; the one it has passed last. */
-interface Next { stop: Stop | null; s: number; line: number; hold: boolean; age: number; done: Stop | null }
+interface Next { stop: Stop | null; light: Light | null; s: number; line: number; hold: boolean; age: number; done: Stop | null }
 
 /** Said to whoever rides over red: a wink, never a penalty. */
 const REMARKS: [string, string][] = [
@@ -42,18 +48,24 @@ export class Signals {
   onRemark: (title: string, text: string) => void = () => {};
   /** Whether a place is part of a carriageway, see crossing.ts. Streets without cars do not count there; the posts keep off all asphalt. */
   lane: (x: number, y: number, z: number) => boolean = () => false;
-  private clock = 0; private next: Next[] = []; private spot = { x: 0, y: 0, z: 0 }; private me = { x: 1e9, z: 0 }; private over: Stop | null = null; private quiet = 0; private off = 0; private line = floor(Math.random() * REMARKS.length);
+  private clock = 0; private next: Next[] = []; private spot = { x: 0, y: 0, z: 0 }; private me = { x: 1e9, z: 0 }; private over: { stop: Stop; reds: Light[] } | null = null; private quiet = 0; private off = 0; private line = floor(Math.random() * REMARKS.length);
   private posts: Posts;
 
   constructor(private world: World, private cars: (Mover & { on: boolean })[], private giveway: GiveWay, sizes: number[], isCar: (kind: string) => boolean) {
     for (const d of DATA) {
-      const at: Place = { x: d.x, z: d.z, r: 0, look: d.look, cycle: d.cycle, shift: d.shift, stops: [], walks: [], done: false }, snap = (x: number, z: number, dx: number, dz: number) => this.snap(x, z, dx, dz, isCar);
-      for (const [x, z, dx, dz, from, to, turns] of d.stops as [number, number, number, number, number, number, string][]) { const q = snap(x, z, dx, dz); if (q) at.stops.push({ ...q, turns: turns.split('|'), at, from, to, now: RED, key: [x, z] }); }
+      const at: Place = { x: d.x, z: d.z, r: 0, look: d.look, cycle: d.cycle, shift: d.shift, stops: [], walks: [], lights: [], done: false }, snap = (x: number, z: number, dx: number, dz: number) => this.snap(x, z, dx, dz, isCar);
+      for (const [x, z, dx, dz, from, to, turns, own] of d.stops as [number, number, number, number, number, number, string, [number, number][]?][]) {
+        const q = snap(x, z, dx, dz); if (!q) continue; const s: Stop = { ...q, turns: turns.split('|'), lanes: [], heads: [], at, from, to, now: RED, key: [x, z] }; at.stops.push(s); at.lights.push(s);
+        s.turns.forEach((t, i) => {
+          const [a, b] = own?.[i] ?? [from, to]; let h = s.heads.find(h => h.of.from === a && h.of.to === b); if (!h) { h = { of: a === from && b === to ? s : { at, from: a, to: b, now: RED }, turns: '' }; s.heads.push(h); if (h.of !== s) at.lights.push(h.of); }
+          s.lanes.push(h.of); h.turns = ['l', 't', 'r'].filter(c => (h.turns + t).includes(c)).join('');
+        });
+      }
       for (const [x, z, dx, dz, from, to, clear] of d.walks) { const q = snap(x, z, dx, dz); if (q) at.walks.push({ ...q, at, from, to, clear, now: RED }); }
       if (!at.stops.length) continue;
       for (const s of at.stops) at.r = max(at.r, hypot(s.x - at.x, s.z - at.z)); this.places.push(at);
     }
-    for (let i = 0; i < cars.length; i++) this.next.push({ stop: null, s: 0, line: 0, hold: false, age: i % 8, done: null });
+    for (let i = 0; i < cars.length; i++) this.next.push({ stop: null, light: null, s: 0, line: 0, hold: false, age: i % 8, done: null });
     this.sizes = sizes; this.posts = new Posts(world, this.places, (x, y, z) => world.asphalt(x, z) || this.lane(x, y, z)); this.group.add(this.posts.group); this.tick(0);
   }
   private sizes: number[];
@@ -74,7 +86,7 @@ export class Signals {
   private tick(dt: number) {
     this.clock += dt;
     for (const p of this.places) {
-      for (const s of p.stops) { const u = this.since(s), g = s.to - s.from; s.now = u < g ? GREEN : u < g + YELLOW ? AMBER : u > p.cycle - SOON ? READY : RED; }
+      for (const s of p.lights) { const u = this.since(s), g = s.to - s.from; s.now = u < g ? GREEN : u < g + YELLOW ? AMBER : u > p.cycle - SOON ? READY : RED; }
       for (const w of p.walks) w.now = this.since(w) < w.to - w.from ? GREEN : RED;
     }
   }
@@ -86,8 +98,8 @@ export class Signals {
       const n = next[i]; giveway.halt[i] = 1e9; if (!c.on) { n.stop = n.done = null; n.hold = false; return; }
       const front = c.lane.s + this.sizes[i]; if (n.stop && front > n.s + 0.3) { n.done = n.stop; n.stop = null; } // over the line
       if (n.done && front > n.line + 6) n.done = null;
-      if (!n.stop && ++n.age % 8 === 0) this.find(c, n, front); const { stop } = n; if (!stop) { n.hold = false; return; }
-      const d = n.s - front, v = c.speed; n.hold = stop.now === GREEN ? d < 14 && this.jammed(i, n) : stop.now === AMBER ? n.hold || d > v * v / 8 : true;
+      if (!n.stop && ++n.age % 8 === 0) this.find(c, n, front); const { stop } = n; if (!stop || !n.light) { n.hold = false; return; }
+      const d = n.s - front, v = c.speed, { now } = n.light; n.hold = now === GREEN ? d < 14 && this.jammed(i, n) : now === AMBER ? n.hold || d > v * v / 8 : true;
       if (n.hold) giveway.halt[i] = n.s;
     });
     this.watch(dt, rider); this.posts.update(rider);
@@ -104,7 +116,7 @@ export class Signals {
         lane.point(s - lane.s, spot);
         for (let k = 0; k < was.length; k++) {
           const q = p.stops[k], a = (spot.x - q.x) * q.dx + (spot.z - q.z) * q.dz, b = (spot.z - q.z) * q.dx - (spot.x - q.x) * q.dz; // before the line, and to the right of the middle
-          if (q !== n.done && was[k] < 0 && a >= 0 && a - was[k] > 0.5 && b > -3.5 && b < q.half + 2 && abs(spot.y - q.y) < 2.5 && (!n.stop || s - a < n.line)) { n.stop = q; n.line = s - a; n.s = n.line - (lane.gate(...q.key)?.at.tracks[lane.gate(...q.key)!.track].back ?? 1); }
+          if (q !== n.done && was[k] < 0 && a >= 0 && a - was[k] > 0.5 && b > -3.5 && b < q.half + 2 && abs(spot.y - q.y) < 2.5 && (!n.stop || s - a < n.line)) { const g = lane.gate(...q.key); n.stop = q; n.light = (g && q.lanes[g.track]) ?? q; n.line = s - a; n.s = n.line - (g?.at.tracks[g.track].back ?? 1); }
           was[k] = a;
         }
       }
@@ -125,19 +137,39 @@ export class Signals {
   /** How fast car `i` may go for the sake of the lights. */
   brake(i: number) { const n = this.next[i], c = this.cars[i]; return n.hold ? sqrt(2 * 3 * max(0, n.s - c.lane.s - this.sizes[i] - 0.8)) : 99; }
   /** Whether a car stands or drives before a red light: whoever is behind a bike there does not go round it. */
-  waits(i: number) { const n = this.next[i]; return n.stop !== null && n.stop.now !== GREEN; }
+  waits(i: number) { const n = this.next[i]; return n.stop !== null && n.light!.now !== GREEN; }
 
-  /** Metres until a cyclist comes to a stop line where it has to wait. */
-  readonly ahead = (x: number, y: number, z: number, dx: number, dz: number, v: number): number => {
+  /** The light for a turn (l, t, r) at an approach: that of the lanes with this arrow; without one that of the outermost lane on that side. */
+  private light(s: Stop, turn: string): Light { const i = s.turns.findIndex(t => t.includes(turn)); return s.lanes[i >= 0 ? i : turn === 'l' ? 0 : s.lanes.length - 1]; }
+
+  /** Metres until a cyclist comes to a stop line where it has to wait; `route`: where it rides from its point `i` on, for the light of its turn. */
+  readonly ahead = (x: number, y: number, z: number, dx: number, dz: number, v: number, route: readonly { x: number; z: number; dx: number; dz: number }[], i: number): number => {
     for (const p of this.places) {
       if (abs(p.x - x) > p.r + 30 || abs(p.z - z) > p.r + 30) continue;
       for (const s of p.stops) {
-        if (s.now === GREEN) continue; const rx = x - s.x, rz = z - s.z, a = -(rx * s.dx + rz * s.dz), b = rz * s.dx - rx * s.dz; if (a < 0.2 || a > 25 || b < -2.5 || b > s.half + 1.2 || abs(s.y - y) > 2.5 || dx * s.dx + dz * s.dz < 0.6) continue;
-        if (a < v * v / (s.now === AMBER ? 5 : 9)) continue; return a;
+        if (s.heads.length < 2 && s.now === GREEN) continue; const rx = x - s.x, rz = z - s.z, a = -(rx * s.dx + rz * s.dz), b = rz * s.dx - rx * s.dz; if (a < 0.2 || a > 25 || b < (s.heads.length < 2 ? -2.5 : -s.half - 1) || b > s.half + 1.2 || abs(s.y - y) > 2.5 || dx * s.dx + dz * s.dz < 0.6) continue;
+        const { now } = s.heads.length < 2 ? s : this.light(s, this.leaves(s, route, i)); if (now === GREEN || a < v * v / (now === AMBER ? 5 : 9)) continue; return a;
       }
     }
     return Infinity;
   };
+  /** Where lanes have lights of their own nobody may wait before red in a lane that has green: how far to the right of its route a cyclist has to ride for the lane of its turn; 0 where it stays at the edge. */
+  readonly beside = (x: number, y: number, z: number, dx: number, dz: number, route: readonly { x: number; z: number; dx: number; dz: number }[], i: number): number => {
+    for (const p of this.places) {
+      if (abs(p.x - x) > p.r + 40 || abs(p.z - z) > p.r + 40) continue;
+      for (const s of p.stops) {
+        if (s.heads.length < 2) continue; const rx = x - s.x, rz = z - s.z, a = -(rx * s.dx + rz * s.dz), b = rz * s.dx - rx * s.dz; if (a < 0 || a > 36 || abs(b) > s.half + 2 || abs(s.y - y) > 2.5 || dx * s.dx + dz * s.dz < 0.6) continue;
+        const turn = this.leaves(s, route, i), of = this.light(s, turn), n = s.lanes.lastIndexOf(of), t = approaches.find(q => q.x === s.key[0] && q.z === s.key[1])?.tracks[n]; if (!t || n === s.lanes.length - 1) return 0;
+        const m = this.spot, q = route[i]; middle(t, a, m); return (m.z - q.z) * q.dx - (m.x - q.x) * q.dz + 0.6;
+      }
+    }
+    return 0;
+  };
+  /** Which turn a route takes at the junction behind a stop line. */
+  private leaves(s: Stop, route: readonly { x: number; z: number; dx: number; dz: number }[], i: number) {
+    for (; i < route.length - 1; i++) { const p = route[i]; if ((p.x - s.x) * s.dx + (p.z - s.z) * s.dz > 3 && hypot(p.x - s.at.x, p.z - s.at.z) > s.at.r + 1) break; }
+    const p = route[i]; return turning(s.dx, s.dz, p.dx, p.dz);
+  }
 
   /** The crossing with lights that somebody uses who walks from (ax, az) to (bx, bz); null if there is none. */
   walk(ax: number, az: number, bx: number, bz: number): Walk | null {
@@ -150,18 +182,27 @@ export class Signals {
   /** Whether one may start to walk, or walk on from an island: then it is enough to get across before the cars come. */
   free(w: Walk, seconds: number, island: boolean) { const left = w.to - w.from - this.since(w); return left > 0 ? left + w.clear > seconds : island && left + w.clear > seconds; }
 
-  /** Whether the rider goes over red into the junction: on the carriageway, straight on or to the left. */
+  /**
+   * Whether the rider goes over red into the junction, on the carriageway. Where all lanes have red that is clear as soon as one is well within it; where only some
+   * have it, the turn decides, and that is known when one leaves the junction. Whoever gets off or waits in the middle, to turn left in two steps say, hears nothing.
+   */
   private watch(dt: number, r: { x: number; y: number; z: number }) {
     const { me, world } = this, road = () => world.asphalt(r.x, r.z) || this.lane(r.x, r.y, r.z), gx = r.x - me.x, gz = r.z - me.z, go = hypot(gx, gz); me.x = r.x; me.z = r.z; this.quiet = max(0, this.quiet - dt); if (go > 3 || dt <= 0) { this.over = null; return; }
+    const red = (l: Light) => l.now === RED && this.since(l) >= l.to - l.from + YELLOW + 0.4;
     if (this.over) { // on a cycle track to the right or back onto the pavement: that was nothing
-      const s = this.over, a = (r.x - s.x) * s.dx + (r.z - s.z) * s.dz, b = (r.z - s.z) * s.dx - (r.x - s.x) * s.dz; this.off = road() ? 0 : this.off + go; if (a < -1 || b > s.half + 1 || this.off > 1.5) this.over = null;
-      else if (a > min(12, s.at.r * 0.7)) { this.over = null; this.quiet = PAUSE; const t = REMARKS[this.line++ % REMARKS.length]; this.onRemark(t[0], t[1]); }
+      const { stop: s, reds } = this.over, a = (r.x - s.x) * s.dx + (r.z - s.z) * s.dz, b = (r.z - s.z) * s.dx - (r.x - s.x) * s.dz, all = reds.length === s.heads.length; this.off = road() ? 0 : this.off + go;
+      if (a < -1 || this.off > 1.5 || (all && b > s.half + 1)) { this.over = null; return; }
+      if (!all && go / dt < 0.8 && a > 2) { this.over = null; return; }
+      if (all ? a > min(12, s.at.r * 0.7) : hypot(r.x - s.at.x, r.z - s.at.z) > s.at.r + 1 && a > 3) {
+        this.over = null; const bend = (k: number) => this.light(s, turning(s.dx, s.dz, gx - gz * k, gz + gx * k)); if (!all && !(reds.includes(bend(0.2)) && reds.includes(bend(-0.2)))) return; // between two turns: not clear
+        this.quiet = PAUSE; const t = REMARKS[this.line++ % REMARKS.length]; this.onRemark(t[0], t[1]);
+      }
       return;
     }
     if (this.quiet || go / dt < 1.4) return;
     for (const p of this.places) if (abs(p.x - r.x) < p.r + 5 && abs(p.z - r.z) < p.r + 5) for (const s of p.stops) {
-      if (s.now !== RED || this.since(s) < s.to - s.from + YELLOW + 0.4) continue; const a = (r.x - s.x) * s.dx + (r.z - s.z) * s.dz, b = (r.z - s.z) * s.dx - (r.x - s.x) * s.dz, was = a - gx * s.dx - gz * s.dz;
-      if (was < 0 && a >= 0 && a > 0.6 * go * dt && gx * s.dx + gz * s.dz > 0.6 * go && b > -1 && b < s.half + 0.3 && abs(s.y - r.y) < 2 && road()) { this.over = s; this.off = 0; return; }
+      const reds = s.heads.map(h => h.of).filter(red); if (!reds.length) continue; const a = (r.x - s.x) * s.dx + (r.z - s.z) * s.dz, b = (r.z - s.z) * s.dx - (r.x - s.x) * s.dz, was = a - gx * s.dx - gz * s.dz;
+      if (was < 0 && a >= 0 && gx * s.dx + gz * s.dz > 0.6 * go && b > -1 && b < s.half + 0.3 && abs(s.y - r.y) < 2 && road()) { this.over = { stop: s, reds }; this.off = 0; return; }
     }
   }
 
@@ -171,7 +212,7 @@ export class Signals {
 
 /** A box of a post: middle, size, colour, direction. */
 type Box = [x: number, y: number, z: number, w: number, h: number, d: number, color: number, turn: number];
-/** A lamp or a plate: middle, size, direction, what it shows; `of`: the stream it follows, `when`: the states in which it is lit. */
+/** A lamp or a plate: middle, size, direction, what it shows; `of`: the light it follows, `when`: the states in which it is lit. */
 interface Face { x: number; y: number; z: number; w: number; turn: number; hue: number; sign: number; of: { now: number } | null; when: number }
 const GREY = 0x9aa1a4, BLACK = 0x15181a, WHITE = 0xe9ebea, HOT = 0xf0b400;
 const REDS = 1 << RED | 1 << READY, AMBERS = 1 << AMBER | 1 << READY, GREENS = 1 << GREEN;
@@ -240,7 +281,7 @@ class Posts {
     type Kit = ReturnType<typeof at>;
     const post = (o: { x: number; y: number; z: number }, h: number, w: number, what: string) => { boxes.push([o.x, o.y + h / 2, o.z, w, h, w, GREY, 0]); posts.push(o); this.feet.push({ ...o, what }); };
     /** Three lamps on a black board with a white rim; below it a plate with an arrow. */
-    const head = (k: Kit, u: number, v: number, f: number, size: number, of: Stop, plate: string) => {
+    const head = (k: Kit, u: number, v: number, f: number, size: number, of: Light, plate: string) => {
       const w = 0.42 * size, h = 1.06 * size, l = 0.3 * size; k.box(u, v, f, w, h, 0.05, WHITE); k.box(u, v, f + 0.012, w * 0.88, h * 0.95, 0.05, BLACK); k.box(u, v, f - 0.09, w * 0.6, h * 0.85, 0.16, BLACK);
       ([[0, REDS], [1, AMBERS], [2, GREENS]] as const).forEach(([c, when], n) => { const y = v + (1 - n) * l * 1.06, arrow = plate.length === 1 ? ARROW[plate] : DISC; k.face(u, y, f + 0.05, l * 0.8, c, c === 1 ? DISC : arrow, of, when); k.box(u, y + l * 0.43, f + 0.09, l * 0.8, 0.015, 0.14, BLACK); });
       if (plate) { const y = v - h / 2 - 0.17 * size; k.box(u, y, f, 0.34 * size, 0.32 * size, 0.03, WHITE); [...plate].forEach((c, n) => k.face(u + (n - (plate.length - 1) / 2) * 0.15 * size, y, f + 0.03, (plate.length > 1 ? 0.17 : 0.27) * size, 4, ARROW[c], null, 0)); }
@@ -249,21 +290,28 @@ class Posts {
     const button = (k: Kit) => k.box(0, 1.05, 0.1, 0.11, 0.2, 0.08, HOT);
 
     for (const s of p.stops) {
-      const { turns } = s, n = turns.length, zebra = min(14, ...p.walks.map(w => { const a = (w.x - s.x) * s.dx + (w.z - s.z) * s.dz, b = abs((w.z - s.z) * s.dx - (w.x - s.x) * s.dz); return a > 0 && a < 12 && b < 5 ? a : 99; })), arms = p.look === 'arms' && n > 1;
+      const { turns, lanes, heads } = s, n = turns.length, apart = heads.length > 1, final = apart ? heads[heads.length - 1].turns : turns[n - 1], zebra = min(14, ...p.walks.map(w => { const a = (w.x - s.x) * s.dx + (w.z - s.z) * s.dz, b = abs((w.z - s.z) * s.dx - (w.x - s.x) * s.dz); return a > 0 && a < 12 && b < 5 ? a : 99; })), arms = p.look === 'arms' && n > 1;
       const foot = this.kerb(s, arms && zebra < 13 ? zebra + 2.8 : 0.5, 1), k = at(foot, -s.dx, -s.dz);
       const off = (o: { x: number; z: number }) => (o.z - s.z) * s.dx - (o.x - s.x) * s.dz; // to the right of the middle
       if (arms) {
         // As at the City-Kreuzung: a square post behind the zebra, a long arm, one head above each lane, one at eye height, small ones for bus and bicycle.
-        const right = off(foot), high = 5.6, wide = min(3.2, (right - 0.6) / n), lanes = turns.map((_, i) => 0.6 + wide * (n - i - 0.5)), end = lanes[0] + 0.5;
+        const right = off(foot), high = 5.6, wide = min(3.2, (right - 0.6) / n), over = turns.map((_, i) => 0.6 + wide * (n - i - 0.5)), end = over[0] + 0.5;
         // Seen from the front the lanes lie to the left of the post; two lanes for the same way share a head.
         post(foot, high + 0.1, 0.2, 'arm'); k.box(-end / 2, high, 0, end, 0.18, 0.16, GREY);
-        turns.forEach((t, i) => { if (i < n - 1 || n < 3) head(k, -lanes[i], high + 0.35, 0.16, 1.3, s, t || 't'); });
-        if (n > 1 && !turns.some(t => t.includes('l'))) { const u = -(lanes[0] + lanes[1]) / 2; k.box(u, high, 0.1, 0.1, 0.5, 0.04, GREY); k.face(u, high, 0.14, 0.72, 4, NOLEFT, null, 0); }
-        head(k, 0, 3, 0.18, 1, s, turns[n - 1] || 't'); small(k, 0.38, 2.75, s, [[3, HALT, REDS | 1 << AMBER], [3, GO, GREENS]], 0.2); small(k, 0, 1.75, s, [[0, BIKE, REDS], [1, BIKE, AMBERS], [2, BIKE, GREENS]]); k.box(0, 1.42, 0.12, 0.16, 0.14, 0.02, WHITE); k.face(0, 1.42, 0.14, 0.12, 4, ARROW[turns[n - 1].slice(-1)] ?? UP, null, 0); button(k);
+        turns.forEach((t, i) => { if (i < n - 1 || n < 3) head(k, -over[i], high + 0.35, 0.16, 1.3, lanes[i], t || 't'); });
+        if (n > 1 && !turns.some(t => t.includes('l'))) { const u = -(over[0] + over[1]) / 2; k.box(u, high, 0.1, 0.1, 0.5, 0.04, GREY); k.face(u, high, 0.14, 0.72, 4, NOLEFT, null, 0); }
+        head(k, 0, 3, 0.18, 1, lanes[n - 1], turns[n - 1] || 't'); small(k, 0.38, 2.75, s, [[3, HALT, REDS | 1 << AMBER], [3, GO, GREENS]], 0.2); button(k);
+        // One for the bicycles of each light, side by side in the order of the lanes, below it an arrow.
+        (apart ? heads : [{ of: s, turns: final.slice(-1) || 't' }]).forEach((h, i, all) => {
+          const u = -0.25 * (all.length - 1 - i), l = h.turns.length; small(k, u, 1.75, h.of, [[0, BIKE, REDS], [1, BIKE, AMBERS], [2, BIKE, GREENS]]);
+          k.box(u, 1.42, 0.12, 0.16 + 0.06 * (l - 1), 0.14, 0.02, WHITE); [...h.turns].forEach((c, j) => k.face(u + (j - (l - 1) / 2) * 0.1, 1.42, 0.14, 0.12, 4, ARROW[c], null, 0));
+        });
         continue;
       }
-      const plate = p.look === 'plates'; post(foot, plate ? 3.9 : 3.3, 0.11, 'post'); head(k, 0, plate ? 3.2 : 2.75, 0.13, 1, s, plate ? turns[n - 1] : '');
-      if (plate) small(k, 0.4, 3.3, s, [[3, HALT, REDS | 1 << AMBER], [3, GO, GREENS]], 0.18);
+      // Where lanes have lights of their own every head shows its arrow, and all of them hang beside each other on the right, where bicycles ride.
+      const plate = p.look === 'plates' || apart, tall = plate ? 3.2 : 2.75; post(foot, plate ? 3.9 : 3.3, 0.11, 'post'); head(k, 0, tall, 0.13, 1, apart ? heads[heads.length - 1].of : s, plate ? final : '');
+      heads.slice(0, -1).reverse().forEach((h, i) => { const u = -0.5 * (i + 1); head(k, u, tall, 0.13, 1, h.of, h.turns); k.box(u + 0.25, tall + 0.3, 0, 0.5, 0.05, 0.05, GREY); });
+      if (p.look === 'plates') small(k, 0.4, 3.3, s, [[3, HALT, REDS | 1 << AMBER], [3, GO, GREENS]], 0.18);
       if (n < 2) continue;
       // Islands to the left of the lanes and between them carry more of them; between the lanes one for each side.
       const islands: { x: number; y: number; z: number; o: number }[] = [];
@@ -273,7 +321,7 @@ class Posts {
       }
       islands.sort((a, b) => a.o - b.o).slice(0, 2).forEach((i, m, all) => {
         const q = at(i, -s.dx, -s.dz); post(i, plate ? 3.9 : 3.3, 0.11, 'island');
-        if (plate && m === all.length - 1) { head(q, -0.24, 3.2, 0.13, 1, s, turns[0]); head(q, 0.24, 3.2, 0.13, 1, s, turns[n - 1]); } else head(q, 0, plate ? 3.2 : 2.75, 0.13, 1, s, plate ? turns[0] : '');
+        if (plate && m === all.length - 1) { head(q, -0.24, tall, 0.13, 1, lanes[0], apart ? heads[0].turns : turns[0]); head(q, 0.24, tall, 0.13, 1, lanes[n - 1], final); } else head(q, 0, tall, 0.13, 1, lanes[0], !plate ? '' : apart ? heads[0].turns : turns[0]);
       });
     }
     for (const w of p.walks) for (const side of [1, -1]) {

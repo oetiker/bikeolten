@@ -5,11 +5,13 @@
 
 An installation is a group of nodes highway=traffic_signals (one stop line for each approach) and of crossings with signals. Two streams
 conflict if any of the ways their vehicles may take through the junction come too close, or lead over the crossing. The programme gives
-green to sets of streams without conflicts, one after the other; the times are invented. The world build is not touched: src/signals.ts looks
-for the kerbs itself. Coordinates are those of the game, x to the east and z to the south; directions are those of travel."""
+green to sets of streams without conflicts, one after the other; the times are invented. Lanes for different turns are streams of their own, with
+their own heads and green, where the cars of the game know the lanes (tools/markings.py paints them and complains if a list here does not fit). Such a
+programme is taken only if nobody waits longer for it than with one green for each approach. The world build is not touched: src/signals.ts looks for the kerbs itself. Coordinates are those of the game, x to the east and z to the south; directions are those of travel."""
 import argparse
 import json
 import math
+import random
 from collections import defaultdict
 from pathlib import Path
 
@@ -24,10 +26,14 @@ MAIN = {"primary": 3, "primary_link": 3, "secondary": 2, "secondary_link": 2, "t
 AREA = (-1800, -3600, 2300, 2300)  # around Olten and Trimbach: what lies further away is not in the game
 NEAR = 38  # metres between two nodes of one installation
 JOINED = [((-869, -92), (-823, -77))]  # one junction, although its nodes lie further apart
-LANES = {(121, 88): ["l", "l", "t"], (139, 99): ["l", "r"], (-118, -181): ["t", "r"]}  # from photographs or the shape of the junction, where the map says nothing
+LANES = {(121, 88): ["l", "l", "t"], (139, 99): ["l", "r"], (-118, -181): ["t", "r"],  # from photographs or the shape of the junction, where the map says nothing
+         (-1082, 170): ["l", "tr"], (-1086, 197): [""], (-934, 240): ["lr"], (-404, 376): ["l", "tr"]}  # too narrow in the game for the lanes of the map
+WHOLE = [(39, -191), (144, -180), (37, 2284), (49, 2248)]  # approaches whose lanes are not painted, on a bridge or at the edge of the world: all lanes together
+CLOSE = [((-957, 237), "ltr", (-931, 223), "t"), ((-1234, 286), "l", (-1241, 312), "r")]  # ways that come nearer to each other in the narrow streets of the game than they seem to here: approach and turns, twice
 LOOKS = {(-144, -179): "arms", (127, 102): "plates"}  # City-Kreuzung: arms over the lanes; Postkreuzung: posts with arrow plates; elsewhere simple posts
 IGNORED = {"bus_priority", "blinker"}
 STOP, KERB = 4.0, 9.0  # stop line before the middle of a crossing; before the middle of a junction without one
+LONGER, WORTH = 3, 5  # seconds: no red may grow by more than this through a new programme, and some red has to shrink by so much
 AMBER, CLEAR, READY, WALK, PACE = 3, 2, 1, 6, 1.15  # seconds; metres a second on foot
 
 
@@ -113,7 +119,9 @@ def main():
                     back = max(back, STOP - c) if back != KERB else STOP - c
             (x, z), u = along(w, i, -step, max(0, back)) if back > 0 else along(w, i, step, -back)
             k = -1 if back > 0 else 1
-            stops.append(dict(p=(x, z), d=(u[0] * k, u[1] * k), t=w["tags"], turns=next((v for c, v in LANES.items() if math.dist(c, (x, z)) < 6), None) or arrows(w["tags"], step > 0)))
+            known = arrows(w["tags"], step > 0)
+            turns = next((v for c, v in LANES.items() if math.dist(c, (x, z)) < 6), None) or known
+            stops.append(dict(p=(x, z), d=(u[0] * k, u[1] * k), t=w["tags"], turns=turns, many=max(len(known), len(turns)) > 1))
 
         for n in g:
             here = [(w, i) for w, i in at[n["id"]]]
@@ -156,83 +164,142 @@ def main():
                     continue
                 exits.append(((q.x, q.y), (u[0] * out_, u[1] * out_)))
         right = lambda p, d, o: (p[0] - d[1] * o, p[1] + d[0] * o)
-        for s in stops:
-            s["ways"] = [bezier(right(s["p"], s["d"], 2.2), s["d"], right(p, d, 2.2), d) for p, d in exits
-                         if (p[0] - s["p"][0]) * s["d"][0] + (p[1] - s["p"][1]) * s["d"][1] > 2 and s["d"][0] * d[0] + s["d"][1] * d[1] > -0.8]
+
+        def letter(a, b):
+            """Whether one turns left, straight on or right from direction a to b; as `turning` in src/lanes.ts."""
+            w = math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]))
+            return "l" if w < -45 else "r" if w > 45 else "t"
+
         for w in walks:
             o = w["wide"] / 2
             w["line"] = LineString([right(w["p"], w["d"], -o), right(w["p"], w["d"], o)])
-        streams = stops + walks
-        n, m = len(streams), len(stops)
 
-        def fight(i, j):
-            a, b = streams[i], streams[j]
-            if i >= m and j >= m:
-                return False
-            if j < m:
-                ahead = lambda a, b: math.dist(a["p"], b["p"]) < 3 and a["d"][0] * b["d"][0] + a["d"][1] * b["d"][1] < 0  # face to face at a lone light
-                return not ahead(a, b) and any(p.distance(q) < 2.4 for p in a["ways"] for q in b["ways"])
-            rel = (b["p"][0] - a["p"][0], b["p"][1] - a["p"][1])
-            own = abs(a["d"][0] * rel[0] + a["d"][1] * rel[1]) < 9 and abs(a["d"][0] * rel[1] - a["d"][1] * rel[0]) < 4
-            return own or any(p.distance(b["line"]) < 1.5 for p in a["ways"])
+        def split(apart):
+            """The streams on wheels. `apart`: lanes that share a turn go together, others apart; a turn without an arrow belongs to the outermost lane on that side. Otherwise one stream for each approach."""
+            streams = []
+            for k, s in enumerate(stops):
+                turns, groups = s["turns"], []
+                whole = not apart or "" in turns or any(math.dist(q, s["p"]) < 3 for q in WHOLE)
+                for i, t in enumerate(turns):
+                    old = next((g for g in groups if whole or set(t) & set("".join(turns[j] for j in g))), None)
+                    old.append(i) if old else groups.append([i])
+                known = set("".join(turns))
+                for g in groups:
+                    mine = set("".join(turns[i] for i in g)) | ({"l"} - known if 0 in g else set()) | ({"t", "r"} - known if len(turns) - 1 in g else set())
+                    bends = [bezier(right(s["p"], s["d"], o), s["d"], right(p, d, 2.2), d) for p, d in exits for o in ([2.2] if len(groups) == 1 else [1.7 + 3 * i for i in g])
+                             if (p[0] - s["p"][0]) * s["d"][0] + (p[1] - s["p"][1]) * s["d"][1] > 2 and s["d"][0] * d[0] + s["d"][1] * d[1] > -0.8 and (len(groups) == 1 or letter(s["d"], d) in mine)]
+                    streams.append(dict(s, ways=bends, stop=k, lanes=g))
+            return streams
 
-        foe = [[i != j and (fight(min(i, j), max(i, j))) for j in range(n)] for i in range(n)]
-        # Sets of streams without conflicts, the busiest first, until everybody has had green.
-        rank = lambda i: max(MAIN.get(streams[i]["t"]["highway"], 1), 2 if len(streams[i]["turns"]) > 1 else 1) if i < m else 0
-        left, phases = set(range(n)), []
-        while left:
-            first = max(left, key=lambda i: (rank(i), -i))
-            now = [first]
-            for i in sorted(range(n), key=lambda i: (i not in left, -rank(i), i)):
-                if i not in now and not any(foe[i][j] for j in now):
-                    now.append(i)
-            phases.append(sorted(now))
-            left -= set(now)
-        lone = len(phases) == 1  # nothing conflicts that we know of: a bus or a gate, now and then
-        t, spans = 0.0, defaultdict(list)
-        for number, ph in enumerate(phases):
-            on = phases[(number + 1) % len(phases)]  # who goes on in the next phase needs no time to clear
-            cars = [i for i in ph if i < m]
-            fresh = [i for i in cars if not spans[i]] or cars
-            green = max([{3: 15, 2: 12, 1: 8}[max(1, rank(i))] for i in fresh], default=WALK)
-            if not cars or any(i >= m for i in ph):
-                green = max(green, WALK)
-            green = 90 if lone else green  # a gate or a tunnel is nearly always open
-            for i in ph:
-                spans[i].append([t, t + green])
-            # Vehicles: amber and a clear junction. On foot: whoever has begun gets across.
-            t += green + READY + max(AMBER + CLEAR if any(i not in on for i in cars) else 0, max([streams[i]["wide"] / PACE for i in ph if i >= m and i not in on], default=0))
-        if lone:
-            t += 8
-        cycle = math.ceil(t)
+        def design(streams, limits=None):
+            """Phases, length of the cycle and green for some streams on wheels and all on foot. Without `limits` the busiest go first; with them it is the best of many
+            orders in which nobody has a longer red than that, None if there is none."""
+            m, streams = len(streams), streams + walks
+            n = len(streams)
 
-        def span(i):
-            """One interval of green: phases that follow each other without a break for this stream are joined."""
-            l = spans[i]
-            k = 0
-            whole = l[0][:]
-            order = [next(q for q, ph in enumerate(phases) if abs(s[0] - starts[q]) < 1e-6) for s in l]
-            while k + 1 < len(l) and order[k + 1] == order[k] + 1:
-                k += 1
-                whole[1] = l[k][1]
-            if order[-1] == len(phases) - 1 and order[0] == 0 and len(l) > 1 and k < len(l) - 1:  # round the end of the cycle
-                k = len(l) - 1
-                while order[k - 1] == order[k] - 1:
-                    k -= 1
-                whole = [l[k][0], whole[1] + cycle]
-            return whole
+            def fight(i, j):
+                a, b = streams[i], streams[j]
+                if i >= m and j >= m:
+                    return False
+                if j < m:
+                    ahead = lambda a, b: math.dist(a["p"], b["p"]) < 3 and a["d"][0] * b["d"][0] + a["d"][1] * b["d"][1] < 0  # face to face at a lone light
+                    word = lambda s: set("".join(s["turns"][k] for k in s["lanes"])) or set("ltr")
+                    if any(math.dist(u["p"], p) < 3 and math.dist(v["p"], q) < 3 and word(u) & set(s) and word(v) & set(t) for p, s, q, t in CLOSE for u, v in ((a, b), (b, a))):
+                        return True
+                    return a["stop"] != b["stop"] and not ahead(a, b) and any(p.distance(q) < 2.4 for p in a["ways"] for q in b["ways"])
+                rel = (b["p"][0] - a["p"][0], b["p"][1] - a["p"][1])
+                own = abs(a["d"][0] * rel[0] + a["d"][1] * rel[1]) < 9 and abs(a["d"][0] * rel[1] - a["d"][1] * rel[0]) < 4
+                return own or any(p.distance(b["line"]) < 1.5 for p in a["ways"])
 
-        starts = [0.0] * len(phases)
-        for q, ph in enumerate(phases):
-            starts[q] = min(s[0] for i in ph for s in spans[i] if sum(1 for r in range(q) if i in phases[r]) == spans[i].index(s))
+            foe = [[i != j and (fight(min(i, j), max(i, j))) for j in range(n)] for i in range(n)]
+            rank = lambda i: max(MAIN.get(streams[i]["t"]["highway"], 1), 1 + streams[i]["many"]) if i < m else 0
+
+            def sets(order):
+                """Sets of streams without conflicts, until everybody has had green; `order` says who comes first."""
+                left, phases = set(range(n)), []
+                while left:
+                    now = [next(i for i in order if i in left)]
+                    for i in sorted(order, key=lambda i: i not in left):
+                        if i not in now and not any(foe[i][j] for j in now):
+                            now.append(i)
+                    phases.append(sorted(now))
+                    left -= set(now)
+                return phases
+
+            def programme(phases):
+                """Length of the cycle and the green of every stream."""
+                lone = len(phases) == 1  # nothing conflicts that we know of: a bus or a gate, now and then
+                t, spans, seen = 0.0, [], set()
+                for number, ph in enumerate(phases):
+                    on = phases[(number + 1) % len(phases)]  # who goes on in the next phase needs no time to clear
+                    cars = [i for i in ph if i < m]
+                    fresh = [i for i in cars if i not in seen] or cars
+                    green = max([{3: 15, 2: 12, 1: 8}[max(1, rank(i))] for i in fresh], default=WALK)
+                    if not cars or any(i >= m for i in ph):
+                        green = max(green, WALK)
+                    green = 90 if lone else green  # a gate or a tunnel is nearly always open
+                    spans.append((t, t + green))
+                    seen |= set(ph)
+                    # Vehicles: amber and a clear junction. On foot: whoever has begun gets across.
+                    t += green + READY + max(AMBER + CLEAR if any(i not in on for i in cars) else 0, max([streams[i]["wide"] / PACE for i in ph if i >= m and i not in on], default=0))
+                cycle, out = math.ceil(t + 8 * lone), []
+                for i in range(n):  # one interval for each: the longest row of phases that follow each other
+                    best = None
+                    for q in range(len(phases)):
+                        k = 0
+                        while k < len(phases) and i in phases[(q + k) % len(phases)]:
+                            k += 1
+                        if k and not lone:
+                            e = q + k - 1
+                            a, b = spans[q][0], spans[e % len(phases)][1] + cycle * (e >= len(phases))
+                            if best is None or b - a > best[1] - best[0]:
+                                best = (a, min(b, a + cycle - AMBER - READY - 1))
+                    out.append(best or spans[0])
+                return cycle, out
+
+            orders = [sorted(range(n), key=lambda i: (-rank(i), i))]
+            if limits:  # by trial: whatever makes the cycle shorter and the waits less long
+                dice = random.Random(1)
+                orders += [dice.sample(range(n), n) for _ in range(3000)]
+            best = None
+            for order in orders:
+                phases = sets(order)
+                cycle, span = programme(phases)
+                red = [cycle - b + a for a, b in span]
+                if limits and any(u > v for u, v in zip(red, limits)):
+                    continue
+                pain = (sum(v * max(1, rank(i)) for i, v in enumerate(red)), cycle)
+                if best is None or pain < best[0]:
+                    best = (pain, phases, cycle, span, red)
+            return best and best[1:]
+
+        # One green for each approach, as long as nothing better is found; then with the lanes apart.
+        streams = split(False)
+        phases, cycle, span, red = design(streams)
+        fine = split(True)
+        before = [red[s["stop"]] for s in fine] + red[len(stops):]
+        found = design(fine, [v + LONGER for v in before]) if len(fine) > len(stops) else None
+        news = found and max(a - b for a, b in zip(before, found[3])) >= WORTH
+        if news:
+            streams, (phases, cycle, span, red) = fine, found
+        m = len(streams)
         r = lambda v, k=1: round(float(v), k)
-        cx, cz = np.mean([s["p"] for s in streams], axis=0)
-        order = [round(spans[i][0][0]) for i in range(n)]
+        cx, cz = np.mean([s["p"] for s in stops + walks], axis=0)
+
+        def times(k):
+            """Green of an approach, that of its straight on or rightmost lane; then the arrows; then the green of every lane, if they differ."""
+            mine = [i for i in range(m) if streams[i]["stop"] == k]
+            lanes = {j: [r(v) for v in span[i]] for i in mine for j in streams[i]["lanes"]}
+            main = next((i for i in mine if any("t" in streams[i]["turns"][j] for j in streams[i]["lanes"])), mine[-1])
+            return [*map(r, span[main]), "|".join(stops[k]["turns"])] + ([[lanes[j] for j in sorted(lanes)]] if len({tuple(v) for v in lanes.values()}) > 1 else [])
+
         out.append(dict(x=r(cx), z=r(cz), look=next((v for c, v in LOOKS.items() if math.dist(c, (cx, cz)) < 20), ""), cycle=cycle, shift=int(abs(cx * 7 + cz * 13)) % cycle,
-                        stops=[[r(s["p"][0]), r(s["p"][1]), r(s["d"][0], 3), r(s["d"][1], 3), *map(r, span(i)), "|".join(s["turns"])] for i, s in enumerate(stops)],
-                        walks=[[r(w["p"][0]), r(w["p"][1]), r(w["d"][0], 3), r(w["d"][1], 3), *map(r, span(m + i)), r(w["wide"] / PACE)] for i, w in enumerate(walks)],
-                        foes=[[i, j] for i in range(n) for j in range(i) if foe[i][j]]))
-        print(f"({cx:.0f}, {cz:.0f}) cycle {cycle:3d} s, {len(phases)} phases", [[("w" if i >= m else "") + str(i - m if i >= m else i) for i in ph] for ph in phases], "exits", len(exits), order)
+                        stops=[[r(s["p"][0]), r(s["p"][1]), r(s["d"][0], 3), r(s["d"][1], 3), *times(k)] for k, s in enumerate(stops)],
+                        walks=[[r(w["p"][0]), r(w["p"][1]), r(w["d"][0], 3), r(w["d"][1], 3), *map(r, span[m + i]), r(w["wide"] / PACE)] for i, w in enumerate(walks)]))
+        word = lambda i: f"w{i - m}" if i >= m else str(streams[i]["stop"]) + ("" if len(streams[i]["lanes"]) == len(streams[i]["turns"]) else "".join(sorted({c for j in streams[i]["lanes"] for c in streams[i]["turns"][j]})))
+        print(f"({cx:.0f}, {cz:.0f}) cycle {cycle:3d} s, {len(phases)} phases", [[word(i) for i in ph] for ph in phases])
+        if news:
+            print("    new programme, longest red before and now:", ", ".join(f"{word(i)} {a:.0f} {b:.0f}" for i, (a, b) in enumerate(zip(before, red))))
     out.sort(key=lambda q: (q["z"], q["x"]))
     Path(arg.out).write_text("[\n" + ",\n".join(json.dumps(q, separators=(",", ":")) for q in out) + "\n]\n")
     print(len(out), "installations,", sum(len(q["stops"]) for q in out), "approaches,", sum(len(q["walks"]) for q in out), "crossings,", Path(arg.out).stat().st_size, "bytes")

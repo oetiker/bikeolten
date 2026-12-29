@@ -58,8 +58,8 @@ function wearing(c: Look, winter: boolean): Pick<Look, 'mask' | 'code' | 'ink'> 
 interface Rider extends Look {
   x: number; y: number; z: number; h: number; v: number;
   route: Mark[]; i: number; node: number; came: number; habit: number;
-  /** Wish of the avoidance: how far beside the route, and how fast at most. */
-  shift: number; aim: number; limit: number; wait: number; tick: number; free: number;
+  /** Wish of the avoidance: how far beside the route, and how fast at most; `past`: seconds for which it looks past `whom`. */
+  shift: number; aim: number; limit: number; wait: number; tick: number; free: number; past: number; whom?: Rider;
   crank: number; roll: number; steer: number; lean: number; pitch: number; ahead: number; foot: number; side: number; pedals: boolean;
   /** Turn and nod of the head, what the hands do and how far they have got. */
   gaze: number; nod: number; look: number; act: number; much: number; hold: number; greeted: number; mood: number; next: number;
@@ -83,7 +83,9 @@ export class Cyclists {
   /** Metres until somebody on foot crosses or waits at a zebra, see crossing.ts. */
   crossing: (x: number, y: number, z: number, dx: number, dz: number) => number = () => Infinity;
   /** Metres until a stop line at a red light, see signals.ts. */
-  light: (x: number, y: number, z: number, dx: number, dz: number, v: number) => number = () => Infinity;
+  light: (x: number, y: number, z: number, dx: number, dz: number, v: number, route: readonly Mark[], i: number) => number = () => Infinity;
+  /** How far to the right of its route somebody rides before a junction, for the lane of its turn, see signals.ts. */
+  beside: (x: number, y: number, z: number, dx: number, dz: number, route: readonly Mark[], i: number) => number = () => 0;
   private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0;
   private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private world: World;
   private levels: { data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.InstancedBufferGeometry; n: number }[] = [];
@@ -126,7 +128,7 @@ export class Cyclists {
 
   private rider(look: Look): Rider {
     const r = this.rnd;
-    return { ...look, x: 1e4, y: 0, z: 1e4, h: r() * 6.28, v: 0, route: [], i: 0, node: 0, came: -1, habit: r() * 2 - 1, shift: 0, aim: 0, limit: 99, wait: 0, tick: floor(r() * 3), free: 0, crank: r() * 6.28, roll: 0, steer: 0, lean: 0, pitch: 0, ahead: 0, foot: 0, side: r() < 0.5 ? 1 : -1, pedals: true, gaze: 0, nod: 0, look: 0, act: 0, much: 0, hold: 0, greeted: -99, mood: r() * 6.28, next: 0 };
+    return { ...look, x: 1e4, y: 0, z: 1e4, h: r() * 6.28, v: 0, route: [], i: 0, node: 0, came: -1, habit: r() * 2 - 1, shift: 0, aim: 0, limit: 99, wait: 0, tick: floor(r() * 3), free: 0, past: 0, crank: r() * 6.28, roll: 0, steer: 0, lean: 0, pitch: 0, ahead: 0, foot: 0, side: r() < 0.5 ? 1 : -1, pedals: true, gaze: 0, nod: 0, look: 0, act: 0, much: 0, hold: 0, greeted: -99, mood: r() * 6.28, next: 0 };
   }
 
   /** Puts a resting group at one of the places for it; the same place always has the same corner of the street. */
@@ -251,8 +253,12 @@ export class Cyclists {
       if (f > 0.1 && abs(s) < body) limit = min(limit, max(along, 0) + sqrt(max(0, 2 * 1.9 * (f - body - 0.75))));
     };
     see(this.me.x, this.me.z, this.me.y, 1.1, this.me.dx, this.me.dz, 0.68);
-    // Two who have come to stand nose to nose: one of them stops minding the other.
-    for (const o of this.all) if (o !== c && o !== c.kid && o !== c.lead && !(c.wait > 2 && o.wait > 1.5 && !o.still && c.habit < o.habit)) see(o.x, o.z, o.y, 1, sin(o.h) * o.v, cos(o.h) * o.v, 0.62);
+    // Two who have come to stand nose to nose: one of them stops minding the other, until it is well past.
+    for (const o of this.all) {
+      if (o === c || o === c.kid || o === c.lead || (c.past > 0 && c.whom === o)) continue;
+      if (c.wait > 2 && o.wait > 1.5 && !o.still && c.habit < o.habit) { const x = o.x - c.x, z = o.z - c.z; if (hypot(x, z) < 2 && x * dx + z * dz > 0 && x * sin(o.h) + z * cos(o.h) < 0) { c.past = 3; c.whom = o; } continue; } // each before the other, not one behind the other
+      see(o.x, o.z, o.y, 1, sin(o.h) * o.v, cos(o.h) * o.v, 0.62);
+    }
     if (hypot(c.x - this.me.x, c.z - this.me.z) < 130) for (const w of walkers) { const x = w.x - c.x, z = w.z - c.z; if (x < 14 && x > -14 && z < 14 && z > -14) see(w.x, w.z, w.y, 0.95, 0, 0, 0.58); }
     for (const o of cars) {
       const rx = o.x - c.x, rz = o.z - c.z; if (rx > 20 || rx < -20 || rz > 20 || rz < -20) continue;
@@ -262,12 +268,12 @@ export class Cyclists {
       const vx = o.dx * o.speed - dx * c.v, vz = o.dz * o.speed - dz * c.v, v2 = vx * vx + vz * vz, t = v2 > 0.1 ? -(rx * vx + rz * vz) / v2 : -1;
       if ((t > 0 && t < 2.4 && hypot(rx + vx * t, rz + vz * t) < 2.1 && f > 1.2) || (f > 0.6 && f < 4.6 && abs(s) < 2.2)) limit = min(limit, sqrt(max(0, 2 * 2 * (f - 3.2))));
     }
-    const red = sqrt(2 * 1.9 * max(0, this.light(c.x, c.y, c.z, dx, dz, c.v) - long - 1.3)); if (red < 1 && c.v < 0.3) c.wait = min(c.wait, 7);
+    const red = sqrt(2 * 1.9 * max(0, this.light(c.x, c.y, c.z, dx, dz, c.v, c.route, c.i) - long - 1.3)); if (red < 1 && c.v < 0.3) c.wait = min(c.wait, 7);
     if (c.wait < 8) limit = min(limit, sqrt(2 * 1.9 * max(0, this.crossing(c.x, c.y, c.z, dx, dz) - long - 1.7)));
     // Try some lines beside the route and take the one with the fewest obstacles.
-    let best = Infinity, aim = 0; const room = here.room, polite = c.free > 0 ? 0.35 : 0;
-    for (const k of [0, 0.35, -0.5, 0.75, -1, -1.5, -2.1, -2.7]) {
-      if (!walk && (k > 0.4 || k < -room - 0.7)) continue; let cost = abs(k - polite) * 0.35 + abs(k - c.shift) * 0.3 + (k < -room ? 0.7 : 0);
+    let best = Infinity, aim = 0; const room = here.room, polite = c.free > 0 ? 0.35 : 0, lane = this.beside(c.x, c.y, c.z, dx, dz, c.route, c.i);
+    for (const o of [0, 0.35, -0.5, 0.75, -1, -1.5, -2.1, -2.7]) {
+      if (!walk && (o > 0.4 || o < -room - 0.7)) continue; const k = o + lane; let cost = abs(o - polite) * 0.35 + abs(k - c.shift) * 0.3 + (o < -room ? 0.7 : 0);
       for (const [f, s, need, along, across] of way) {
         const time = clamp(f / max(0.6, c.v - along), 0, 2.5), gap = abs(s + across * time * 0.7 - (k - c.shift)); if (gap < need) cost += (3.2 - min(2.4, f / reach * 2.4)) * (1.15 - gap / need * 0.6) * (along < -1.5 && k < 0 ? 1.4 : 1);
       }
@@ -291,7 +297,7 @@ export class Cyclists {
     while ((t > len || tip()) && c.i < route.length - 3) { c.i++; a = route[c.i]; b = route[c.i + 1]; len = max(0.01, hypot(b.x - a.x, b.z - a.z)); ux = (b.x - a.x) / len; uz = (b.z - a.z) / len; t = (c.x - a.x) * ux + (c.z - a.z) * uz; }
     if (c.i >= route.length - 3 && !c.lead && this.far(c.x, c.z, HIDE)) { this.leave(c); return; } // no way on
     const s0 = a.s + clamp(t, 0, len);
-    c.free = max(0, c.free - dt); if ((this.frame + c.tick) % 3 === 0) this.scan(c, cars, walkers);
+    c.free = max(0, c.free - dt); c.past = max(0, c.past - dt); if ((this.frame + c.tick) % 3 === 0) this.scan(c, cars, walkers);
     c.shift += clamp(c.aim - c.shift, -dt * (0.35 + c.v * 0.32), dt * (0.35 + c.v * 0.32));
 
     // How fast: the street, the corners ahead, whoever is in the way, the child behind.

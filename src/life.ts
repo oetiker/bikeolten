@@ -84,7 +84,7 @@ export class Life {
     this.people = new People(world, this.walkers.map(w => w.pace)); this.group.add(this.people.group); for (const w of this.people.all) w.x = w.z = 1e4;
     this.crossing = new Crossing(world, streets, this.people, this.cars, this.giveway, r => LANES.has(r.k), rnd);
     this.signals = new Signals(world, this.cars, this.giveway, this.cars.map((_, n) => this.traffic.size(n).L / 2), k => LANES.has(k)); this.signals.lane = (x, y, z) => this.crossing.lane(x, y, z); this.crossing.signals = this.signals; this.group.add(this.signals.group);
-    this.cyclists = new Cyclists(streets); this.cyclists.light = this.signals.ahead; this.cyclists.crossing = this.crossing.ahead; this.people.lane = (x, y, z) => this.crossing.lane(x, y, z); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
+    this.cyclists = new Cyclists(streets); this.cyclists.light = this.signals.ahead; this.cyclists.beside = this.signals.beside; this.cyclists.crossing = this.crossing.ahead; this.people.lane = (x, y, z) => this.crossing.lane(x, y, z); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
     const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this.swans = new Fleet(model(piece(new THREE.SphereGeometry(0.3, 12, 8).scale(0.75, 0.6, 1.35), 0xf6f5ef, 0, 0.12), piece(tube(0.045, 0.06, 0.55), 0xf6f5ef, 0, 0.45, 0.36, 0.2),
       piece(new THREE.SphereGeometry(0.08, 8, 6), 0xf6f5ef, 0, 0.74, 0.45), piece(new THREE.ConeGeometry(0.03, 0.13, 6), 0xe07a1f, 0, 0.72, 0.56, Math.PI / 2)), SWANS, null, cloth);

@@ -86,7 +86,7 @@ def smooth(v, n=4):
 
 
 def approach(out, stop, junction):
-    x, z, dx, dz, *_, turns = stop; hit = snap(x, z, dx, dz)
+    x, z, dx, dz, turns = *stop[:4], stop[6]; hit = snap(x, z, dx, dz)
     if not hit or not asphalt(hit[1] - dx * 3 - dz * 2, hit[2] - dz * 3 + dx * 2): return
     r, half, oneway = hit[0], hit[5], bool(hit[0].get("o")); line = back(hit, BACK + 15); lanes = [t for t in turns.split("|")] if turns else [""]
     if len(line) < 6: return
