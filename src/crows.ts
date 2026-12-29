@@ -129,9 +129,8 @@ export class Crows {
       if (from >= 0 && !gone.has(id[a]) && !tile.buildings[id[a]]?.[5]) for (let n = 0; n < min(3, 1 + floor(best / 5)); n++) { const t = 0.04 + rnd() * 0.92; seat(X(from) + (X(to) - X(from)) * t, Y(from) + (Y(to) - Y(from)) * t, Z(from) + (Z(to) - Z(from)) * t, Kind.Roof); }
       yield* pace.rest();
     }
-    const { lamp = [], bin = [], bench = [], signal = [] } = tile.objects;
+    const { lamp = [], bin = [], bench = [] } = tile.objects;
     for (const [x, y, z, a = 0] of lamp) seat(x - sin(a) * 0.3, y + 6.05, z + cos(a) * 0.3, Kind.Lamp);
-    for (const [x, y, z] of signal) seat(x, y + 3.225, z, Kind.Lamp);
     for (const [x, y, z] of bin) seat(x + 0.2, y + 0.95, z, Kind.Low);
     for (const [x, y, z, a = 0] of bench) { const u = rnd() * 1.4 - 0.7; seat(x + cos(a) * u + sin(a) * 0.27, y + 0.94, z + sin(a) * u - cos(a) * 0.27, Kind.Low); }
     for (const d of world.data.decks) if (d.k === 'road') for (const l of d.open) for (let i = 0; i + 3 < l.length; i += 2) {

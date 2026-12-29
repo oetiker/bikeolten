@@ -90,6 +90,11 @@ The Friedenskirche reaches 9 m over the edge of today's area; `OVER_EDGE` in `bu
 black on white elsewhere). Places and names are in `src/town-signs.json`, written by `tools/town_signs.py <folder of the whole world>`; its table lists the crossings.
 In the published area stand two, at Baslerstrasse and Amthausquai. The names come from OpenStreetMap, the spots beside the roadway are found by rule, not surveyed.
 
+## Traffic lights
+`src/signals.ts` runs the lights: cars, cyclists and people on foot obey them, whoever plays gets a friendly remark for riding over red. `src/signals.json`, written by
+`tools/signals.py` from `data/raw/osm/area.json`, holds the installations (stop lines, crossings, green times); no world build is needed. Places come from OpenStreetMap, the times are invented,
+arms and arrow plates at City-Kreuzung and Postkreuzung follow photographs. The state follows from the clock of the game alone. The posts find the kerb themselves.
+
 ## Link below the station Hammer
 
 The Stadtteilverbindung Hammer is still being built in reality; the game shows it finished. `src/hammer-plan.json` holds the numbers read from plans and pictures of the project, `tools/hammer.py` gives them to the

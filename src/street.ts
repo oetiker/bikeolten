@@ -316,7 +316,6 @@ export class Street implements Layer {
       bin: [pool(model(piece(tube(0.22, 0.2, 0.9), 0x4d5357, 0, 0.45), piece(tube(0.24, 0.24, 0.06), 0x2e3336, 0, 0.92)), true)],
       post: [pool(model(piece(box(0.55, 0.75, 0.4), 0xf2c200, 0, 1.15), piece(box(0.1, 0.8, 0.1), 0x555555, 0, 0.4)), true)],
       bus: [pool(model(piece(tube(0.04, 0.04, 2.7), 0x70777a, 0, 1.35), piece(box(0.06, 0.5, 0.5), 0x2c5aa0, 0, 2.6)), true)],
-      signal: [pool(model(piece(tube(0.06, 0.06, 3), 0x4a4f52, 0, 1.5), piece(box(0.25, 0.85, 0.28), 0x1c1f21, 0, 2.8), piece(new THREE.SphereGeometry(0.09, 8, 6), 0x30ff70, 0.12, 2.52)), true)],
       rack: [pool(model(...parked), true)],
       sleeper: [pool(piece(box(0.24, 0.12, 2.5), 0x6f655a), false)],
       mast: [pool(model(piece(box(0.18, 7, 0.18), 0x7e8a86, 0, 3.5, 2.6), piece(box(0.08, 0.08, 2.9), 0x7e8a86, 0, 6.1, 1.3)), true)],

@@ -82,6 +82,8 @@ export class Cyclists {
   onBell: (distance: number) => void = () => {};
   /** Metres until somebody on foot crosses or waits at a zebra, see crossing.ts. */
   crossing: (x: number, y: number, z: number, dx: number, dz: number) => number = () => Infinity;
+  /** Metres until a stop line at a red light, see signals.ts. */
+  light: (x: number, y: number, z: number, dx: number, dz: number, v: number) => number = () => Infinity;
   private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0;
   private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private world: World;
   private levels: { data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.InstancedBufferGeometry; n: number }[] = [];
@@ -260,6 +262,7 @@ export class Cyclists {
       const vx = o.dx * o.speed - dx * c.v, vz = o.dz * o.speed - dz * c.v, v2 = vx * vx + vz * vz, t = v2 > 0.1 ? -(rx * vx + rz * vz) / v2 : -1;
       if ((t > 0 && t < 2.4 && hypot(rx + vx * t, rz + vz * t) < 2.1 && f > 1.2) || (f > 0.6 && f < 4.6 && abs(s) < 2.2)) limit = min(limit, sqrt(max(0, 2 * 2 * (f - 3.2))));
     }
+    const red = sqrt(2 * 1.9 * max(0, this.light(c.x, c.y, c.z, dx, dz, c.v) - long - 1.3)); if (red < 1 && c.v < 0.3) c.wait = min(c.wait, 7);
     if (c.wait < 8) limit = min(limit, sqrt(2 * 1.9 * max(0, this.crossing(c.x, c.y, c.z, dx, dz) - long - 1.7)));
     // Try some lines beside the route and take the one with the fewest obstacles.
     let best = Infinity, aim = 0; const room = here.room, polite = c.free > 0 ? 0.35 : 0;
@@ -275,7 +278,7 @@ export class Cyclists {
     }
     // Whoever stands in front of somebody goes round them at walking pace, if there is a way beside the route.
     if (limit < 0.8 && !cars.some(o => abs(o.x - c.x) < 9 && abs(o.z - c.z) < 9 && abs((o.y ?? c.y) - c.y) < 2.5) && abs(aim - c.shift) < 0.6 && !way.some(([f, s, , along]) => f < 0.45 && f > -0.3 && abs(s) < 0.5 && along < 0.5) && way.every(([f, s, , along]) => along > 0.5 || f < 0.2 || f > 3 || abs(s - (aim - c.shift)) > 0.62)) limit = 0.8;
-    c.aim = aim; c.limit = limit;
+    c.aim = aim; c.limit = min(limit, red);
   }
 
   private ride(c: Rider, dt: number, cars: Moving[], walkers: Spot[]) {

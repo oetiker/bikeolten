@@ -43,12 +43,14 @@ interface Pair { i: number; j: number; on: boolean; merge: number; a0: number; a
 export class GiveWay {
   /** How fast each car may go for the sake of the others. */
   readonly cap: Float32Array;
+  /** Where a car has to wait before a red light, metres along its lane: nobody lets it go first at what comes after that. */
+  readonly halt: Float32Array;
   private paths: Path[]; private pairs: Pair[] = []; private frame = 0; private spot: Place = { x: 0, y: 0, z: 0 };
   // For whom each car waits, in which pair, and whether that one stands in its way or only goes first; how long it has stood; where its front has to stop.
   private by: Int32Array; private pair: (Pair | null)[]; private body: Uint8Array; private stood: Float32Array; private stop: Float32Array; private next: Float32Array;
 
   constructor(private cars: Mover[], sizes: Size[]) {
-    const n = cars.length; this.paths = sizes.map(s => new Path(s)); this.cap = new Float32Array(n); this.by = new Int32Array(n); this.pair = Array(n).fill(null); this.body = new Uint8Array(n);
+    const n = cars.length; this.paths = sizes.map(s => new Path(s)); this.cap = new Float32Array(n); this.halt = new Float32Array(n).fill(1e9); this.by = new Int32Array(n); this.pair = Array(n).fill(null); this.body = new Uint8Array(n);
     this.stood = new Float32Array(n); this.stop = new Float32Array(n).fill(1e9); this.next = new Float32Array(n);
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) this.pairs.push({ i, j, on: false, merge: 0, a0: 0, a1: 0, b0: 0, b1: 0, first: -1, keep: 0, ghost: -1, past: 0 });
   }
@@ -126,6 +128,7 @@ export class GiveWay {
   private settle(p: Pair) {
     const { cars, paths, stood, stop } = this, a = cars[p.i], b = cars[p.j], ha = paths[p.i].half, hb = paths[p.j].half;
     const da = p.a0 - a.lane.s - ha, db = p.b0 - b.lane.s - hb, ina = da < -0.7, inb = db < -0.7; // how far to the place, and who is there already
+    const ra = this.halt[p.i] < p.a0 + 1 && !ina, rb = this.halt[p.j] < p.b0 + 1 && !inb; if (ra !== rb) { p.first = ra ? 1 : 0; return; }
     if (p.keep > 0 && p.first >= 0) return;
     if (ina && inb) { if (p.first < 0) p.first = da < db ? 0 : 1; return; }
     if (ina || inb) { p.first = ina ? 0 : 1; return; }

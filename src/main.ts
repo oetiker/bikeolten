@@ -166,6 +166,7 @@ async function main() {
     else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Olten wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
     else if (edge <= 0) { edge = 5; ui.toast('Hier hört unser Olten auf', 'Bitte wenden, hinter dir gibt es noch viel zu entdecken.', 3.5); }
   };
+  life.signals.onRemark = (title, text) => { if (playing) ui.toast(title, text, 4); };
   life.onGreet = (text, at) => ui.bubble(text, at);
   life.cyclists.onBell = distance => sound.answer(distance);
   crows.folk = life.folk; crows.onCaw = (distance, side, rook, times) => sound.caw(distance, side, rook, times);

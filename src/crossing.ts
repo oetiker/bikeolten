@@ -7,6 +7,7 @@
 import type { GiveWay, Mover } from './giveway';
 import { Follower, type Net, type Scout, type Streets } from './net';
 import type { People } from './people';
+import type { Signals, Walk } from './signals';
 import type { Road, World } from './world';
 
 const { hypot, abs, min, max, floor, ceil, sqrt, sign } = Math;
@@ -25,7 +26,9 @@ interface Turn { from: Road; at: number; way: number; road: Road; i: number; dir
 /** What a piece of a way is: beside the carriageway (0), over it (1), over it at a zebra (2). */
 type Hop = 0 | 1 | 2;
 /** A way off the line: points [x, y, z, ...]; `hop` says which pieces lie on the carriageway, `zebra` whether one of them is at a zebra. Afterwards the walker goes on at `after` on the side `side`; whoever gives up goes back to `before`. */
-interface Act { path: number[]; hop: Hop[]; k: number; wait: number; going: boolean; zebra: boolean; after: Follower; side: number; before: Follower }
+interface Act { path: number[]; hop: Hop[]; k: number; wait: number; going: boolean; zebra: boolean; after: Follower; side: number; before: Follower;
+  /** The lights of the crossing, looked up for piece `at`. */
+  lamp?: { at: number; w: Walk | null } }
 
 /** What a walker intends. It stands between the walker and the net of streets, so that a turn is known before it comes. */
 export class Plan {
@@ -65,6 +68,7 @@ export class Crossing {
   /** What happened, for the tests. */
   readonly count = { hops: 0, zebra: 0, links: 0, gaveUp: 0, turned: 0, detours: 0 };
   private x0 = 1e9; private z0 = 1e9; private nx = 0; private first: Int32Array; private list: Int32Array;
+  signals: Signals | null = null;
   private active: { act: Act; w: Person }[] = []; private bikes: readonly Bike[] = [];
   private me = { x: 1e9, y: 0, z: 0, dx: 0, dz: 0, v: 0 };
 
@@ -292,11 +296,11 @@ export class Crossing {
     if (over && !act.going) {
       plan.pace = 0;
       // Stop, look left and right, and wait until it is free.
-      act.wait += dt; w.face = Math.atan2(dx, dz); w.seek = LOOKS[floor(act.wait / 0.55) % 4] || 0.01; const old = w.old || w.child || w.pram;
+      act.wait += dt; if (act.lamp?.at !== k) act.lamp = { at: k, w: this.signals?.walk(w.x, w.z, tx, tz) ?? null }; const lamp = act.lamp.w; w.face = Math.atan2(dx, dz); w.seek = LOOKS[floor(act.wait / 0.55) % 4] || 0.01; const old = w.old || w.child || w.pram;
       this.active.push({ act, w }); const kx = path[n - 3], kz = path[n - 1], away = hypot(kx - w.x, kz - w.z);
       if (near < 1.7) this.aside(w, dt); else if (away > 0.05) { const g = min(1, 0.9 * dt / away); w.x += (kx - w.x) * g; w.z += (kz - w.z) * g; }
-      if (act.wait > (old ? 1.7 : 1.1) && this.clear(w, act, pace, tx, tz)) { act.going = true; act.wait = 0; }
-      else if (act.wait > PATIENCE + (w.seed * 6) && !hop.some((h, i) => h && i < k)) { // back to where it came from, and along the street
+      if (act.wait > (old ? 1.7 : 1.1) && (!lamp || this.signals!.free(lamp, hypot(tx - w.x, tz - w.z) / this.brisk(pace), k > 0 && hop[k - 1] === 0 && hop.some((h, i) => h && i < k))) && this.clear(w, act, pace, tx, tz)) { act.going = true; act.wait = 0; }
+      else if (act.wait > PATIENCE + (w.seed * 6) + (lamp ? lamp.at.cycle : 0) && !hop.some((h, i) => h && i < k)) { // back to where it came from, and along the street
         this.count.gaveUp++; const back: number[] = []; for (let i = k * 3; i >= 3; i -= 3) back.push(path[i], path[i + 1], path[i + 2]); const p = path.slice(0, 3);
         plan.act = { path: [w.x, w.level, w.z, ...back, ...p], hop: Array(back.length / 3 + 1).fill(0), k: 0, wait: 0, going: false, zebra: false, after: flip(act.before), side: -walker.side, before: act.before }; plan.rest = 25;
       }
@@ -344,7 +348,7 @@ export class Crossing {
   brake(i: number): number {
     const c = this.cars[i]; let v = 99;
     for (const { act, w } of this.active) {
-      if (!act.hop[act.k] || abs(w.x - c.x) > 45 || abs(w.z - c.z) > 45 || abs(w.level - c.y) > 2.5 || (!act.going && (act.hop[act.k] !== 2 || c.calm < 0))) continue;
+      if (!act.hop[act.k] || abs(w.x - c.x) > 45 || abs(w.z - c.z) > 45 || abs(w.level - c.y) > 2.5 || (!act.going && (act.hop[act.k] !== 2 || c.calm < 0 || act.lamp?.w))) continue;
       const n = act.k * 3 + 3, d = this.giveway.before(i, w.x, w.z, act.path[n], act.path[n + 2], 40); if (d < 0 || d === Infinity) continue;
       if (!act.going && d < c.speed * c.speed / 9) continue; // too late to stop for somebody who only waits
       v = min(v, sqrt(2 * 3 * max(0, d - 1.6)));
@@ -355,7 +359,7 @@ export class Crossing {
   /** Metres until a cyclist comes to somebody who crosses, or waits at a zebra. */
   readonly ahead = (x: number, y: number, z: number, dx: number, dz: number): number => {
     let d = Infinity;
-    for (const { act, w } of this.active) if ((act.going || act.hop[act.k] === 2) && abs(w.x - x) < 22 && abs(w.z - z) < 22 && abs(w.level - y) < 2.5) { const n = act.k * 3 + 3; if (act.hop[act.k]) d = min(d, this.meets(x, z, dx, dz, w.x, w.z, act.path[n], act.path[n + 2], 0.7)); }
+    for (const { act, w } of this.active) if ((act.going || (act.hop[act.k] === 2 && !act.lamp?.w)) && abs(w.x - x) < 22 && abs(w.z - z) < 22 && abs(w.level - y) < 2.5) { const n = act.k * 3 + 3; if (act.hop[act.k]) d = min(d, this.meets(x, z, dx, dz, w.x, w.z, act.path[n], act.path[n + 2], 0.7)); }
     return d;
   };
 }
