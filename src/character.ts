@@ -71,7 +71,7 @@ export class Character {
       this.halt -= dt; c = { ...c, pedal: 0, brake: 1, hop: false, sprint: false };
       if (this.riding && Math.abs(this.speed) <= SLOW && this.may('walk')) { this.getOff(); return; }
     }
-    if (this.state === 'walk' && this.jet.worn && (c.hop || c.hold) && !this.walker.airborne) this.jet.lift(); // with the pack on a jump becomes a flight, also when the key was pressed before the pack was ready
+    if (this.state === 'walk' && this.jet.worn && (c.hop || c.hold || (c.climb ?? 0) > 0) && !this.walker.airborne) this.jet.lift(); // with the pack on a jump becomes a flight, also when the key was pressed before the pack was ready
     this.body.update(dt, c); this.jet.tick(dt);
     const p = this.position, far = (o: THREE.Vector3) => Math.hypot(o.x - p.x, o.z - p.z); this.bike.show(this.riding || far(this.bike.position) < NEAR);
     for (const o of this.left.children) if (far(o.position) > NEAR) { this.left.remove(o); break; }

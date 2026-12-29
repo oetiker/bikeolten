@@ -24,18 +24,22 @@ export function press(el: HTMLElement, act: () => void) {
   el.onclick = () => { if (performance.now() - last > 600) act(); };
 }
 
-/** Way of the thumb from the middle to the full lock, in pixels. */
+/** Way of the thumb from the middle to the full lock and to the full brake, in pixels. */
 const REACH = 54;
-/** A tap: shorter than `tap` ms. Pressed again within `gap` ms it is a double tap. */
-const TWICE = { tap: 280, gap: 320 };
+/** Way ahead, in pixels: where it begins, where all the strength is reached, where the sprint begins and ends again; no further than `most` from the middle. */
+const AHEAD = { from: 10, full: 34, sprint: 64, calm: 52, most: 72 };
+/** Way of the right thumb up or down from the middle of its pad, in pixels. */
+const RISE = 56;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export class Input {
   private down = new Set<string>();
-  private steer = 0; private thumb: { id: number; middle: number } | null = null;
-  /** Fingers on the two large buttons. */
-  private feet = new Map<number, 'ride' | 'stop'>();
-  private sprint = false; private look = -1; /** How far the left thumb is pushed upwards: climbing without the right one. */ private push = 0; private thumbY = 0; private began = 0; private ended = 0; private tapped = false;
-  private hop = false; private high = -1;
+  /** Left thumb: where its pad has the middle, and how far it can be pulled back before the screen ends. */
+  private thumb: { id: number; x: number; y: number; low: number } | null = null;
+  private steer = 0; private pedal = 0; private brake = 0; private sprint = false; private look = -1;
+  /** Right thumb, only with the jetpack: up 1, down -1. */
+  private climb = 0;
+  private hop = false; private high = -1; private rising = -1;
   private padHop = false; private padAct = false;
   private show: () => void = () => {};
   onKey: (code: string) => void = () => {};
@@ -56,44 +60,45 @@ export class Input {
   }
 
   private thumbs() {
-    const $ = (id: string) => document.getElementById(id)!, zone = $('steer'), stick = $('stick'), knob = $('knob'), feet = $('feet'), ride = $('ride'), stop = $('stop'), hop = $('hop'), back = $('look');
+    const $ = (id: string) => document.getElementById(id)!, zone = $('steer'), stick = $('stick'), knob = $('knob'), pad = $('climb'), grip = $('grip'), hop = $('hop'), back = $('look');
     this.show = () => {
-      const on = [...this.feet.values()], going = on.includes('ride'); if (!going) this.sprint = false;
-      ride.classList.toggle('on', going); ride.classList.toggle('fast', this.sprint); stop.classList.toggle('on', on.includes('stop'));
-      stick.classList.toggle('on', this.thumb !== null); if (!this.thumb) { stick.style.transform = knob.style.transform = ''; this.steer = 0; }
+      if (!this.thumb) { stick.style.transform = knob.style.transform = ''; this.steer = this.pedal = this.brake = 0; this.sprint = false; }
+      if (this.rising < 0) { grip.style.transform = ''; this.climb = 0; }
+      stick.classList.toggle('on', this.thumb !== null); stick.classList.toggle('fast', this.sprint); stick.classList.toggle('stop', this.brake > 0); pad.classList.toggle('on', this.rising >= 0);
       page.classList.toggle('back', this.look >= 0);
     };
-    // Left thumb: the pad comes to where it lands and follows when it goes further than the full lock, so that the way back is always short.
+    // Left thumb, all four directions: the pad comes to where it lands and follows when it goes too far, so that the way back is always short.
     const move = (e: PointerEvent) => {
-      const t = this.thumb!, way = e.clientX - t.middle; if (Math.abs(way) > REACH) t.middle = e.clientX - Math.sign(way) * REACH;
-      const x = Math.max(-1, Math.min(1, (e.clientX - t.middle) / REACH)); this.steer = Math.sign(x) * Math.max(0, Math.abs(x) - 0.05) ** 1.35 / 0.95 ** 1.35;
-      knob.style.transform = `translateX(${x * (stick.clientWidth / 2 - 31)}px)`;
+      const t = this.thumb!; t.x = clamp(t.x, e.clientX - REACH, e.clientX + REACH); t.y = clamp(t.y, e.clientY - t.low, e.clientY + AHEAD.most);
+      const dx = e.clientX - t.x, up = t.y - e.clientY, x = Math.abs(dx) / REACH, dead = 0.05 + 0.1 * Math.min(1, Math.abs(up) / REACH); // nobody pushes quite straight ahead
+      this.steer = Math.sign(dx) * (Math.max(0, x - dead) / (1 - dead)) ** 1.35;
+      this.pedal = up > AHEAD.from ? clamp(0.3 + 0.7 * (up - AHEAD.from) / (AHEAD.full - AHEAD.from), 0.3, 1) : 0;
+      this.brake = -up > Math.max(12, Math.abs(dx) * 0.4) ? clamp((-up - 10) / (t.low - 10), 0.25, 1) : 0; // a thumb that steers sideways sinks a little
+      this.sprint = up > (this.sprint ? AHEAD.calm : AHEAD.sprint);
+      knob.style.transform = `translate(${dx}px, ${-up}px)`; this.show();
     };
     zone.onpointerdown = e => {
-      if (this.thumb) return; this.onTouch(); zone.setPointerCapture(e.pointerId); this.thumb = { id: e.pointerId, middle: e.clientX }; this.thumbY = e.clientY; this.push = 0;
-      stick.style.transform = ''; const r = stick.getBoundingClientRect(), z = zone.getBoundingClientRect(), hold = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-      stick.style.transform = `translate(${hold(e.clientX, z.left + r.width / 2 + 4, z.right - r.width / 2) - r.left - r.width / 2}px, ${hold(e.clientY, z.top + r.height / 2, z.bottom - r.height / 2 - 4) - r.top - r.height / 2}px)`;
-      move(e); this.show();
+      if (this.thumb) return; this.onTouch(); zone.setPointerCapture(e.pointerId); this.thumb = { id: e.pointerId, x: e.clientX, y: e.clientY, low: clamp(innerHeight - e.clientY - 10, 26, REACH) };
+      stick.style.transform = ''; const r = stick.getBoundingClientRect(), z = zone.getBoundingClientRect();
+      stick.style.transform = `translate(${clamp(e.clientX, z.left + r.width / 2 + 4, z.right - r.width / 2) - r.left - r.width / 2}px, ${clamp(e.clientY, z.top + r.height / 2, z.bottom - r.height / 2 - 4) - r.top - r.height / 2}px)`;
+      move(e);
     };
-    zone.onpointermove = e => { if (this.thumb?.id === e.pointerId) { move(e); this.push = (this.thumbY - e.clientY) / REACH; } };
-    // Right thumb: whoever rolls from one button to the other changes over, whoever slides off keeps the button.
-    const at = (e: PointerEvent) => within(ride, e) ? 'ride' : within(stop, e) ? 'stop' : undefined;
-    feet.onpointerdown = e => {
-      const on = at(e); if (!on) return; this.onTouch(); feet.setPointerCapture(e.pointerId); this.feet.set(e.pointerId, on);
-      if (on === 'ride') { const now = performance.now(); this.sprint = this.tapped && now - this.ended < TWICE.gap; this.began = now; }
+    zone.onpointermove = e => { if (this.thumb?.id === e.pointerId) move(e); };
+    // Right thumb, up and down: this pad stays where it is, so a tap on its upper end climbs at once.
+    const rise = (e: PointerEvent) => {
+      const r = pad.getBoundingClientRect(), v = clamp((r.top + r.height / 2 - e.clientY) / RISE, -1, 1), far = Math.abs(v);
+      this.climb = far > 0.18 ? Math.sign(v) * (0.35 + 0.65 * (far - 0.18) / 0.82) : 0; grip.style.transform = `translateY(${-v * RISE}px)`; this.show();
+    };
+    pad.onpointerdown = e => { if (this.rising >= 0) return; this.onTouch(); pad.setPointerCapture(e.pointerId); this.rising = e.pointerId; rise(e); };
+    pad.onpointermove = e => { if (this.rising === e.pointerId) rise(e); };
+    const lift = (e: PointerEvent) => {
+      if (this.thumb?.id === e.pointerId) this.thumb = null; if (this.rising === e.pointerId) this.rising = -1; if (this.look === e.pointerId) this.look = -1;
       this.show();
     };
-    feet.onpointermove = e => { const was = this.feet.get(e.pointerId), on = was && at(e); if (on && on !== was) { this.feet.set(e.pointerId, on); this.tapped = false; this.show(); } };
-    const lift = (e: PointerEvent) => {
-      if (this.thumb?.id === e.pointerId) { this.thumb = null; this.push = 0; }
-      if (this.feet.get(e.pointerId) === 'ride') { this.ended = performance.now(); this.tapped = !this.sprint && this.ended - this.began < TWICE.tap; }
-      if (this.look === e.pointerId) this.look = -1;
-      this.feet.delete(e.pointerId); this.show();
-    };
     back.onpointerdown = e => { back.setPointerCapture(e.pointerId); this.look = e.pointerId; this.show(); };
-    for (const el of [zone, feet, back]) { quiet(el); el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift); el.addEventListener('lostpointercapture', lift); }
+    for (const el of [zone, pad, back]) { quiet(el); el.addEventListener('pointerup', lift); el.addEventListener('pointercancel', lift); el.addEventListener('lostpointercapture', lift); }
     hop.onpointerdown = e => { this.high = e.pointerId; this.onTouch(); this.hop = true; hop.classList.add('on'); }; quiet(hop);
-    hop.onpointerup = hop.onpointerleave = hop.onpointercancel = () => { this.high = -1; this.push = 0; hop.classList.remove('on'); };
+    hop.onpointerup = hop.onpointerleave = hop.onpointercancel = () => { this.high = -1; hop.classList.remove('on'); };
     // Nothing stays pressed when the phone is turned, a call comes in or the page goes to the background.
     const all = () => this.release();
     document.addEventListener('visibilitychange', all); addEventListener('pagehide', all); matchMedia('(orientation: portrait)').addEventListener('change', all);
@@ -101,7 +106,7 @@ export class Input {
   }
 
   /** Lets go of everything the fingers hold; a finger that is still down has to be lifted first. */
-  release() { this.high = -1; this.push = 0; if (!this.thumb && !this.feet.size && this.look < 0) return; this.thumb = null; this.feet.clear(); this.look = -1; this.tapped = false; this.show(); }
+  release() { this.high = this.rising = this.look = -1; this.thumb = null; this.show(); }
 
   held(...codes: string[]) { return codes.some(c => this.down.has(c)); }
   /** Looking over the shoulder. */
@@ -109,15 +114,15 @@ export class Input {
 
   read(): Controls {
     const pad = navigator.getGamepads?.().find(p => p?.connected), axis = pad && Math.abs(pad.axes[0]) > 0.12 ? pad.axes[0] : 0;
-    const pushed = pad?.buttons[0]?.pressed ?? false, feet = [...this.feet.values()];
+    const pushed = pad?.buttons[0]?.pressed ?? false;
     if (pushed && !this.padHop) this.hop = true;
     this.padHop = pushed; const act = pad?.buttons[3]?.pressed ?? false; if (act && !this.padAct) this.onKey('KeyE'); this.padAct = act;
     const c: Controls = {
-      pedal: Math.max(this.held('KeyW', 'ArrowUp') || feet.includes('ride') ? 1 : 0, pad?.buttons[7]?.value ?? 0),
-      brake: Math.max(this.held('KeyS', 'ArrowDown') || feet.includes('stop') ? 1 : 0, pad?.buttons[6]?.value ?? 0),
+      pedal: Math.max(this.held('KeyW', 'ArrowUp') ? 1 : this.pedal, pad?.buttons[7]?.value ?? 0),
+      brake: Math.max(this.held('KeyS', 'ArrowDown') ? 1 : this.brake, pad?.buttons[6]?.value ?? 0),
       steer: Math.max(-1, Math.min(1, (this.held('KeyA', 'ArrowLeft') ? 1 : 0) - (this.held('KeyD', 'ArrowRight') ? 1 : 0) - this.steer - axis)),
       sprint: this.held('ShiftLeft', 'ShiftRight') || this.sprint || (pad?.buttons[1]?.pressed ?? false),
-      hop: this.hop, lift: this.push > 0.5, hold: this.held('Space') || this.high >= 0 || pushed,
+      hop: this.hop, climb: this.climb, level: this.brake > 0, hold: this.held('Space') || this.high >= 0 || pushed,
     };
     this.hop = false;
     return c;

@@ -11,7 +11,7 @@ import { quayStair } from './things';
 import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
-export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean; /** Left thumb pushed upwards: climb, once in the air. */ lift?: boolean; /** The key of the jump is held down. */ hold?: boolean }
+export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean; /** Pad of the right thumb, in the air: up 1, down -1. */ climb?: number; /** Braking in the air does not sink, there is the pad for it. */ level?: boolean; /** The key of the jump is held down. */ hold?: boolean }
 export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge' | 'wait';
 
 const GRAVITY = 12;

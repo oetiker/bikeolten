@@ -6,16 +6,16 @@ import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STORE = 'velo-olten-funde';
-const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'], ['E', 'absteigen, Velo nehmen. Beim Zementi-Schulhaus: Jetpack nehmen'],
+const JETPACK: [string, string] = ['Jetpack', 'hängt an der Nordwand des Zementi-Schulhauses, dort zu Fuss hingehen. 5 Minuten Flug über Olten und Trimbach, dann bringt er dich von selber zurück'];
+const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'], ['E', 'absteigen, Velo oder Jetpack nehmen'], JETPACK,
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['J', 'Jahreszeit'], ['F', 'Schnee'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
 /** On foot the same keys do other things. */
-const FOOT: Record<string, string> = { 'W / ↑': 'gehen', 'S / ↓': 'anhalten, rückwärts gehen', 'A D / ← →': 'drehen', Umschalt: 'rennen', Fahren: 'halten: gehen. Zweimal tippen und halten: rennen', Bremse: 'halten: anhalten, dann rückwärts gehen', Links: 'Daumen auflegen und seitwärts ziehen: drehen', B: 'klingeln, nur auf dem Velo', '🔔': 'klingeln, nur auf dem Velo' };
+const FOOT: Record<string, string> = { 'W / ↑': 'gehen', 'S / ↓': 'anhalten, rückwärts gehen', 'A D / ← →': 'drehen', Umschalt: 'rennen', Links: 'Daumen auflegen und ziehen. Nach vorne: gehen, ganz bis an den Rand: rennen. Zur Seite: drehen. Nach hinten: anhalten, dann rückwärts gehen', B: 'klingeln, nur auf dem Velo', '🔔': 'klingeln, nur auf dem Velo' };
 /** In the air. */
-const AIR: Record<string, string> = { 'W / ↑': 'vorwärts', 'S / ↓': 'bremsen, dann sinken', 'A D / ← →': 'lenken', Umschalt: 'schneller', Leertaste: 'halten: steigen', E: 'heimfliegen', Fahren: 'halten: vorwärts. Zweimal tippen und halten: schneller', Bremse: 'halten: bremsen, dann sinken', Links: 'seitwärts ziehen: lenken. Nach oben schieben: steigen', Hopp: 'halten: steigen', Absteigen: 'jederzeit: der Jetpack fliegt dich zum Zementi-Schulhaus zurück', B: 'klingeln, nur auf dem Velo', '🔔': 'klingeln, nur auf dem Velo' };
-const SKY: Record<string, string> = { Fahren: 'Vorwärts', Bremse: 'Sinken', Hopp: 'Steigen', Absteigen: 'Heimfliegen' };
-const LABEL: Record<string, string> = { Fahren: 'Gehen', Bremse: 'Stopp' };
-const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und seitwärts ziehen: lenken'], ['Fahren', 'halten: treten. Zweimal tippen und halten: aus dem Sattel, schneller'], ['Bremse', 'halten: bremsen, im Stand rückwärts'],
-  ['Hopp', 'hüpfen'], ['Absteigen', 'im Stand: weiter zu Fuss. «Velo nehmen» erscheint bei jedem Velo und Veloständer, «Jetpack nehmen» beim Zementi-Schulhaus'], ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
+const AIR: Record<string, string> = { 'W / ↑': 'vorwärts', 'S / ↓': 'bremsen, dann sinken', 'A D / ← →': 'lenken', Umschalt: 'schneller', Leertaste: 'halten: steigen', E: 'heimfliegen', Links: 'nach vorne: vorwärts, ganz bis an den Rand: schneller. Zur Seite: lenken. Nach hinten: bremsen', Hopp: 'nach oben: abheben und steigen. Nach unten: sinken und landen', Absteigen: 'jederzeit: der Jetpack fliegt dich zum Zementi-Schulhaus zurück', B: 'klingeln, nur auf dem Velo', '🔔': 'klingeln, nur auf dem Velo' };
+const SKY: Record<string, string> = { Hopp: 'Rechts', Absteigen: 'Heimfliegen' };
+const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und ziehen. Nach vorne: treten, ganz bis an den Rand: aus dem Sattel, schneller. Zur Seite: lenken. Nach hinten: bremsen, im Stand rückwärts'],
+  ['Hopp', 'hüpfen'], ['Absteigen', 'im Stand: weiter zu Fuss. «Velo nehmen» erscheint bei jedem Velo und Veloständer'], JETPACK, ['🔔', 'klingeln'], ['Karte', 'antippen öffnet sie gross'], ['☰', 'Ansicht, Blick zurück, Tageszeit, Jahreszeit, Schnee, Nebel, Ton, zurück auf die Strasse, Anzeigen weg']];
 
 export class Ui {
   readonly found = new Set<string>();
@@ -35,14 +35,14 @@ export class Ui {
   }
 
   private keys() {
-    $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => this.air ? [SKY[k] ?? k, AIR[k] ?? t] : this.foot ? [LABEL[k] ?? k, FOOT[k] ?? t] : [k, t]).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
+    $('keys').replaceChildren(...(touching() ? TOUCH : KEYS).map(([k, t]) => this.air ? [SKY[k] ?? k, AIR[k] ?? t] : this.foot ? [k, FOOT[k] ?? t] : [k, t]).map(([k, t]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = t; d.append(a, b); return d; }));
   }
 
   private foot = false; private air = false; private idle = 0; private shown = '';
   /** Texts and buttons for riding or for walking. */
   state(s: State) {
     this.foot = s !== 'ride'; this.air = s === 'fly'; document.body.classList.toggle('fly', this.air); this.idle = 0; document.body.classList.toggle('foot', this.foot); this.keys();
-    $('ride').textContent = this.air ? 'Vorwärts' : this.foot ? 'Gehen' : 'Fahren'; $('stop').textContent = this.air ? 'Sinken' : this.foot ? 'Stopp' : 'Bremse'; $('hop').textContent = this.air ? 'Steigen' : 'Hopp'; $('ways').textContent = this.air ? 'So fliegst du' : this.foot ? 'So gehst du' : 'So fährst du';
+    $('ways').textContent = this.air ? 'So fliegst du' : this.foot ? 'So gehst du' : 'So fährst du';
   }
 
   /** What the action key does here, as a button for the thumb or a hint with the key. Riding it shows up only when the bike stands or nearly so, with keys after a while. */
@@ -55,7 +55,7 @@ export class Ui {
   /** Clock of the jetpack in seconds, below 0 without one, and metres above the ground. */
   flight(left: number, height: number, auto: boolean) {
     const s = Math.ceil(left), text = left < 0 ? '' : auto && s < 300 ? 'Heimflug' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, high = height > 1 ? `${Math.round(height)} m hoch` : '', all = text + high; if (all === this.second) return; this.second = all;
-    $('clock').hidden = !text; $('clock').classList.toggle('late', s <= 60); $('clock').classList.toggle('last', s <= 10); $('time').textContent = text; $('high').textContent = high;
+    document.body.classList.toggle('pack', !!text); $('clock').hidden = !text; $('clock').classList.toggle('late', s <= 60); $('clock').classList.toggle('last', s <= 10); $('time').textContent = text; $('high').textContent = high;
   }
 
   /** The small functions of the touch controls. */

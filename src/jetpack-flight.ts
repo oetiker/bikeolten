@@ -128,13 +128,13 @@ export class Jetpack implements Body {
   }
 
   private fly(dt: number, c: Controls) {
-    const p = this.position, w = this.world, { v } = this, up = !!(c.lift || c.hold || c.hop), down = c.brake > 0.05, s = Math.sin(this.heading), k = Math.cos(this.heading), along = v.x * s + v.z * k, aside = v.x * k - v.z * s; this.pedalling = c.pedal > 0.05;
+    const p = this.position, w = this.world, { v } = this, pad = c.climb ?? 0, up = !!(c.hold || c.hop || pad > 0), brake = c.brake > 0.05, down = brake || pad < 0, s = Math.sin(this.heading), k = Math.cos(this.heading), along = v.x * s + v.z * k, aside = v.x * k - v.z * s; this.pedalling = c.pedal > 0.05;
     const floor = this.floor(p.x, p.z, p.y), height = p.y - floor, ground = w.coarse(p.x, p.z), room = CEILING - (p.y - Math.min(ground, w.terrain(p.x, p.z)));
     // The machine answers with a delay: thrust builds up, the way sideways is lost slowly, so that a curve is flown and not drawn.
-    const goal = down ? 0 : this.pedalling ? (c.sprint ? FAST : PACE) * c.pedal : 0, gain = goal > along ? 4.6 * clamp(1.25 - along / 22, 0.3, 1) : down ? 7.5 : 2.4 + along * 0.12, go = along + clamp(goal - along, -gain * dt, gain * dt), slip = aside * Math.exp(-dt * 1.9);
+    const goal = brake ? 0 : this.pedalling ? (c.sprint ? FAST : PACE) * c.pedal : 0, gain = goal > along ? 4.6 * clamp(1.25 - along / 22, 0.3, 1) : brake ? 7.5 : 2.4 + along * 0.12, go = along + clamp(goal - along, -gain * dt, gain * dt), slip = aside * Math.exp(-dt * 1.9);
     const rate = c.steer * lerp(1.7, 0.95, smoothstep(along, 2, FAST)); this.yaw = damp(this.yaw, rate, 4.2, dt); this.heading += this.yaw * dt;
     const slow = Math.hypot(v.x, v.z), sway = Math.sin(this.clock * 1.1) * 0.09 + Math.sin(this.clock * 0.63 + 1) * 0.07;
-    let rise = up ? UP * clamp(room / 12, -0.2, 1) : down && slow < 4 ? -lerp(SOFT, DOWN, smoothstep(height, 1.5, 9)) : -SAG + sway; if (!up && room < 0) rise = -1.5;
+    let rise = up ? UP * (pad > 0 ? pad : 1) * clamp(room / 12, -0.2, 1) : pad < 0 || brake && !c.level && slow < 4 ? -lerp(SOFT, DOWN, smoothstep(height, 1.5, 9)) * (pad < 0 ? -pad : 1) : -SAG + sway; if (!up && room < 0) rise = -1.5;
     if (!down && height < 1.1 && goal) rise = Math.max(rise, (1.1 - height) * 3); // forward close above the ground one follows it
     v.y += clamp(rise - v.y, -(down ? 6 : 4.5) * dt, 7.5 * dt); v.x = s * go + k * slip; v.z = k * go - s * slip;
     // The border is a soft wall.

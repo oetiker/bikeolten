@@ -173,7 +173,7 @@ async function main() {
     playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
-    else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen lenkt, rechts fährst und bremst du. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
+    else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen macht alles: nach vorne fahren, zur Seite lenken, nach hinten bremsen. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
@@ -182,7 +182,7 @@ async function main() {
     if (state === 'walk' && !explained && !jet.worn && !bike.airborne) { explained = true; ui.toast('Zu Fuss', touching() ? 'Dein Velo bleibt hier stehen. Auch in den Veloständern der Stadt kannst du eines nehmen.' : 'Dein Velo bleibt hier stehen. E nimmt es wieder, auch eines aus den Veloständern der Stadt.', 5); }
   };
   jet.onTell = what => {
-    if (what === 'taken') ui.toast('Jetpack', touching() ? (told5 ? '5 Minuten, los!' : 'Hopp halten: abheben und steigen, oder den linken Daumen nach oben schieben. Links lenkst du, rechts geht es vorwärts und nach unten. In 5 Minuten fliegt er von selber heim.') : told5 ? '5 Minuten, los!' : 'Leertaste halten: abheben und steigen. W vorwärts, Umschalt schneller, A und D lenken, S bremsen und sinken. In 5 Minuten fliegt er von selber heim, mit E schon früher.', told5 ? 2 : 9), told5 = true;
+    if (what === 'taken') ui.toast('Jetpack', touching() ? (told5 ? '5 Minuten, los!' : 'Der rechte Daumen hebt ab, steigt und sinkt. Der linke fliegt vorwärts, lenkt und bremst. In 5 Minuten fliegt er von selber heim.') : told5 ? '5 Minuten, los!' : 'Leertaste halten: abheben und steigen. W vorwärts, Umschalt schneller, A und D lenken, S bremsen und sinken. In 5 Minuten fliegt er von selber heim, mit E schon früher.', told5 ? 2 : 9), told5 = true;
     else if (what === 'home') ui.toast('Es geht heim', 'Der Jetpack fliegt zum Zementi-Schulhaus. Schau dich um!', 4);
     else if (what === 'late') ui.toast('Die 5 Minuten sind um', 'Der Jetpack fliegt dich zum Zementi-Schulhaus zurück.', 4.5);
     else if (what === 'free') ui.toast('Gelandet', 'Der Jetpack wird aufgetankt und ist gleich wieder bereit.', 3);
