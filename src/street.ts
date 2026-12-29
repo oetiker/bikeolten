@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { device, once } from './device';
 import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
-import { coveredBridge } from './landmarks';
 import { HILLSIDE, hausmatt, isHausmatt, mastsIn } from './portals';
 import { less } from './snow';
 import { concrete } from './tunnels';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
+import { coveredBridge } from './woodbridge';
 import type { Bridge, Deck, Road, World } from './world';
 
 const paint = (hex: number) => new THREE.Color(hex);

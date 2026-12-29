@@ -7,6 +7,7 @@ import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
 import { cut, patchFaces, type Point } from './tunnels';
+import { bankPieces, nearBank } from './woodbridge';
 import type { World } from './world';
 
 /** Cells of 2 m in a patch, in a tile, and samples in a row of a tile's heights (with one of rim before and two behind). */
@@ -141,10 +142,21 @@ export class Ground implements Layer {
     }
     const corners = (j: number, i: number) => [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]];
     const g = new THREE.BufferGeometry(), x0 = tile.x0 + c0 * 2 + 1, z0 = tile.z0 + r0 * 2 + 1;
-    if (world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
+    const bank = nearBank(x0, z0, x0 + w * 2, z0 + h * 2);
+    if (bank || world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
       const index: number[] = [], { cx, cz } = tile;
       for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) {
-        const left = world.bores.trim(t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz]));
+        const whole = t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz] as Point); let left = world.bores.trim(whole);
+        // At the Alte Brücke the ground has steps: its pieces there get their own heights.
+        const level = bank && i > 1 && j > 1 && i < n - 1 && j < m - 1 ? bankPieces(whole, (x, z) => { const u = (x - tile.x0) / 2 - 0.5, v = (z - tile.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), f = u - c, k = v - r, H0 = (r + 1) * GRID + c + 1, y = (e: number) => base + H[H0 + e] / 100;
+          return f + k < 1 ? y(0) + (y(1) - y(0)) * f + (y(GRID) - y(0)) * k : y(GRID + 1) + (y(GRID) - y(GRID + 1)) * (1 - f) + (y(1) - y(GRID + 1)) * (1 - k); }) : null;
+        if (level) {
+          left = level.beside;
+          for (const p of level.within) for (let k = 1; k + 1 < p.length; k++) {
+            const [a, b, c] = [p[0], p[k], p[k + 1]], e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], v = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...v) * Math.sign(v[1]) || 1;
+            for (const q of [a, b, c]) { index.push(n * m + more.length / 3); more.push(q[0] - cx, q[1], q[2] - cz); lean.push(v[0] / l, v[1] / l, v[2] / l); }
+          }
+        }
         if (!left) { index.push(...t); continue; }
         // Cut exactly at the outline of a tunnel portal: new corners keep height and slope of this triangle.
         const [a, b, c] = t.map(q => q * 3), bx = pos[b] - pos[a], bz = pos[b + 2] - pos[a + 2], ex = pos[c] - pos[a], ez = pos[c + 2] - pos[a + 2], det = bx * ez - bz * ex;

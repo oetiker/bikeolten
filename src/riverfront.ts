@@ -234,8 +234,8 @@ export class Riverfront extends FrontKit {
       this.main.quad([px - Math.cos(h) * k, py - k, pz - Math.sin(h) * k], [px + Math.cos(h) * k, py - k * 0.5, pz + Math.sin(h) * k], [px + Math.cos(h) * k, py + k, pz + Math.sin(h) * k], [px - Math.cos(h) * k, py + k * 0.6, pz - Math.sin(h) * k], mark(u.clone().lerp(w, this.rnd()).multiplyScalar(0.65 + 0.35 * (e + 1) / 2 + this.rnd() * 0.2), kind)); } };
     bush(27.1, 390.2, 21.6, 1.4, 1.5, 0x557030, 0x8a7a44); bush(23.6, 390.3, 11.6, 1.9, 1.9, 0x3f5f28, 0x6d8a36, 420, EVER); bush(21.6, 393.6, 12, 1.5, 1.7, 0x3f5f28, 0x6d8a36, 300, EVER); bush(19.8, 396, 12, 1.4, 1.9, 0x41622a, 0x78943c, 300, EVER);
     bush(15.6, 396, 66.2, 1.7, 2.2, 0x5b7a2e, 0x86a03c, 420); bush(16.1, 392.6, 64.4, 1.3, 1.8, 0x5b7a2e, 0x86a03c, 260); bush(16.3, 395.4, 56.2, 1.0, 0.7, 0x8c4a30, 0xa8683c, 160); bush(17.2, 395.6, 53.6, 1.0, 1, 0x8c4a30, 0x9a8a50, 160);
-    // The tall poplar at the bridge head.
-    const y0 = this.world.terrain(9.8, 86.5); this.main.box(9.8, y0 - 0.5, y0 + 9, 86.5, 1, 0, 0.3, 0.3, c(0x6b6156)); for (let i = 0; i < 9; i++) bush(9.8, y0 + 3.4 + i * 2.75, 86.5, [2, 2.7, 3, 3, 2.8, 2.5, 2, 1.4, 0.7][i], 2.3, 0x4c6b2c, 0x7c9340, 330);
+    // The tall poplar north of the bridge head; its place and its top (411 m) are those of the surface model.
+    const px = 14, pz = 81.4, y0 = this.world.terrain(px, pz); this.main.box(px, y0 - 0.5, y0 + 9, pz, 1, 0, 0.3, 0.3, c(0x6b6156)); for (let i = 0; i < 9; i++) bush(px, y0 + 2.7 + i * 2.06, pz, [1.8, 2.4, 2.7, 2.8, 2.6, 2.3, 1.8, 1.3, 0.7][i], 1.9, 0x4c6b2c, 0x7c9340, 330);
   }
 
   /** Device `safe`: the listed windows of the fronts without regular ones, as flat panes with a frame. */

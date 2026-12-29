@@ -5,6 +5,7 @@ import { BANK_RINGS, linkCave, linkCeiling, linkFloor, linkKeep, linkRoof, linkW
 import { Strips } from './kit';
 import { mouths } from './mouths';
 import { portalCeiling } from './portals';
+import { archCeiling } from './woodbridge';
 import { foldedMouth, underpass } from './portals-west';
 import { grain } from './surface';
 import { textures } from './textures';
@@ -130,7 +131,7 @@ export class Bores {
 
   /** The lowest ceiling above a point at height y. */
   ceiling(x: number, z: number, y: number): number {
-    const under = portalCeiling(x, z, y); if (under < Infinity) return under;
+    const under = Math.min(portalCeiling(x, z, y), archCeiling(x, z, y)); if (under < Infinity) return under;
     if (this.link) { const h = linkCeiling(x, z, y); if (h !== null) return h; }
     if (!this.near(x, z)) return Infinity;
     const q = this.inside(x, z, y, 1.2, 0); if (q) return q.y + clear(q.t, q.s, Math.max(-q.left, Math.min(q.right, q.v)), q.left, q.right, q.y);

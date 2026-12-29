@@ -9,6 +9,7 @@ import { Bores, type Tunnel } from './tunnels';
 import { portalWall } from './portals';
 import { linkDepth } from './hammer';
 import { terrace, terraceWall } from './school-terrace';
+import { bankLevel, bridgeTile, bridgeWall } from './woodbridge';
 export interface Road {
   k: string; n: string; w: number; o: number; b: number; l: number; c: number; p: number[];
   /** Width at every point of `p`; `w` is the usual one. */
@@ -186,7 +187,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -196,13 +197,16 @@ export class World {
   }
 
   terrain(x: number, z: number): number {
-    const pad = this.bores.ground(x, z); if (pad !== null) return pad;
+    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? this.surveyed(x, z);
+  }
+  /** The ground between the surveyed heights, without what is corrected at tunnels and at the Alte Brücke. */
+  surveyed = (x: number, z: number): number => {
     const t = this.tile(x, z); if (t) return this.fine(t, x, z);
     // The rim of a neighbour reaches one metre before and three behind its square.
     const a = x - Math.floor(x / TILE) * TILE, b = z - Math.floor(z / TILE) * TILE, dx = a < 3 ? -4 : a >= TILE - 1 ? 2 : 0, dz = b < 3 ? -4 : b >= TILE - 1 ? 2 : 0;
     if (dx || dz) { const n = (dx ? this.tile(x + dx, z) : undefined) ?? (dz ? this.tile(x, z + dz) : undefined) ?? (dx && dz ? this.tile(x + dx, z + dz) : undefined); if (n) return this.fine(n, x, z); }
     return this.coarse(x, z);
-  }
+  };
 
   /** The coarse surface; outside of it the hills. */
   coarse(x: number, z: number): number {
@@ -267,7 +271,7 @@ export class World {
 
   /** Whether something stands there; at height y inside a tunnel its walls count and not what is above. */
   blocked(x: number, z: number, y = Infinity): boolean {
-    const wall = portalWall(x, z, y) ?? terraceWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
+    const wall = portalWall(x, z, y) ?? terraceWall(x, z, y) ?? bridgeWall(x, z, y) ?? this.bores.wall(x, z, y); if (wall !== null) return wall;
     const t = this.tile(x, z); if (!t) return true;
     const c = Math.floor((x - t.x0) * 2), r = Math.floor((z - t.z0) * 2);
     return (t.solid[r * (BITS / 8) + (c >> 3)] >> (c & 7) & 1) === 1;
