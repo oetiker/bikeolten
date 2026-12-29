@@ -103,7 +103,7 @@ export class Crows {
         const track = on(rails, x, z, 0), arm = track ? 1.3 : 2.4; let green = 0, paved = 0, bare = 0, ok = true;
         for (const [a, b] of [[0, 0], [arm, 0], [-arm, 0], [0, arm], [0, -arm]]) {
           if (on(mask, x + a, z + b, 0)) bare++; else if (on(mask, x + a, z + b, 2)) green++; else if (on(mask, x + a, z + b, 1) || (track && on(rails, x + a, z + b, 0))) paved++;
-          if ((!track && on(rails, x + a, z + b, 0)) || world.inWater(x + a, z + b) || world.blocked(x + a, z + b) || world.deck(x + a, z + b) !== null || abs(world.terrain(x + a, z + b) - y) > (track ? 0.12 : 0.7)) { ok = false; break; }
+          if ((!track && on(rails, x + a, z + b, 0)) || world.soaked(x + a, z + b) || world.blocked(x + a, z + b) || world.deck(x + a, z + b) !== null || abs(world.terrain(x + a, z + b) - y) > (track ? 0.12 : 0.7)) { ok = false; break; }
         }
         if (!ok || green + paved + bare < 4 || !world.rideable(x, z, 8)) continue; const stone = paved + bare > 2, near = (list: number[], share: (half: number) => number) => {
           let way = 1e9; for (let q = 0; q < list.length; q += 5) { const ax = list[q], az = list[q + 1], bx = list[q + 2] - ax, bz = list[q + 3] - az, t = min(1, max(0, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz || 1))), d = hypot(x - ax - bx * t, z - az - bz * t) - share(list[q + 4]); if (d < way) way = d; } return way; };
@@ -192,7 +192,7 @@ export class Crows {
     }
     return null;
   }
-  private clear(x: number, z: number, paved = false) { const { world } = this; return !world.blocked(x, z) && (paved || !world.asphalt(x, z)) && !world.inWater(x, z) && !world.blocked(x + 0.3, z) && !world.blocked(x - 0.3, z) && !world.blocked(x, z + 0.3) && !world.blocked(x, z - 0.3); }
+  private clear(x: number, z: number, paved = false) { const { world } = this; return !world.blocked(x, z) && (paved || !world.asphalt(x, z)) && !world.soaked(x, z) && !world.blocked(x + 0.3, z) && !world.blocked(x - 0.3, z) && !world.blocked(x, z + 0.3) && !world.blocked(x, z - 0.3); }
 
   /** One square in every frame: birds come to the places that got near, and leave those far behind. */
   private populate(all: boolean) {

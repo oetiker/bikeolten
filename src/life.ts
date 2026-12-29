@@ -6,6 +6,7 @@ import { Cyclists } from './cyclists';
 import { GiveWay } from './giveway';
 import { model, piece, random, tube } from './kit';
 import { Asphalt, Lane, footing } from './lane';
+import { bath } from './badi-plan';
 import { Follower, Net, Stock, Streets, WALL, WATER, hash, type Scout } from './net';
 import { People, SEEN } from './people';
 import type { Layer, Tile } from './tile';
@@ -161,7 +162,7 @@ export class Life {
 
   private float(i: number, near: number) {
     const s = this.swim[i], a = this.rnd() * 6.283, d = Math.sqrt(this.rnd()) * SWIM.ring, x = this.was.x + Math.sin(a) * d, z = this.was.z + Math.cos(a) * d; s.x = s.z = 1e4;
-    if (this.far(x, z, near) && [-7, 0, 7].every(a => [-7, 0, 7].every(b => this.world.inWater(x + a, z + b))) && !this.swim.some(o => Math.hypot(o.x - x, o.z - z) < 18)) { s.x = x; s.z = z; }
+    if (this.far(x, z, near) && !bath(x, z) && [-7, 0, 7].every(a => [-7, 0, 7].every(b => this.world.inWater(x + a, z + b))) && !this.swim.some(o => Math.hypot(o.x - x, o.z - z) < 18)) { s.x = x; s.z = z; }
   }
 
   ring(at: THREE.Vector3) {

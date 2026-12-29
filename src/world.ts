@@ -2,6 +2,7 @@
 import { Border } from './border';
 import { guard } from './landmarks';
 import { guardStatue } from './toulouse';
+import { WADE, bath, bathFloor, guardBath } from './badi-plan';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
@@ -187,7 +188,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardBath(t, this.data.base); bridgeTile(t, this.surveyed); }
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -197,7 +198,7 @@ export class World {
   }
 
   terrain(x: number, z: number): number {
-    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? this.surveyed(x, z);
+    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? bathFloor(x, z) ?? this.surveyed(x, z);
   }
   /** The ground between the surveyed heights, without what is corrected at tunnels and at the Alte Brücke. */
   surveyed = (x: number, z: number): number => {
@@ -280,7 +281,10 @@ export class World {
   /** `y` where something at that height is in the link below the station Hammer, else Infinity. Cyclists and walkers there ask `blocked` with it. */
   depth(x: number, z: number, y: number): number { return this.bores.link ? linkDepth(x, z, y) : Infinity; }
 
-  inWater(x: number, z: number): boolean { return (this.wet(x, z) & 1) === 1; }
+  /** Water too deep to ride in; the bath knows its pools to a quarter of a metre. */
+  inWater(x: number, z: number): boolean { const k = bath(x, z); return k ? k > 1 && k !== WADE : (this.wet(x, z) & 1) === 1; }
+  /** Any water, also what the bike may ride through: nobody walks or drives there. */
+  soaked(x: number, z: number): boolean { return bath(x, z) === WADE || this.inWater(x, z); }
   /** Whether the ground is paved with cobbles there. */
   cobbled(x: number, z: number): boolean { return (this.wet(x, z) & 2) === 2; }
   private wet(x: number, z: number): number { const t = this.tile(x, z); return t ? t.wet[Math.floor(z - t.z0) * TILE + Math.floor(x - t.x0)] : 0; }

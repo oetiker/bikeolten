@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Sound } from './audio';
+import { Badi } from './badi';
 import { Bike } from './bike';
 import { Contact } from './contact';
 import { Crows } from './crows';
@@ -65,6 +66,7 @@ async function main() {
   const nature = new Nature(world), life = new Life(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, kerbs, nature, life.layer, ground.far, townSigns]);
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, life.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
+  const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
 
   if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // Phones draw only what is near, but the world knows all streets at once.
@@ -156,7 +158,8 @@ async function main() {
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
 
   bike.onEvent = (e, strength) => {
-    if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
+    if (e === 'splash' && badi.dive(bike)) { sound.splash(); sound.bump(3); }
+    else if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
     else if (e === 'crash') sound.bump(strength);
     else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1).replace('.', ',')} Sekunden in der Luft`, 1.8); }
     else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Olten wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
@@ -193,10 +196,13 @@ async function main() {
     const open = document.querySelector('dialog[open]') !== null;
     if (open) input.release();
     if (playing && !open && !away) {
-      bike.update(dt, input.read());
+      const wet = badi.under > 0; if (!wet) bike.update(dt, input.read());
+      const bath = badi.update(dt, bike, camera.position); if (bath === 'wade') sound.wade();
+      if (bath === 'out') { const { season, snow } = current(); snap = true; ui.toast('Platsch!', season === 'winter' || snow ? 'Brrr, Winterschwimmen! Zurück am Beckenrand.' : 'Das Becken ist tief. Tropfnass zurück am Beckenrand.', 3); }
       if (bike.isStuck) { ui.stuck(); bike.speed = 0; }
       for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - bike.position.x, f[4] - bike.position.z) < 3.4 && Math.abs(f[3] - bike.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
     }
+    else badi.update(0, bike, camera.position);
     if (!open && !away && life.update(dt, bike.position) && bumped <= 0 && playing) {
       bumped = 1.5; sound.bump(5); bike.speed *= -0.4; ui.toast('Hoppla!', 'Das war knapp.', 1.5);
     }
@@ -258,7 +264,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => (await import('./robot')).unreachable(world, bike.position.x, bike.position.z), world, tiles, bike, life, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

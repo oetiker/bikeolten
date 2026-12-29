@@ -46,6 +46,8 @@ export class Sound {
   }
   found() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 1.1, 0.12, i * 0.11, 'triangle')); }
   bump(strength: number) { this.tone(70, 0.18, Math.min(0.35, 0.06 * strength), 0, 'square'); }
+  /** Wheels in shallow water. */
+  wade() { for (let i = 0; i < 3; i++) this.tone(500 + Math.random() * 900, 0.09, 0.02, i * 0.04, 'triangle'); }
   splash() { for (let i = 0; i < 9; i++) this.tone(300 + Math.random() * 900, 0.2, 0.06, i * 0.03, 'triangle'); }
 
   update(dt: number, speed: number, coasting: boolean, train: number) {

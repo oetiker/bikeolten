@@ -51,7 +51,7 @@ export class Streets {
     if (abs(ey) > 0.6 + len * 0.17) f |= STEEP;
     for (let j = 0; j <= n; j++) {
       const x = ax + ex * j / n, z = az + ez * j / n;
-      if (world.blocked(x, z, world.depth(x, z, ay + ey * j / n)) || !world.inside(x, z, 40)) f |= WALL; if (world.inWater(x, z) && world.deck(x, z, ay + ey * j / n + 1) === null) f |= WATER;
+      if (world.blocked(x, z, world.depth(x, z, ay + ey * j / n)) || !world.inside(x, z, 40)) f |= WALL; if (world.soaked(x, z) && world.deck(x, z, ay + ey * j / n + 1) === null) f |= WATER;
     }
     this.flag[s] = f; if (f > KNOWN) for (const call of this.onClosed) call(s, f); return true;
   }
