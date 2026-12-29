@@ -3,6 +3,7 @@ import { device, once } from './device';
 import { Pace, Strips, box, model, occlude, piece, tube } from './kit';
 import { away } from './ground';
 import { HILLSIDE, hausmatt, isHausmatt, mastsIn } from './portals';
+import { covered, painted } from './markings';
 import { less } from './snow';
 import { concrete } from './tunnels';
 import { TILE, type Layer, type Tile } from './tile';
@@ -203,11 +204,12 @@ export class Street implements Layer {
       if (!r.o && r.l !== 1) for (const q of walk(r.p, 6, 1, near)) {
         if (holes.some(([x, z, d]) => Math.hypot(q[0] + q[3] * 1.5 - x, q[2] + q[4] * 1.5 - z) < d)) continue;
         let len = 3; while (len > 0 && world.bores.ceiling(q[0] + q[3] * len, q[2] + q[4] * len, q[1] + 0.5) < Infinity) len -= 0.1; // the line ends at the mouth
-        if (len > 0.5) dash(q, 0, len, 0.075, white);
+        if (len > 0.5 && !covered(q[0] + q[3] * 1.5, q[2] + q[4] * 1.5, false)) dash(q, 0, len, 0.075, white);
         yield* pace.rest();
       }
-      if (r.c) for (const side of [-1, 1]) for (const q of walk(r.p, 2.4, 1, near)) { if (!holes.some(([x, z, d]) => Math.hypot(q[0] - x, q[2] - z) < d)) dash(q, side * (local(r, q[0], q[2]) / 2 - 1.5), 1.2, 0.06, yellow); yield* pace.rest(); }
+      if (r.c) for (const side of [-1, 1]) for (const q of walk(r.p, 2.4, 1, near)) { if (!holes.some(([x, z, d]) => Math.hypot(q[0] - x, q[2] - z) < d) && !covered(q[0], q[2], true)) dash(q, side * (local(r, q[0], q[2]) / 2 - 1.5), 1.2, 0.06, yellow); yield* pace.rest(); }
     }
+    const lay = painted(tile, (c, color) => draw(s, c, world.terrain(c[0][0], c[0][1]), color)); while (!lay.next().done) yield* pace.rest();
     for (const [x, y, z, a, w] of tile.objects.zebra ?? []) {
       const dx = Math.cos(a), dz = Math.sin(a), stripes: number[][][] = [];
       for (let t = -w / 2 + 0.5; t < w / 2 - 0.2; t += 1) stripes.push(corners([x - dx * 1.7, y, z - dz * 1.7, dx, dz], t, 3.4, 0.25));

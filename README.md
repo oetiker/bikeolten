@@ -99,6 +99,9 @@ In the published area stand two, at Baslerstrasse and Amthausquai. The names com
 `tools/signals.py` from `data/raw/osm/area.json`, holds the installations (stop lines, crossings, green times); no world build is needed. Places come from OpenStreetMap, the times are invented,
 arms and arrow plates at City-Kreuzung and Postkreuzung follow photographs. The state follows from the clock of the game alone. The posts find the kerb themselves.
 
+`src/markings.ts` paints the junctions with lights: stop lines, lanes, arrows, names of places, red surfaces for bicycles. `src/markings.json` is written by `.venv/bin/python tools/markings.py`
+from `src/signals.json` and the finished world (a few seconds, no world build). Run it after `tools/signals.py`, and whenever streets, kerbs or zebras of the world change.
+
 ## Link below the station Hammer
 
 The Stadtteilverbindung Hammer is still being built in reality; the game shows it finished. `src/hammer-plan.json` holds the numbers read from plans and pictures of the project, `tools/hammer.py` gives them to the

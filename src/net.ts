@@ -95,6 +95,15 @@ export class Streets {
     return true;
   }
 
+  /** Whether a place at height `y` lies in one of the streets that `kind` names, or up to `more` metres beside it. */
+  within(x: number, z: number, y: number, kind: (r: Road) => boolean, more: number) {
+    for (const list of this.around(x, z, 24)) for (const s of list) {
+      const { r, i } = this.at(s), { p } = r, k = i * 3; if (r.t || !kind(r) || min(p[k], p[k + 3]) - 14 > x || max(p[k], p[k + 3]) + 14 < x || min(p[k + 2], p[k + 5]) - 14 > z || max(p[k + 2], p[k + 5]) + 14 < z || abs(p[k + 1] - y) > 2.5) continue;
+      const dx = p[k + 3] - p[k], dz = p[k + 5] - p[k + 2], t = max(0, min(1, ((x - p[k]) * dx + (z - p[k + 2]) * dz) / (dx * dx + dz * dz || 1))); if (hypot(p[k] + dx * t - x, p[k + 2] + dz * t - z) < (r.wide[i] * (1 - t) + r.wide[i + 1] * t) / 2 + more) return true;
+    }
+    return false;
+  }
+
   /** How much of a town it is there, 0 to 1: 40 houses or more in a square count as town. */
   urban(x: number, z: number) { return min(1, (this.world.tile(x, z)?.buildings.length ?? 0) / 40); }
 }

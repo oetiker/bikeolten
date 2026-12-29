@@ -7,6 +7,7 @@ import { GiveWay } from './giveway';
 import { model, piece, random, tube } from './kit';
 import { Asphalt, Lane, footing } from './lane';
 import { bath } from './badi-plan';
+import { bays } from './bays';
 import { Follower, Net, Stock, Streets, WALL, WATER, hash, type Scout } from './net';
 import { People, SEEN } from './people';
 import { Signals } from './signals';
@@ -45,6 +46,8 @@ const FEET: Record<string, number> = { pedestrian: 0.024, living_street: 0.014, 
 const foot = (r: Road) => square(r) ? FEET.pedestrian : FEET[r.k] ?? 0, walk = (r: Road, urban: number) => foot(r) * Math.max(0.1, urban), LANES = new Set(Object.keys(CARS_ON));
 /** Squares where people meet although cars may cross them, like the Klosterplatz. */
 const square = (r: Road) => r.k === 'living_street' && /platz$/i.test(r.n ?? '');
+/** Streets where cars drive among the people; the squares are left to those. */
+const rolls = (r: Road) => (r.k === 'living_street' || r.k === 'service') && !square(r);
 /** Groups that stand and talk. */
 const talk = (r: Road, urban: number) => (square(r) ? 0.07 : r.w > 4 || LANES.has(r.k) ? { pedestrian: 0.045, living_street: 0.007, residential: 0.0007 }[r.k] ?? 0 : 0) * urban;
 
@@ -149,16 +152,27 @@ export class Life {
     }
   }
 
-  /** Puts a group at the edge of a street, at one of the places where people meet. */
+  /** Whether wheels may come to a place: carriageways, also where one drives at walking pace, cycle tracks, zebras and parking bays. Nobody stands there and talks. */
+  private wheels(x: number, y: number, z: number) {
+    const { world } = this; if (this.crossing.lane(x, y, z) || this.streets.within(x, z, y, r => r.k === 'cycleway', 0.3)) return true;
+    if (world.asphalt(x, z) && !world.cobbled(x, z) && this.streets.within(x, z, y, r => rolls(r), 2.6)) return true;
+    for (const t of new Set([world.tile(x, z), world.tile(x - 8, z - 8), world.tile(x + 8, z + 8)])) if (t) {
+      if (bays(t).some(b => { const dx = x - b.x, dz = z - b.z, s = Math.sin(b.heading), c = Math.cos(b.heading); return Math.abs(dx * s + dz * c) < (b.along ? 2.9 : 2.5) && Math.abs(dx * c - dz * s) < (b.along ? 1.05 : 1.25); })) return true;
+      if (t.objects.zebra?.some(([a, , b, turn, w]) => { const dx = x - a, dz = z - b, c = Math.cos(turn), s = Math.sin(turn); return Math.abs(dx * c + dz * s) < w / 2 && Math.abs(dz * c - dx * s) < 2; })) return true;
+    }
+    return false;
+  }
+
+  /** Puts a group beside a street, in a pedestrian zone or on a square, at one of the places where people meet. */
   private meet(g: People['groups'][number], near: number) {
     const seg = this.stock.talk.pick(this.rnd); if (seg < 0 || this.people.groups.some(o => o.seg === seg)) return;
-    const { r, i: n } = this.streets.at(seg), { p } = r, i = n * 3, k = hash(seg + 2e6), dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = Math.hypot(dx, dz) || 1, w = r.wide[n], cars = LANES.has(r.k), hand = hash(seg + 3e6) < 0.5 ? -1 : 1, y = p[i + 1] + (p[i + 4] - p[i + 1]) * k;
-    // At the edge; where that is taken on the other side, or further in where there is room to pass.
-    for (const [side, part] of [[hand, 1], [-hand, 1], [hand, 0.7], [-hand, 0.7]]) {
-      const off = side * (cars ? w / 2 + 1.2 : Math.max(0.8, w / 2 - 1.1) * part), x = p[i] + dx * k - dz / l * off, z = p[i + 2] + dz * k + dx / l * off; if (part < 1 && (cars || w < 9)) return;
+    const { r, i: n } = this.streets.at(seg), { p } = r, i = n * 3, dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = Math.hypot(dx, dz) || 1, w = r.wide[n], cars = LANES.has(r.k) || rolls(r), hand = hash(seg + 3e6) < 0.5 ? -1 : 1;
+    // At the edge, on the pavement where there are cars; where that is taken on the other side, or further in where there is room to pass, else a little further along.
+    for (const at of [0, 0.4, 0.7]) for (const [side, part] of [[hand, 1], [-hand, 1], [hand, 0.7], [-hand, 0.7]]) for (const out of cars ? [1.2, 1.8, 2.6] : [0]) {
+      const k = (hash(seg + 2e6) + at) % 1, y = p[i + 1] + (p[i + 4] - p[i + 1]) * k, off = side * (cars ? w / 2 + out : Math.max(0.8, w / 2 - 1.1) * part), x = p[i] + dx * k - dz / l * off, z = p[i + 2] + dz * k + dx / l * off; if (part < 1 && (cars || w < 9)) break;
       // Not in the middle of a lane or at its mouth, where everybody has to pass.
-      if (!cars) { const e = p.length - 3, end = Math.min(Math.hypot(p[0] - x, p[2] - z), Math.hypot(p[e] - x, p[e + 2] - z)); if (w < (end < 7 ? 9 : 5.4)) return; }
-      if (this.far(x, z, near, 0) && !this.crossing.lane(x, y, z) && this.people.vacant(x, z, y) && this.streets.clear(x, z, y, 2.8, r)) { this.people.regroup(g, seg, x, z, y); return; }
+      if (!cars) { const e = p.length - 3, end = Math.min(Math.hypot(p[0] - x, p[2] - z), Math.hypot(p[e] - x, p[e + 2] - z)); if (w < (end < 7 ? 9 : 5.4)) break; }
+      if (this.far(x, z, near, 0) && this.people.vacant(x, z, y) && this.streets.clear(x, z, y, 2.8, r) && ![-1.1, 0, 1.1].some(a => [-1.1, 0, 1.1].some(b => this.wheels(x + a, y, z + b)))) { this.people.regroup(g, seg, x, z, y); return; }
     }
   }
 
