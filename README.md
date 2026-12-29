@@ -53,6 +53,10 @@ Blocks of Olten SüdWest have a `ground` that stands for the whole front, drawn 
 one passage per house lined in the colour `base`), `calm` (groups of windows, no French ones), both also with `-glazed` (tall glass at the ground), and `single` (rows of single windows; `base` is the wall of the sides
 to the south-east and north-west). Storeys are 2.72 m, counted from the eaves; `shutter` is the colour of the blinds. Flat roofs of these houses are planted.
 
+`tools/suedwest.py` lays out what stands round these blocks and the old gravel pit behind them: asphalt forecourts, boulders (they stop the bike), young trees with stakes, lamps with two
+spotlights, "30" on the road, skylights and collectors, all in the lists of the tiles; their shapes are in `src/suedwest.ts`. `pit` there turns the aerial image of the pit from May into pale gravel and
+dry grass; `tools/build_world.py`, `tools/far.py` and the picture of the hills all go through it, so that near and far agree. Which boulder or skylight stands where is invented.
+
 `"detail": true` builds a house as real geometry (`src/facade.ts`): recessed windows, sills, shutters, shop fronts, eaves, gutters. So far that is
 126 houses in the old town and around Hübelistrasse, Klosterplatz and Konradstrasse. Optional keys: `joinery`, `door`, `soffit` (colours), `height` (of the windows, metres), `rail` (iron rails),
 `plan` (ground floor from left to right with widths, e.g. `"passage:3.3 shop:5.1"`; also `window`, `door`, `arch`, `archdoor`, `blank`),

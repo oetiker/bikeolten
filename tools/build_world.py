@@ -38,6 +38,7 @@ from rails import Rails  # noqa: E402
 import hammer  # noqa: E402
 import parking  # noqa: E402
 import quay  # noqa: E402
+import suedwest  # noqa: E402
 import tiles  # noqa: E402
 import town_map  # noqa: E402
 import tunnels  # noqa: E402
@@ -1511,6 +1512,8 @@ if _young:
     tr = np.vstack([tr[~shapely.contains_xy(_lot, *tr[:, :2].T)], _young])
 # Two young trees before the Marienkirche that the survey does not know (src/church-marien.ts).
 tr = np.vstack([tr, [(x + OE, ON - z, 0, 5.5, 1) for x, z in ((664.9, 275.7), (665.2, 278.4))]])
+quarter = suedwest.Quarter(OE, ON)
+tr = quarter.trees(tr, lambda e, n: blocked(np.asarray(e), np.asarray(n), tight_bed))
 tree_out = np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
                             tr[:, 3] * 100 * np.where(tr[:, 2] > 0, -1, 1), tr[:, 4]]).round().astype(int)
 
@@ -1575,6 +1578,8 @@ for t, xy in nodes:
                     continue
                 xy, h = place, float(lift(np.array([place]), "road")[0])
             objects[kind].append([round(xy[0] - OE, 2), round(h, 2), round(ON - xy[1], 2), round(a, 3)])
+
+quarter.objects(objects, lambda p: lift(p, "road"), [(p[0], p[2]) for p in prepared if len(p[2])], (solid, E0 - OE, ON - N1), MASK)
 
 # Zebras lie from kerb to kerb, in parts where an island divides them.
 driven = [r for r in streets if r["t"]["highway"] in CARS + ("service",)]
@@ -1860,11 +1865,12 @@ if len(r):
     m_green[r, c] = np.maximum(m_green[r, c], bank)
     m_ballast[r, c] -= bank.astype(np.uint8)
     log("banks of the railway in green", round(float(bank.sum()) / 255 * MASK ** 2), "m2 of", round(float(len(r)) * MASK ** 2))
+air, m_road, m_paved, m_green = quarter.ground(cover, air, E0 - OE, ON - N1, STEP, MASK, m_road, m_paved, m_green)
 tiles.write(OUT, head, height=((dem - BASE) * 100).round().astype("<u2"), solid=solid, parked=parked, masks=[m_road, m_paved, m_green, m_ballast, m_sett, m_water],
             aerial=np.moveaxis(air, 0, 2).astype(np.uint8), buildings=meta, owner=stands_on, walls=q3(wall_pos), wall_info=info_q,
             wall_id=wall_ids, wall_party=wall_info[:, 4] > 0, roofs=q3(roof_pos), roof_id=roof_ids, trees=tree_out[:, :4], planted=tree_out[:, 4],
             kerb=kerb_out.round().astype(int),  # x and z in 1/32 m, height in cm above BASE, lift in mm; 1000 more starts a new line
             objects=objects, signs=signs, tiles=squares,
-            arrays={"backHeight": back["height"].round().astype("<u2"), "backColor": np.moveaxis(back["color"], 0, 2)})
+            arrays={"backHeight": back["height"].round().astype("<u2"), "backColor": np.moveaxis(suedwest.hills(back["color"], head["back"]["x0"], head["back"]["z0"], head["back"]["step"]), 0, 2)})
 town_map.add(OUT)
 log("written")

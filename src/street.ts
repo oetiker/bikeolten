@@ -7,6 +7,7 @@ import { covered, painted } from './markings';
 import { less } from './snow';
 import { concrete } from './tunnels';
 import { TILE, type Layer, type Tile } from './tile';
+import { quarter } from './suedwest';
 import { show } from './tiles';
 import { coveredBridge } from './woodbridge';
 import type { Bridge, Deck, Road, World } from './world';
@@ -55,7 +56,7 @@ function through<T>(lines: T[], points: (l: T) => number[], beside: number): Map
 
 /** One kind of thing that stands in many places: a single mesh for all loaded tiles. */
 class Pool {
-  private mesh: THREE.InstancedMesh; private owner: Tile[] = []; private m = new THREE.Matrix4();
+  private mesh: THREE.InstancedMesh; private owner: Tile[] = []; private m = new THREE.Matrix4(); private size = new THREE.Vector3();
   constructor(private group: THREE.Group, private shape: THREE.BufferGeometry, private shadow: boolean, private material: THREE.Material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })) { this.mesh = this.make(64); }
 
   private make(room: number): THREE.InstancedMesh {
@@ -65,7 +66,7 @@ class Pool {
     this.group.add(mesh); return mesh;
   }
 
-  /** `places`: [x, y, z, angle]. */
+  /** `places`: [x, y, z, angle, size]; without the last one the size is 1. */
   put(tile: Tile, places: number[][]) {
     const n = this.owner.length, all = n + places.length; if (all === n) return;
     if (all > this.mesh.instanceMatrix.count) {
@@ -73,7 +74,7 @@ class Pool {
       this.mesh.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0, n * 16)); this.group.remove(old); old.dispose();
     }
     const to = this.mesh.instanceMatrix.array;
-    places.forEach(([x, y, z, a], i) => { this.m.makeRotationY(-a).setPosition(x, y, z).toArray(to, (n + i) * 16); this.owner.push(tile); });
+    places.forEach(([x, y, z, a, size = 1], i) => { this.m.makeRotationY(-a).scale(this.size.setScalar(size)).setPosition(x, y, z).toArray(to, (n + i) * 16); this.owner.push(tile); });
     this.changed(n, all);
   }
 
@@ -319,6 +320,7 @@ export class Street implements Layer {
       post: [pool(model(piece(box(0.55, 0.75, 0.4), 0xf2c200, 0, 1.15), piece(box(0.1, 0.8, 0.1), 0x555555, 0, 0.4)), true)],
       bus: [pool(model(piece(tube(0.04, 0.04, 2.7), 0x70777a, 0, 1.35), piece(box(0.06, 0.5, 0.5), 0x2c5aa0, 0, 2.6)), true)],
       rack: [pool(model(...parked), true)],
+      ...quarter(pool, this.lampGlow),
       sleeper: [pool(piece(box(0.24, 0.12, 2.5), 0x6f655a), false)],
       mast: [pool(model(piece(box(0.18, 7, 0.18), 0x7e8a86, 0, 3.5, 2.6), piece(box(0.08, 0.08, 2.9), 0x7e8a86, 0, 6.1, 1.3)), true)],
     };

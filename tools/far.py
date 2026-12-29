@@ -11,6 +11,7 @@ import shapely
 import shapely.affinity
 from PIL import Image, ImageDraw
 
+import suedwest
 import survey
 import swissbuildings
 import tiles
@@ -188,7 +189,7 @@ def write_far(out):
                     continue
                 folder = os.path.join(swissbuildings.RAW, name)
                 with rasterio.open(os.path.join(folder, next(f for f in os.listdir(folder) if f.endswith(".tif")))) as sheet:
-                    photo[r0:r1, c0:c1] = linear(np.moveaxis(sheet.read([1, 2, 3])[:, r0 - r:r1 - r, c0 - c:c1 - c], 0, 2))
+                    photo[r0:r1, c0:c1] = linear(np.moveaxis(suedwest.pit(sheet.read([1, 2, 3])[:, r0 - r:r1 - r, c0 - c:c1 - c], x0 + c0 * FINE, z0 + r0 * FINE, FINE)[0], 0, 2))
                 have[r0:r1, c0:c1] = 1
     except (ImportError, OSError, StopIteration) as e:
         print("far: no aerial sheets,", e)
