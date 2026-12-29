@@ -26,6 +26,13 @@ WIDE, DEEP, LONG, SLIM, AISLE = 2.5, 5.0, 5.8, 2.1, 6.0
 #          small car, estate, SUV, saloon, van: length and width as SPECS in src/cars.ts
 SIZE = [(4.04, 1.78), (4.64, 1.82), (4.46, 1.86), (4.7, 1.82), (5.3, 1.98)]
 SHAPES, PAINTS = [34, 24, 27, 8, 7], [22, 13, 14, 14, 8, 9, 6, 4, 4, 2, 2, 2]  # shares; paints as PAINTS in src/cars.ts
+# Rows that neither the map nor the survey outlines, read from the aerial image of 2024 (10 cm): tags as in OpenStreetMap, corners in metres of the game.
+SEEN = [({"parking": "street_side", "orientation": "perpendicular"}, [(-57, -0.4), (-46, -1.8), (-38, -2.7), (-29, -2.7), (-17, -1.3), (-17.8, 3.6), (-29, 2.3), (-38, 2.3), (-46, 3.2), (-56.2, 4.6)]),  # Klosterplatz, along the old town
+        ({"parking": "street_side", "orientation": "perpendicular"}, [(-9.6, 1.2), (-2.4, 3.6), (-4, 8.3), (-11.2, 5.9)]),
+        ({"parking": "street_side", "orientation": "perpendicular"}, [(250.8, 39.5), (255.8, 39.8), (253, 60.4), (248, 60)]),  # beside the tracks at the bridge of the Martin-Disteli-Strasse
+        ({"parking": "street_side", "orientation": "perpendicular"}, [(246.4, 62.5), (251.4, 63.2), (246.4, 95.4), (241.4, 95)]),
+        ({"parking": "street_side", "orientation": "perpendicular"}, [(263.4, 20.6), (268.2, 21.6), (265.2, 50.4), (260.4, 49.8)]),
+        ({"parking": "street_side", "orientation": "perpendicular"}, [(255.4, 62), (260.2, 64.4), (257.2, 96.6), (252.4, 95)])]
 CARS = {"primary": 5.4, "secondary": 5.4, "tertiary": 5.2, "unclassified": 4.2, "residential": 3.6, "living_street": 3.4, "service": 3.4}  # what stays free of the carriageway
 FREE = {"footway": 1.3, "path": 1.1, "cycleway": 1.6, "steps": 1.5, "pedestrian": 1.7, "track": 1.5, "bridleway": 1.3}  # from the line of a way to a car
 
@@ -183,6 +190,11 @@ def bays(raw, cover, lv95, air, roads, houses, trees, zebras, rails, things, sol
                     shape = Polygon(np.column_stack(lv95.transform([q["lon"] for q in p], [q["lat"] for q in p]))).buffer(0)
                     if shape.intersects(area) and shape.area > 8:
                         osm.append((t, shape))
+    for t, ring in SEEN:
+        shape = Polygon([(x + oe, on - z) for x, z in ring])
+        if shape.intersects(area):
+            osm = [(u, q.difference(shape.buffer(0.5))) for u, q in osm] + [(t, shape)]
+    osm = [(t, q) for t, q in osm if q.area > 8]
     none = unary_union(none)
     known = unary_union([s for _, s in osm]) if osm else Polygon()
     rest = cover["parking"].intersection(area).difference(known.buffer(1.0)).buffer(-0.6).buffer(0.6)

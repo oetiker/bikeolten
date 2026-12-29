@@ -291,10 +291,12 @@ export class Ground implements Layer {
           vec3 grass = mix(vec3(.10, .19, .045), photo * vec3(.95, 1.15, .7), .35);
           grass *= 1. + n1 * .7 * fine + n2 * .35 * mid + n3 * .4;
           grass = meadow(grass); col = mix(col, grass, a.b);
-          vec2 slab = abs(fract(p / .6) - .5);
-          float joint = smoothstep(.47, .49, max(slab.x, slab.y)) * fine;
-          col = mix(col, vec3(.27, .262, .248) * (1. + n2 * .12 * mid + n1 * .1 * fine) * (1. - joint * .25), a.g);
-          vec2 kt = vec2(1., -1.) / 2.1; if (a.r > .002) { vec3 tar = textureGrad(asphaltMap, p * kt, dpx * kt, dpy * kt).rgb; float tar2 = textureGrad(asphaltMap, p.yx / 9.7, dpx.yx / 9.7, dpy.yx / 9.7).b * 2.;
+          // Pavements and yards are asphalt: from the air (10 cm) as grey as the streets. Here they stay much lighter, so that one sees where the carriageway ends.
+          // Slabs lie in the old town with the Kirchgasse and in front of St. Mauritius in Trimbach.
+          vec2 kt = vec2(1., -1.) / 2.1; if (a.r + a.g > .002) { vec3 tar = textureGrad(asphaltMap, p * kt, dpx * kt, dpy * kt).rgb; float tar2 = textureGrad(asphaltMap, p.yx / 9.7, dpx.yx / 9.7, dpy.yx / 9.7).b * 2.;
+          col = mix(col, vec3(.245, .238, .224) * mix(1., tar.b * 2., .55) * mix(1., tar2, .4) * (1. + n2 * .1 * mid + n3 * .16), a.g);
+          vec2 t1 = abs(p - vec2(-140., 45.)) - vec2(160., 75.), t2 = abs(p - vec2(-686.5, -1430.5)) - vec2(26., 27.); float laid = step(min(max(t1.x, t1.y), max(t2.x, t2.y)), 0.);
+          vec2 slab = abs(fract(p / .6) - .5); col *= 1. - .25 * smoothstep(.47, .49, max(slab.x, slab.y)) * fine * a.g * laid;
           col = mix(col, vec3(.092, .093, .097) * mix(1., tar.b * 2., .8) * mix(1., tar2, .45) * (1. + n2 * .1 * mid + n3 * .25), a.r);
           lean = vec3(tar.r - .5, 0., .5 - tar.g) * .8 * a.r; rough = mix(1., .84, a.r); }
           if (b.g > .002) {

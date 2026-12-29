@@ -1171,8 +1171,9 @@ log("roads", len(roads), "rails", len(rails))
 # --- posts of open roofs ---
 
 
-def posts(roof, foot):
-    """Outside the core: the posts below a roof that has no walls at all, as wall triangles, about every 6 m along its edge and clear of every street."""
+def posts(roof, foot, house=None):
+    """Outside the core: the posts below a roof that has no walls at all, or below its part `foot` that stands out from the `house`, as wall triangles, about every
+    6 m along its edge and clear of every street."""
     line = max(getattr(foot, "geoms", [foot]), key=lambda g: g.area).simplify(0.6)
     line = line.buffer(-0.5)
     if line.is_empty or line.geom_type != "Polygon":
@@ -1182,6 +1183,8 @@ def posts(roof, foot):
     out, taken_ = [], []
     lanes_ = unary_union([LineString(r["p"]).buffer(float(np.median(r["w"])) / 2 + 0.6) for r in streets_at(foot, 6)])
     for x, y in spots:
+        if house is not None and house.distance(Point(x, y)) < 2:
+            continue
         if any(math.hypot(x - a, y - b) < 2.5 for a, b in taken_) or lanes_.distance(Point(x, y)) < 0.2 or water.distance(Point(x, y)) < 0.3:
             continue
         a, b, c_ = roof[:, 0], roof[:, 1], roof[:, 2]
@@ -1211,6 +1214,51 @@ if WHOLE:
         if k >= len(before["houses"]) and style == 9 and not len(wall) and len(roof) and not RESERVED.intersects(foot) and (made := posts(roof, foot)):
             prepared[k], stood = (key, np.array(made, dtype=roof.dtype), roof, foot, style, height), stood + len(made) // 8
     log("posts below open roofs", stood)
+
+
+def overhang(wall, roof, foot):
+    """The parts of a roof that run far out beyond the walls and low enough to be a canopy; walls that nearly close count as closed."""
+    low = roof[..., 2].min()
+    if roof[..., 2].max() - low < 2 and np.ptp(wall[..., 2]) < 8:
+        return []
+    sides = wall[:, [0, 1, 2, 0], :2]
+    rooms = shapely.get_parts(shapely.polygonize([shapely.node(shapely.union_all(shapely.linestrings(sides)))]))
+    within = shapely.union_all(rooms).buffer(0.05)
+    if within.area < 0.4 * foot.area:
+        return []
+    out = []
+    for g in shapely.get_parts(foot.difference(within).buffer(-1.6).buffer(1.6, join_style="mitre")):
+        if g.area < 25:
+            continue
+        flat = [t for t in roof if Polygon(t[:, :2]).intersection(g).area > 0.5]
+        at = g.representative_point()
+        clear = np.min([t[:, 2].min() for t in flat]) - float(ground(at.x, at.y)) if flat else 0
+        free = g.boundary.intersection(foot.boundary.buffer(0.1)).length / g.length
+        if 2.4 < clear < 9 and free > 0.4 and roof[..., 2].max() - max(t[:, 2].max() for t in flat) > 2 and shapely.distance(g, neighbours(foot)) > 0.3:
+            out.append(g)
+    return out
+
+
+def neighbours(foot):
+    """All other houses that touch this one."""
+    return unary_union([footprints[i] for i in foot_tree.query(foot.buffer(1)) if footprints[i] is not foot])
+
+
+if WHOLE:
+    foot_tree, canopies = shapely.STRtree(footprints), []
+    for k, (key, wall, roof, foot, style, height) in enumerate(prepared):
+        if k < len(before["houses"]) or style in (7, 8, 9) or not len(wall) or not len(roof) or foot.area < 80 or RESERVED.intersects(foot):
+            continue
+        for g in overhang(wall, roof, foot):
+            made = posts(roof, g, foot.difference(g.buffer(0.1)))
+            if made:
+                prepared[k] = (key, np.concatenate([prepared[k][1], np.array(made, dtype=wall.dtype)]), roof, foot, style, height)
+                canopies.append((round(g.centroid.x - OE), round(ON - g.centroid.y), round(g.area), len(made) // 8))
+                solid[(rasterize([g.buffer(-0.3)], out_shape=solid.shape, transform=mask_tf, default_value=1, dtype="uint8") > 0)] = 0
+                for q in range(0, len(made), 8):  # one cell each
+                    x, y = np.mean([p[:2] for t in made[q:q + 8] for p in t], axis=0)
+                    solid[int((N1 - y) / MASK), int((x - E0) / MASK)] = 1
+    log("canopies of houses that got posts (x, z, m2, posts)", len(canopies), canopies)
 
 # --- walls of open buildings ---
 # A roof on posts stays open. But where walls of such a building, or a wall on its own, stand on the ground, nobody rides through them;
@@ -1286,7 +1334,8 @@ def below(d):
 
 
 hard = unary_union([survey.all[k] for k in ("road", "parking", "pavement", "island", "yard", "rail")])
-paths, bare, sett, green, forest = [], [], [], [], []
+paths, bare, sett, green, forest, courts = [], [], [], [], [], []
+boards = unary_union(survey.objects["Bahnsteig"]).difference(unary_union([LineString(np.reshape(r["p"], (-1, 3))[:, [0, 2]] * [1, -1] + [OE, ON]).buffer(1.75) for r in rails]))  # platforms between the tracks
 moved = defaultdict(list)  # by way: its moved lines, which are what people walk along
 for r in streets:
     moved[id(r["c"])].append(LineString(r["p"]))
@@ -1307,6 +1356,8 @@ for number, (t, c, _) in enumerate(ways):
     elif ring and (t.get("landuse") == "forest" or t.get("natural") == "wood"):
         forest.append(new_only(poly(c), number))
         green.append(forest[-1])
+    elif ring and t.get("leisure") in ("pitch", "playground") and t.get("surface") in ("sand", "tartan", "rubber", "asphalt", "concrete", "clay", "woodchips", "gravel", "fine_gravel"):
+        courts.append(new_only(poly(c), number))
     elif ring and (t.get("landuse") in ("grass", "meadow", "village_green", "allotments", "flowerbed", "farmland", "cemetery")
                    or t.get("leisure") in ("park", "garden", "pitch", "playground") or t.get("natural") in ("scrub", "grassland")):
         green.append(new_only(poly(c), number))
@@ -1317,6 +1368,9 @@ lanes = [line.buffer(width(r["t"]) / 2 + 5, cap_style="flat") for r in streets f
          if r["t"].get("surface") == "sett" or (r["t"]["highway"] == "pedestrian" and r["t"].get("surface") != "asphalt")]
 cobbles = unary_union([f for f in sett if f is not None] + lanes).intersection(old_town)
 asphalt = unary_union([line.buffer(max(r["usual"], float(np.median(r["w"]))) / 2 + 1, cap_style="flat") for r in streets if r["t"]["highway"] in CARS and r["t"].get("surface") != "sett" for line in moved[id(r["c"])]])
+# A square of the old town that is mostly cobbled is so to its edges.
+_squares = [g for k in ("road", "pavement") for g in survey.cover[k] if old_town.contains(g.representative_point()) and g.intersection(cobbles).area > 0.6 * g.area]
+cobbles = unary_union([cobbles, *_squares]).intersection(old_town)
 sett = unary_union([cobbles, unary_union([f for f in sett if f is not None]).buffer(2).difference(asphalt).intersection(survey.all["road"])])
 
 # Everything that looks green from the air is green, unless the survey knows that it is paved.
@@ -1361,18 +1415,37 @@ for st in streets:
                     sides[k] = [p[k] + n[k] * q[0], p[k] + n[k] * q[1]]
         gap_fill += [MultiPoint(sides[k] + sides[k + 1]).convex_hull for k in sides if k + 1 in sides]
 road = unary_union([survey.all["road"], survey.all["parking"], unary_union(gap_fill).difference(unary_union([survey.all["pavement"], cobbles]))]).difference(deck_union)
-paved = unary_union([survey.all["pavement"]] + [s for s, grass in islands if not grass] + [p for p in paths if p is not None]).difference(unary_union([deck_union, road, water]))
+paved = unary_union([survey.all["pavement"]] + [s for s, grass in islands if not grass] + [p for p in paths if p is not None] + [boards]).difference(unary_union([deck_union, road, water]))
+
+
+def greyish(shape):
+    """Yards of asphalt, concrete or slabs look grey from the air, gravel is yellowish, courts for sports are red. The darker part lies in the shade and does not count."""
+    x0, y0, x1, y1 = shape.buffer(-0.7).bounds if not shape.buffer(-0.7).is_empty else shape.bounds
+    i, j = np.arange(max(0, int((N1 - y1) / STEP)), min(rows, int((N1 - y0) / STEP) + 1)), np.arange(max(0, int((x0 - E0) / STEP)), min(cols, int((x1 - E0) / STEP) + 1))
+    e, n = np.meshgrid(E0 + (j + 0.5) * STEP, N1 - (i + 0.5) * STEP)
+    on = shapely.contains_xy(shape, e, n)
+    if on.sum() < 3:
+        return True
+    p = air[:, i[0]:i[-1] + 1, j[0]:j[-1] + 1][:, on]
+    r_, g_, b_ = np.median(p[:, p.mean(0) >= np.percentile(p.mean(0), 40)], axis=1)
+    return not (r_ >= g_ and (r_ - b_) * 3 > 0.13 * (r_ + g_ + b_))
+
+
+grey = [greyish(s) for s in survey.cover["yard"]]
+log("yards drawn as asphalt", sum(grey), "of", len(grey))
+grey_yard = unary_union([s for s, q in zip(survey.cover["yard"], grey) if q]).difference(unary_union([deck_union, road, water, *[c.buffer(0) for c in courts if c is not None], *bare]))
 yard = unary_union([survey.all["yard"], survey.all["house"].buffer(0.3), *bare]).difference(deck_union)
-rail = survey.all["rail"].difference(unary_union([deck_union] + [p for p in paths if p is not None]))
+rail = survey.all["rail"].difference(unary_union([deck_union, boards] + [p for p in paths if p is not None]))
 if WHOLE:
     road, rail = trimbach_station.paving(road, rail, OE, ON)
     # The forecourt of St. Mauritius in Trimbach is laid with slabs (photo); the survey only calls it a yard.
     _slabs = survey.all["yard"].intersection(box(OE - 712, ON + 1404, OE - 661, ON + 1457)).difference(unary_union([road, survey.all["parking"], survey.all["house"]]))
     paved = paved.union(_slabs)
-m_road, m_paved = cover([road] + [x[1] for x in lower]), cover([paved] + [x[2].difference(x[1]) for x in lower])
+m_road, m_paved = cover([road] + [x[1] for x in lower]), cover([paved, grey_yard] + [x[2].difference(x[1]) for x in lower])
 m_ballast, m_sett, m_water = cover([rail]), cover([sett.difference(deck_union)]), cover([water])
 m_hard = np.maximum.reduce([cover([yard]), m_road, m_paved, m_ballast, m_sett, cover([x[0] for x in lower])])
 m_green = np.minimum(np.maximum(cover(green + [survey.all["green"], survey.all["forest"], grass_island]), np.where(cover([hard]) > 0, 0, sparse)), 255 - m_hard)
+m_green = np.minimum(m_green, 255 - cover([c for c in courts if c is not None]))  # sand and synthetic floors show the colour of the aerial image
 log("masks", m_road.shape)
 # The forecourt of the Kantonsspital is asphalt, not paving; its light island is drawn by src/hospital-grounds.ts.
 _court = cover([Polygon([(x + OE, ON - z) for x, z in [(-105.5, -692.5), (-49, -685), (-46, -703), (-44, -703.2), (-42.5, -715), (-50, -720.5), (-50, -728), (-60, -737), (-84, -737), (-99, -739), (-106, -712)]])])
@@ -1628,7 +1701,7 @@ info_q = np.column_stack([wall_info[:, 0] * 100, wall_info[:, 1] * 100, (wall_in
                           np.maximum(wall_info[:, 3] - BASE, 0) * 100]).round().clip(0, 65535).astype("<u2")
 
 # --- trees and street objects --------------------------------------------------------
-taken = np.maximum.reduce([m_road, m_paved, m_ballast, m_sett, m_water]) > 90
+taken = np.maximum.reduce([m_road, cover([paved] + [x[2].difference(x[1]) for x in lower]), m_ballast, m_sett, m_water]) > 90
 if WHOLE:
     taken &= cover([_slabs]) <= 90  # the trees between the slabs stay
 taken |= solid > 0
@@ -1678,7 +1751,7 @@ def all_trees(bed, old=None):
     return np.vstack(out)
 
 
-def off_the_ways(tr):
+def off_the_ways(tr, on_islands=False):
     """No tree stands where somebody rides or walks: mapped ones step aside by up to 4 m, the others go."""
     strips = []
     for r in streets:
@@ -1687,6 +1760,8 @@ def off_the_ways(tr):
         strips.append(LineString(r["p"]).buffer(half))
     tree, pts, keep, moved = shapely.STRtree(strips), shapely.points(tr[:, 0], tr[:, 1]), np.ones(len(tr), bool), 0
     inside = np.unique(tree.query(pts, predicate="within")[0])
+    if on_islands:  # a tree in a bed or on an island between the lanes stays
+        inside = inside[~np.isin(kinds(*tr[inside, :2].T), [CODES["island"], CODES["green"]])]
     tr = tr.copy()
     for k in inside:
         keep[k] = False
@@ -1708,6 +1783,146 @@ if WHOLE:
     tr = off_the_ways(np.vstack([tr[stays], all_trees(area.difference(core_box), tr)]))
 else:
     tr = off_the_ways(all_trees(box(E0, N0, E1, N1)))
+
+
+def crowns(tr):
+    """Where the surface model of 0.5 m has been fetched, trees stand where it sees crowns and are as high as they are there. Mapped trees and those of the woods
+    keep their places and take the height, in the woods 10 m at least, or young growth would have gaps; those guessed from dark spots of the aerial image stay as shrubs where it is
+    low, and give way elsewhere to the tops that are really there."""
+    seen, high, low, new = np.zeros(len(tr), bool), np.zeros(len(tr)), np.zeros(len(tr)), []
+
+    def window(a, k, pick):
+        a = np.pad(a, k, mode="edge")
+        for axis in (0, 1):
+            a = pick.reduce([np.roll(a, q, axis) for q in range(-k, k + 1)])
+        return a[k:-k, k:-k]
+
+    shut_tree = shapely.STRtree(shut_ := [*[f.buffer(1) for f in footprints], *[d.full.buffer(2) for d in decks], *[b["poly"].buffer(2) for b in bridges]])
+    lots = survey.all["parking"]
+    shapely.prepare(lots)
+    for te in range(E0 // 1000, E1 // 1000 + 1):
+        for tn in range(N0 // 1000, N1 // 1000 + 1):
+            tile = box(max(te * 1000, E0 + 4), max(tn * 1000, N0 + 4), min(te * 1000 + 1000, E1 - 4), min(tn * 1000 + 1000, N1 - 4))
+            if tile.is_empty or not tile.intersects(area) or not os.path.isdir(os.path.join(RAW, f"surface-{te}-{tn}")):
+                continue
+            e, n = np.meshgrid(te * 1000 + np.arange(1000) + 0.5, tn * 1000 + 999.5 - np.arange(1000))
+            top = survey.surface(e, n) - ground(e, n, natural)
+            known_, top = np.isfinite(top), np.nan_to_num(top)
+            here = [shut_[q] for q in shut_tree.query(tile)]
+            if here:
+                top[rasterize(here, out_shape=top.shape, transform=from_origin(te * 1000, tn * 1000 + 1000, 1, 1), default_value=1, dtype="uint8") > 0] = 0
+            top = window(window(top, 1, np.minimum), 1, np.maximum)  # without wires, poles and railings
+            a, b_ = ((N1 - n) / STEP).astype(int).clip(0, rows - 1), ((e - E0) / STEP).astype(int).clip(0, cols - 1)
+            leafy = (g[a, b_] >= r[a, b_]) & (g[a, b_] > b[a, b_] + 2)
+            leafy = window(leafy.astype(np.float32), 2, np.add) >= 9
+            soft = window(top.astype(np.float32), 1, np.add) / 9
+            mine = np.flatnonzero((tr[:, 0] // 1000 == te) & (tr[:, 1] // 1000 == tn))
+            y, x = (tn * 1000 + 1000 - tr[mine, 1]).astype(int).clip(0, 999), (tr[mine, 0] - te * 1000).astype(int).clip(0, 999)
+            seen[mine], high[mine] = known_[y, x], window(top, 2, np.maximum)[y, x]
+            low[mine] = top[y, x]
+            canopy = (soft >= 2.8) & leafy
+            canopy[(~shapely.contains_xy(area, e, n)) | shapely.contains_xy(forest, e, n)] = False
+            peak, spots = canopy & (soft == window(soft, 1, np.maximum)), []
+            held_ = mine[(tr[mine, 4] > 0) | shapely.contains_xy(forest, *tr[mine, :2].T)]
+            crowns_ = [(tn * 1000 + 1000 - tr[q, 1], tr[q, 0] - te * 1000, high[q]) for q in held_]
+            for places, reach in ((peak, 0.26), (canopy, 0.42)):  # first the tops, then what is left of wide crowns and closed rows
+                covered = np.zeros(canopy.shape, bool)
+
+                def lay(y_, x_, h_):
+                    w = max(2.8, reach * h_ + 1)
+                    a0, b0 = max(0, int(y_ - w)), max(0, int(x_ - w))
+                    yy, xx = np.ogrid[a0:min(1000, int(y_ + w) + 2), b0:min(1000, int(x_ + w) + 2)]
+                    covered[a0:a0 + yy.shape[0], b0:b0 + xx.shape[1]] |= (yy + 0.5 - y_) ** 2 + (xx + 0.5 - x_) ** 2 < w * w
+
+                for q in crowns_:
+                    lay(*q)
+                i, j = np.nonzero(places)
+                for q in np.lexsort((chance(e[i, j], n[i, j], 11), -soft[i, j].round(1))):
+                    if not covered[i[q], j[q]]:
+                        crowns_.append((i[q] + 0.5, j[q] + 0.5, float(top[i[q], j[q]])))
+                        spots.append((e[i[q], j[q]], n[i[q], j[q]], crowns_[-1][2]))
+                        lay(*crowns_[-1])
+            p, h = np.array(spots).reshape(-1, 3)[:, :2], np.array(spots).reshape(-1, 3)[:, 2]
+            bad = blocked(*p.T, tight_bed) & ~(shapely.contains_xy(lots, *p.T) & ~blocked(*p.T, solid) & ~blocked(*p.T, m_water > 90))
+            for q in np.flatnonzero(bad):  # the top leans over a street or a roof: the trunk stands beside it
+                s = p[q] + RING_[RING_FAR <= min(6, 0.3 * h[q] + 1)]
+                s = s[~blocked(*s.T, tight_bed)]
+                if len(s):
+                    p[q], bad[q] = s[0], False
+            p, h = p[~bad], h[~bad]
+            hard_ = blocked(*p.T, np.maximum(m_paved, m_road) > 90)
+            new.append(np.column_stack([p, ~hard_ & (chance(*p.T, 2) < 0.12), np.minimum(h, 32), hard_]))
+    wood = shapely.contains_xy(forest, *tr[:, :2].T)
+    # Without the surface model a guess on even ground is a dark meadow, not a tree. Where the model is known, this takes away half of the wrong ones and one in forty of the right ones.
+    light = (r + g + b).astype(np.float32) / 3
+    even = lambda a: np.add.reduce([np.roll(a, q, axis=(0, 1)) for q in [(y, x) for y in (-1, 0, 1) for x in (-1, 0, 1)]]) / 9
+    flat = np.sqrt(np.maximum(even(light * light) - even(light) ** 2, 0))[((N1 - tr[:, 1]) / STEP).astype(int).clip(0, rows - 1), ((tr[:, 0] - E0) / STEP).astype(int).clip(0, cols - 1)] < 5.4
+    guess = ~wood & (tr[:, 4] == 0)
+    log("guesses on even ground: right ones %.3f, wrong ones %.3f, without the model %d" % (flat[seen & guess & (high > 2.5)].mean(), flat[seen & guess & (high < 1)].mean(), (flat & guess & ~seen).sum()) if seen.any() else "")
+    bush = seen & ~wood & (tr[:, 4] == 0) & (low > 0.9) & (high < 3.2)  # hedges and shrubs
+    keep = ~seen & ~(flat & guess) | (tr[:, 4] > 0) | wood | bush
+    tr = tr.copy()
+    tr[bush, 3] = np.maximum(high[bush], 1.5)
+    tr[:, 3] = np.where(seen & ~bush & (tr[:, 4] != 2), np.where(high > 4, np.clip(high, np.where(wood, 10, 0), 34), np.where(tr[:, 4] > 0, 5 + chance(*tr[:, :2].T, 12), tr[:, 3])), tr[:, 3])
+    made = np.concatenate(new) if new else np.zeros((0, 5))
+    log("trees by the surface model: heights", int((seen & keep).sum()), "shrubs", int(bush.sum()), "guessed ones out", int((~keep).sum()), "crowns in", len(made))
+    made = off_the_ways(made, True)
+    made = made[(made[:, 0] > E0 + 4) & (made[:, 0] < E1 - 4) & (made[:, 1] > N0 + 4) & (made[:, 1] < N1 - 4)]
+    by_crown.update(map(tuple, made[:, :2]))
+    return np.vstack([tr[keep], made])
+
+
+def trunks(tr, fresh, roads, zebras, bays, pits, shut, crown):
+    """The surface model shows where a crown is highest, not where its trunk stands. Small round islands in the street are tree pits: the tree next to one stands in
+    its middle, and a pit below a crown gets a tree if it has none. Other trees by the surface model step off ways, zebras and parking bays by up to 3 m, or go.
+    `fresh`: which trees may step aside; `shut(e, n)`: where no trunk can stand; `crown(e, n)`: height of the surface model above the ground."""
+    tr, keep, pit_of, added = tr.copy(), np.ones(len(tr), bool), {}, []
+    at = shapely.STRtree(shapely.points(tr[:, :2]))
+    for pit in pits:
+        c = pit.centroid
+        high = crown(c.x + PIT_, c.y + PIT_[:, None])
+        if np.isnan(high).all() or np.nanmedian(high) < 2.5:
+            continue
+        near = sorted((k for k in at.query(c, "dwithin", max(3, math.sqrt(pit.area / math.pi) + 1)) if k not in pit_of), key=lambda k: math.hypot(tr[k, 0] - c.x, tr[k, 1] - c.y))
+        one = [c.x, c.y, 0, min(float(np.nanmax(high)), 32), 1]
+        if near:
+            tr[near[0]], pit_of[near[0]] = one, pit
+            keep[[k for k in near[1:] if fresh[k] or pit.contains(Point(tr[k, :2]))]] = False
+        else:
+            added.append(one)
+    strips = []
+    for r in roads:
+        if not r.get("t"):
+            q = np.reshape(r["p"], (-1, 3))
+            q = np.column_stack([q[:, 0] + OE, ON - q[:, 2]])
+            strips += [LineString(q[i:i + 2]).buffer((3 if r["k"] == "pedestrian" else r["wide"][i]) / 2 + 0.2) for i in range(len(q) - 1)]  # squares have room beside the way
+    block = lambda o, long, wide: Polygon(parking.rect(o[0] + OE, ON - o[2], math.sin(o[3]), -math.cos(o[3]), long, wide))
+    strips += [block(o, o[4] + 0.6, 4.6) for o in zebras]
+    strips += [block(o, *((parking.LONG, parking.SLIM) if o[4] >> 8 & 3 == 1 else (parking.DEEP, parking.WIDE))) for o in bays]
+    tree, stepped = shapely.STRtree(strips), 0
+    on = np.unique(tree.query(shapely.points(tr[:, :2]), "within")[0])
+    for k in on[fresh[on] & keep[on]]:
+        if k in pit_of or kinds(*tr[k, :2]) == CODES["island"]:
+            continue
+        s = tr[k, :2] + RING_[RING_FAR <= 3]
+        s = s[~shut(*s.T)]
+        s = np.delete(s, np.unique(tree.query(shapely.points(s), "within")[0]), 0)
+        s = [q for q in s if all(j == k or not keep[j] for j in at.query(Point(q), "dwithin", 1.5))]
+        keep[k] = len(s) > 0
+        if len(s):
+            tr[k, :2], stepped = s[0], stepped + 1
+    log("trunks: in tree pits", len(pit_of), "new there", len(added), "off the ways", stepped, "left out", int((~keep).sum()))
+    return np.vstack([tr[keep], np.array(added).reshape(-1, 5)])
+
+
+by_crown = set()  # places of the trees that only the surface model knows
+PIT_ = np.arange(-1, 1.1, 0.5)
+
+
+RING_ = np.array([(d * math.cos(w), d * math.sin(w)) for d in np.arange(0.5, 6.1, 0.5) for w in np.linspace(0, 2 * math.pi, 24, endpoint=False)])
+RING_FAR = np.hypot(*RING_.T) - 1e-6
+if not options.state:
+    tr = crowns(tr)
 # The forecourt of the Kantonsspital was laid out anew: young trees (2: always the slim form, see tools/tiles.py) instead of the grown ones of the survey. Written by dev/solids.mjs from src/hospital-grounds.ts.
 _new = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hospital_trees.json")))
 _lot = Polygon([(x + OE, ON - z) for x, z in _new["cleared"]])
@@ -1718,8 +1933,15 @@ if _young:
 tr = np.vstack([tr, [(x + OE, ON - z, 0, 5.5, 1) for x, z in ((664.9, 275.7), (665.2, 278.4))]])
 quarter = suedwest.Quarter(OE, ON)
 tr = quarter.trees(tr, lambda e, n: blocked(np.asarray(e), np.asarray(n), tight_bed))
-tree_out = np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
+
+
+def written(tr):
+    """The trees as they are written."""
+    return np.column_stack([(tr[:, 0] - OE) * 20, (ground(tr[:, 0], tr[:, 1]) - BASE) * 20, (ON - tr[:, 1]) * 20,
                             tr[:, 3] * 100 * np.where(tr[:, 2] > 0, -1, 1), tr[:, 4]]).round().astype(int)
+
+
+tree_out = written(tr)
 
 objects = defaultdict(list)
 OBJ = {("highway", "street_lamp"): "lamp", ("amenity", "bench"): "bench", ("amenity", "fountain"): "fountain",
@@ -1799,6 +2021,10 @@ for t, xy in nodes:
                 xy, h = place, float(lift(np.array([place]), "road")[0])
             objects[kind].append([round(xy[0] - OE, 2), round(h, 2), round(ON - xy[1], 2), round(a, 3)])
 
+# Stands for bicycles at the head of the Bahnhofbrücke: five rows, counted in the aerial image of 2024; the map knows only one point.
+objects["rack"] = [q for q in objects["rack"] if math.hypot(q[0] - 148.9, q[2] + 162.9) > 3]
+for x, z in [(x0_ + 3 * k, z) for x0_, z, many in ((143.9, -170.6, 2), (145.0, -166.6, 2), (146.0, -162.2, 2), (146.0, -158.0, 3), (146.6, -153.6, 2)) for k in range(many)]:
+    objects["rack"].append([x, round(float(lift(np.array([(x + OE, ON - z)]), "road")[0]), 2), z, round(math.pi / 2, 3)])
 quarter.objects(objects, lambda p: lift(p, "road"), [(p[0], p[2]) for p in prepared if len(p[2])], (solid, E0 - OE, ON - N1), MASK)
 
 # Zebras lie from kerb to kerb, in parts where an island divides them.
@@ -1808,7 +2034,8 @@ walks = [r for r in streets if r["foot"]]
 walk_points, walk_owner = np.concatenate([r["raw"] for r in walks]), [(r, i) for r in walks for i in range(len(r["raw"]))]
 stripes = []  # middle (LV95) and half width, for the kerbs
 for t, xy in nodes:
-    if t.get("highway") != "crossing" or t.get("crossing") == "unmarked" or t.get("crossing:markings") == "no" or not area.contains(Point(xy)):
+    at_lights = t.get("highway") == "traffic_signals" and t.get("crossing:markings") == "zebra"  # mapped as one with its traffic lights
+    if t.get("highway") != "crossing" and not at_lights or t.get("crossing") == "unmarked" or t.get("crossing:markings") == "no" or not area.contains(Point(xy)):
         continue
     gap = np.hypot(*(raw_points - xy).T)
     if gap.min() > 2:
@@ -1962,9 +2189,17 @@ objects["parking"] = parking.bays(RAW, survey.all, lv95, air, roads, [p[3] for p
                                   solid, m_green, m_water, mask_tf, (E0, N0, E1, N1), OE, ON, area, dem, STEP)
 parked = (solid > 0) & ~parked
 log("parking", len(objects["parking"]), "bays,", sum(b[4] >> 7 & 1 for b in objects["parking"]), "taken")
+if by_crown:
+    _lots = survey.all["parking"]
+    shapely.prepare(_lots)
+    pits_ = [q for q in survey.cover["island"] if q.area < 30 and 4 * math.pi * q.area > 0.8 * q.length ** 2]
+    tr = trunks(tr, np.array([q in by_crown for q in map(tuple, tr[:, :2])]), roads, objects["zebra"], objects["parking"], pits_,
+                lambda e, n: blocked(e, n, solid) | blocked(e, n, m_water > 90) | blocked(e, n, m_ballast > 90) | blocked(e, n, m_road > 90) & ~shapely.contains_xy(_lots, e, n),
+                lambda e, n: survey.surface(e, n) - ground(e, n, natural))
+    tree_out = written(tr)
 
 # --- write -----------------------------------------------------------------------------
-TOPS = [(SETT, sett), (ROAD, unary_union([survey.all["road"], survey.all["parking"]])), (PAVED, survey.all["pavement"]), (ISLAND, survey.all["island"]),
+TOPS = [(SETT, sett), (ROAD, unary_union([survey.all["road"], survey.all["parking"]])), (PAVED, survey.all["pavement"]), (ISLAND, survey.all["island"]), (PAVED, boards),
         (BALLAST, survey.all["rail"]), (YARD, area)]
 
 
