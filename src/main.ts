@@ -164,8 +164,8 @@ async function main() {
     bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
   const map = () => ui.openMap(me.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
-  // In the headset nobody walks yet, and a dialog would stay unseen: keys and buttons for that wait until it is off.
-  const act = (name: string) => { if (!(headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
+  // In the headset (the new mode, not the trial) nobody walks yet, and a dialog would stay unseen: keys and buttons for that wait until it is off.
+  const act = (name: string) => { if (!(vrNew && headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; act(b.dataset.do!); b.blur(); });
   press($('mini'), () => act('map')); press($('count'), () => act('help'));
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it

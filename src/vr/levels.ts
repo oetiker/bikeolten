@@ -29,6 +29,8 @@ const LEVELS: Level[] = [
   { sight: 0, near: 450, drop: 540, thrift: 1.1, far: 1.6, shadow: 220, lamps: true, rich: 1, foveation: 0.33, soil: 0, parts: 1.3, folk: 1, crows: true },
 ];
 export const MOST = LEVELS.length;
+/** Layers of three.js that nothing else uses, for the picture in `casters`. */
+const LIGHTS = 30, CASTERS = 31;
 
 /** The detailed fronts are a mesh for each house, 700 calls for a look over the old town. Here they become one for each square of 60 m, before anything reaches the graphics card. */
 export function blocks(root: THREE.Object3D | undefined) {
@@ -41,8 +43,7 @@ export function blocks(root: THREE.Object3D | undefined) {
 }
 
 export class Levels {
-  /** From 0; below that the game is as it always is. */
-  now = -1;
+  private at = -1;
   /** The fog as the sky has it, and what a level changes, as it was before. */
   private fog = { density: 0, color: new THREE.Color() }; private before: { near: number; drop: number; thrift: number; rich: number } | null = null;
   private crowd = { cars: 1, people: 1 }; private wrapped = new WeakSet<THREE.Object3D>();
@@ -50,12 +51,14 @@ export class Levels {
   /** `head`: the camera around both eyes. */
   constructor(private game: Game, private head: THREE.PerspectiveCamera) { this.note(); }
 
+  /** From 0; below that the game is as it always is. */
+  get now() { return this.at; }
   /** Metres to the end of the world, 0 for the real one. */
   get sight() { return LEVELS[this.now]?.sight ?? 0; }
   private note() { const { fog } = this.game.sky; this.fog.density = fog.density; this.fog.color.copy(fog.color); }
 
   apply(level: number) {
-    const l = LEVELS[level], { game } = this, { sky, renderer, bike } = game; this.now = level;
+    const l = LEVELS[level], { game } = this, { sky, renderer, bike } = game; this.at = level;
     this.before ??= { near: device.near, drop: device.far, thrift: plants.thrift.value, rich: light.rich.value };
     device.near = l.near; device.far = l.drop; plants.thrift.value = l.thrift; light.rich.value = l.rich; this.trees(Math.min(1, 1.4 / l.thrift)); this.lights(l.lamps); renderer.xr.setFoveation(l.foveation);
     sky['dome'].scale.setScalar(l.sight ? l.sight * 0.96 / 9000 : 1); this.haze();
@@ -78,12 +81,34 @@ export class Levels {
 
   /** Everything as it was before the first level. */
   undo() {
-    const { game, before } = this; if (!before) return; this.now = -1; this.before = null;
+    const { game, before } = this; if (!before) return; this.at = -1; this.before = null;
     game.sky.fog.density = this.fog.density; game.sky.fog.color.copy(this.fog.color); device.near = before.near; device.far = before.drop; plants.thrift.value = before.thrift; light.rich.value = before.rich; this.trees(1); this.lights(true);
     game.sky['dome'].scale.setScalar(1); game.bike['trunk'].visible = true; for (const o of game.folk) o.visible = true; game.life.share(1, 1); this.walls(true);
   }
 
   lights(on: boolean) { this.game.sky.sun.castShadow = on; for (const l of this.game.lamps) l.visible = on; }
+  /**
+   * The shaders with which shadows are drawn: three.js makes them only while it draws. So one tiny triangle of every kind that casts a shadow is drawn into the shadow maps, under a picture of one pixel
+   * that shows nothing. Twice: the shadows of a picture are drawn with the lights of the picture before, and so the first after a change of level takes other shaders than the rest.
+   * Called right after the shaders without shadow, with the lights on again.
+   */
+  casters() {
+    const { renderer, scene, sky: { sun: { shadow } } } = this.game, stage = new THREE.Group(), lights: THREE.Object3D[] = [], twins = new Map<string, THREE.Mesh>();
+    scene.traverse(o => {
+      if ((o as THREE.Light).isLight) lights.push(o); const m = o as THREE.Mesh, { isInstancedMesh, instanceColor } = o as THREE.InstancedMesh; if (!m.isMesh || !(m.castShadow || m.customDepthMaterial)) return;
+      const { attributes, morphAttributes, groups } = m.geometry, kind = [m.customDepthMaterial?.uuid, [m.material].flat().map(a => a.uuid), !!isInstancedMesh, !!instanceColor, Object.keys(attributes), attributes.color?.itemSize, Object.entries(morphAttributes).map(([name, list]) => name + list.length)].join(); if (twins.has(kind)) return;
+      // Attributes of the same names, but not the real ones: their arrays would be gone after this, see src/device.ts.
+      const g = new THREE.BufferGeometry(), three = ({ array, itemSize, normalized }: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => new THREE.BufferAttribute(new (array.constructor as Float32ArrayConstructor)(3 * itemSize), itemSize, normalized);
+      for (const [name, a] of Object.entries(attributes)) g.setAttribute(name, three(a)); for (const [name, list] of Object.entries(morphAttributes)) g.morphAttributes[name as 'position'] = list.map(three); g.morphTargetsRelative = m.geometry.morphTargetsRelative; for (const { materialIndex } of groups) g.addGroup(0, 3, materialIndex);
+      const twin = isInstancedMesh ? new THREE.InstancedMesh(g, m.material, 1) : new THREE.Mesh(g, m.material); if (instanceColor) (twin as THREE.InstancedMesh).setColorAt(0, new THREE.Color());
+      twin.castShadow = true; twin.frustumCulled = false; twin.customDepthMaterial = m.customDepthMaterial; twin.layers.set(CASTERS); twins.set(kind, twin); stage.add(twin);
+      twin.onBeforeShadow = (_renderer, _object, _camera, _light, _geometry, material) => { material.needsUpdate = true; }; // many share one material, and three.js looks for the right shader only when it has changed
+    });
+    const small = new THREE.WebGLRenderTarget(1, 1), eye = new THREE.PerspectiveCamera(), before = renderer.getRenderTarget(); eye.layers.set(LIGHTS); for (const l of lights) l.layers.enable(LIGHTS); shadow.camera.layers.set(CASTERS); scene.add(stage);
+    renderer.setRenderTarget(small); renderer.render(scene, eye); renderer.render(scene, eye);
+    renderer.setRenderTarget(before); scene.remove(stage); shadow.camera.layers.set(0); for (const l of lights) l.layers.disable(LIGHTS);
+    small.dispose(); for (const t of twins.values()) { t.geometry.dispose(); if (t instanceof THREE.InstancedMesh) t.dispose(); }
+  }
   /** The trees near by are chosen anew, and the others leave out exactly those. */
   private trees(share: number) { const { nature } = this.game; scope.share = share; for (const m of [nature['material'], nature['depth']]) m.uniforms.inner.value = DETAIL * share; nature['stale'] = true; }
   /** Walls are drawn twice elsewhere, first for their depth alone. The chip of the headset sorts that out by itself, and every corner counts twice here because of the two eyes. */

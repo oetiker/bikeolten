@@ -15,6 +15,8 @@ const SWING = { rate: 6, more: 40 };
 const STEP = Math.PI / 6, SHUT = 0.08, OPEN = 0.12;
 /** Seconds in which it gets light after a jump and after a change of the town. */
 const ARRIVE = 0.6, BLINK = 0.3;
+/** Seconds in the dark at most, after a jump, until the far trees and houses there have given way to the real ones: they would stand right before the eyes. */
+const PATIENCE = 2;
 /** The veil at the edge of the view, for the three choices. */
 const EDGE = [0, 0.6, 1.1];
 
@@ -33,10 +35,11 @@ export class View {
   far: number;
   private probe: THREE.PerspectiveCamera; private centre = new THREE.Matrix4(); private wait = 0;
   private high = 0; private was: { x: number; y: number; z: number; h: number } | null = null;
-  private dark = 0; private back = ARRIVE; private held = false; private steps = false; private tight = 0;
+  private dark = 0; private back = ARRIVE; private held = false; private late = 0; private steps = false; private tight = 0;
   private veil: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; private black: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, snow: THREE.Object3D, far: number) {
+  /** `settled`: nothing far away is giving way to something near any more. */
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, snow: THREE.Object3D, far: number, private settled: () => boolean) {
     this.far = far; this.probe = new THREE.PerspectiveCamera(62, 1, 0.15, far); this.rig.add(this.probe); this.rig.matrixAutoUpdate = false;
     const ring = (from: number, to: number) => { const g = new THREE.RingGeometry(from, to, 48, 6); g.deleteAttribute('normal'); g.deleteAttribute('uv'); return g; };
     // Given as directions from the eye, so both eyes see it in the same place, far away.
@@ -57,8 +60,8 @@ export class View {
   private get eyes() { return (this.renderer.xr.getCamera() as THREE.ArrayCamera).cameras as THREE.PerspectiveCamera[]; }
   /** For tests. */
   get numbers() { return { heading: this.heading, y: this.high + EYE.up, dark: this.dark, edge: this.tight }; }
-  /** Shows or hides what lies over the picture, for the shaders made before the start and after the end. */
-  covers(on: boolean) { this.veil.visible = this.black.visible = on; }
+  /** Hides what lies over the picture, after the end. */
+  uncover() { this.veil.visible = this.black.visible = false; }
 
   /** A new session: everything from the bike anew, out of the dark. */
   reset() { this.was = null; this.tight = 0; this.steps = false; this.centre.identity(); this.ahead(4); }
@@ -70,8 +73,9 @@ export class View {
   /** The rig takes place and heading of the bike, never its lean, slope or shaking. `turn`: radians the right stick asks for, left is positive. */
   place(bike: Bike, turn: number, choices: Pick<Choices, 'follow' | 'look' | 'edge'>, dt: number) {
     const { was, centre, eyes } = this, h = bike.heading, { x, y, z } = bike.position; this.turn = wrap(this.turn + turn);
-    if (!was || hypot(x - was.x, z - was.z) > JUMP.aside || abs(y - was.y) > JUMP.up || abs(wrap(h - was.h)) > JUMP.turn) { this.high = y; this.heading = h; this.dim(ARRIVE); }
-    if (document.body.classList.contains('away')) this.dim(ARRIVE); // a part of the town is still being fetched
+    if (!was || hypot(x - was.x, z - was.z) > JUMP.aside || abs(y - was.y) > JUMP.up || abs(wrap(h - was.h)) > JUMP.turn) { this.high = y; this.heading = h; this.late = PATIENCE; this.dim(ARRIVE); }
+    else if (document.body.classList.contains('away')) { this.late = PATIENCE; this.dim(ARRIVE); } // a part of the town is still being fetched
+    else if (this.late > 0) { this.late = this.settled() ? 0 : this.late - dt; if (this.late > 0) this.held = true; }
     this.was = { x, y, z, h };
     const rise = RISE.most * dt; this.high = min(y + RISE.room, max(y - RISE.room, this.high + min(rise, max(-rise, ease(y - this.high, dt, RISE)))));
 

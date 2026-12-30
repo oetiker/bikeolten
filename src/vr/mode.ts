@@ -30,7 +30,7 @@ export class HeadsetMode implements Mode {
   private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
 
   constructor(readonly game: Game, private far: number) {
-    this.view = new View(game.renderer, game.scene, game.snow, far); this.levels = new Levels(game, this.view.camera);
+    this.view = new View(game.renderer, game.scene, game.snow, far, () => !game.ground.far['fading'].size); this.levels = new Levels(game, this.view.camera);
     // Calls of the shadow maps are counted apart from those of the eyes.
     const { shadowMap, info } = game.renderer as THREE.WebGLRenderer & { shadowMap: { render: (...a: unknown[]) => void } }, render = shadowMap.render;
     shadowMap.render = (...a: unknown[]) => { render.apply(shadowMap, a); this.shade = { calls: info.render.calls, triangles: info.render.triangles }; };
@@ -43,17 +43,23 @@ export class HeadsetMode implements Mode {
   // ---------- The page and the session ----------
   private say(words: string) { this.text.hidden = !words; this.text.textContent = words; }
 
-  /** Both sets of shaders before the start: with shadow and street lights, and without. Otherwise a change of level would stop the picture. */
+  /** Both sets of shaders for all that stands there now: with shadow and street lights, and without. Otherwise the first picture or a change of level would stop the headset. */
+  private async shaders() {
+    const { game: { renderer, scene, bike }, levels, camera } = this;
+    // Seen from the saddle, as in the headset. Pictures of the page may come while this waits: they find everything as it was.
+    const build = (rich: boolean) => { const first = bike['first'], target = renderer.getRenderTarget(); bike.firstPerson(true, true); levels.lights(rich); renderer.setRenderTarget(null); const ready = renderer.compileAsync(scene, camera!); levels.lights(true); if (!rich) levels.casters(); renderer.setRenderTarget(target); bike.firstPerson(first); return ready; };
+    await build(false); await build(true);
+  }
+
   async prepare(camera: THREE.PerspectiveCamera) {
-    const { game: { renderer, scene, fronts }, levels, view } = this; this.camera = camera; blocks(fronts); view.covers(true);
-    levels.lights(false); const lean = renderer.compileAsync(scene, camera); levels.lights(true); await lean; await renderer.compileAsync(scene, camera); view.covers(false);
+    this.camera = camera; blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
     if (able) this.button.disabled = false; else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
 
   private async enter() {
     if (this.session || this.button.disabled) return;
-    if (this.game.bike.parked) { this.say('Bitte zuerst aufs Velo steigen.'); return; } // whoever got off after a ride
+    const { bike } = this.game, walks = () => { if (bike.parked) this.say('Bitte zuerst aufs Velo steigen.'); return bike.parked; }; if (walks()) return; // whoever got off after a ride
     this.button.disabled = true; const { xr } = this.game.renderer;
     try {
       const session = this.session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['layers'] });
@@ -61,12 +67,14 @@ export class HeadsetMode implements Mode {
       // Without pictures nobody asks `paused`: the noise has to stop here.
       session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
       if (params.get('layers') === '0' && typeof XRWebGLBinding !== 'undefined') delete (XRWebGLBinding.prototype as unknown as Record<string, unknown>).createProjectionLayer;
+      await this.shaders(); if (!this.session) return; // for what has come since the page was loaded
       xr.enabled = true; xr.cameraAutoUpdate = false; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(number('scale', 0.5, 1.5, 1));
       const wish = number('hz', 60, 120, 72), rates = (session as { supportedFrameRates?: Float32Array }).supportedFrameRates;
       await xr.setSession(session); if (!this.session) return; // taken off already
       // Not waited for: the answer may come only after the first pictures.
       if (rates && Array.from(rates).includes(wish)) void (session as unknown as { updateTargetFrameRate(hz: number): Promise<void> }).updateTargetFrameRate(wish).catch(() => {});
       xr.getReferenceSpace()?.addEventListener('reset', () => this.view.ahead(2));
+      if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // got off while the headset was asking
       this.begin();
     } catch (e) {
       const open = this.session; this.session = null; void open?.end().catch(() => {}); this.button.disabled = false;
@@ -81,11 +89,16 @@ export class HeadsetMode implements Mode {
     this.on = this.ridden = true; this.crowd(); this.choose(this.level); this.apply(this.chosen);
   }
 
-  /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them. */
+  /**
+   * The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on.
+   * What a key has changed during the ride counts as chosen like the rest.
+   */
   private leave() {
     this.session = null; this.button.disabled = false; this.box.hidden = false; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
     const { before, game, camera } = this; if (!this.on || !before) return; this.on = this.menu = false;
-    this.levels.undo(); this.view.covers(false); Object.assign(game.switches, before.switches); before.end();
+    const { chosen } = this, { hour, mist, muted } = game.switches, was = before.switches; delete chosen.season; delete chosen.snow;
+    if ('hour' in chosen || hour !== was.hour) chosen.hour = hour; if ('mist' in chosen || mist !== was.mist) chosen.mist = mist; if ('sound' in chosen || muted !== was.muted) chosen.sound = !muted;
+    this.levels.undo(); this.view.uncover(); Object.assign(game.switches, before.switches); before.end();
     Object.assign(camera!, { near: before.near, far: before.far }); setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size
   }
 
