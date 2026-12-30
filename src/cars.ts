@@ -739,8 +739,8 @@ const work = function* (): Generator<void> {
 }();
 /** Makes all types in slices, so that `models` has nothing left to do. */
 export function* modelling(): Generator<void> { while (!work.next().done) yield; }
-/** All types, the bus last; made once. `geometry` gives a new one that shares its buffers and has room for attributes of its own. */
-export function models(): Model[] { atOnce(modelling()); return made; }
+/** All types, the bus last; made once. `geometry` gives a new one that shares its buffers and has room for attributes of its own. After an error on the way there are too few of them, and that is said each time. */
+export function models(): Model[] { atOnce(modelling()); if (made.length < SPECS.length) throw new Error(`only ${made.length} of ${SPECS.length} cars were made`); return made; }
 
 /** Soft shade below cars: one flat piece for each, `size` holds half width and half length. */
 export function shade(count: number, size: THREE.InstancedBufferAttribute): THREE.InstancedMesh {

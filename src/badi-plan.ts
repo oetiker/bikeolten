@@ -74,19 +74,19 @@ export function bathFloor(x: number, z: number): number | null {
 }
 
 const solid = (x: number, z: number): boolean => {
-  const [u, v] = local(x, z), near = (list: P2[], r: number) => list.some(([a, b]) => Math.hypot(a - x, b - z) < r);
+  const [u, v] = local(x, z);
   return CONCRETE.some(([a, b, c, d, foot]) => foot < 1.3 && u > a - 0.05 && u < b + 0.05 && v > c - 0.05 && v < d + 0.05) || BAMBOO.some(([a, b, c, d]) => u > a && u < b && v > c && v < d)
-    || Math.hypot(x - TOWER[0], z - TOWER[1]) < 2.1 || Math.hypot(x - ISLAND[0], z - ISLAND[1]) < 1.4 || near(POSTS, 0.35) || near(MASTS, 0.35) || near(TUBS, 0.6) || PARASOLS.some(([a, b]) => Math.hypot(a - x, b - z) < 0.25)
-    || onStairs(x, z);
+    || ROUND.some(([list, r]) => list.some(([a, b]) => Math.hypot(a - x, b - z) < r));
 };
 /** The curved stairs up the slide tower, in steps: middle, direction and height. */
 export const STAIRS = Array.from({ length: 18 }, (_, i) => { const t = i / 17, a = (1 - t) ** 2, b = 2 * t * (1 - t), c = t * t; return { x: -32.9 * a - 31.6 * b - 27.2 * c, z: 280.9 * a + 277.3 * b + 277.3 * c, turn: Math.atan2(1.3 * (1 - t) + 4.4 * t, -3.6 * (1 - t)), top: 0.31 * (i + 1) }; });
-const onStairs = (x: number, z: number) => STAIRS.some(s => Math.hypot(s.x - x, s.z - z) < 0.95);
+/** What is round, each kind with its radius; for `solid` and `things` alike. */
+const ROUND: [P2[], number][] = [[[TOWER], 2.1], [[ISLAND], 1.4], [POSTS, 0.35], [MASTS, 0.35], [TUBS, 0.6], [PARASOLS.map(([x, z]): P2 => [x, z]), 0.25], [STAIRS.map((s): P2 => [s.x, s.z]), 0.95]];
 
-/** Everything `solid` knows (what is added there belongs here, too): the points it lies between, and how far it reaches beyond them, a little more than there. */
+/** Everything `solid` knows (another kind of box than these two belongs into both): the points it lies between, and how far it reaches beyond them, a little more than there. */
 const things = (): { ring: P2[]; room: number }[] => [
   ...[...CONCRETE, ...BAMBOO].map(([a, b, c, d]) => ({ ring: [at(a, c), at(b, c), at(b, d), at(a, d)], room: 0.1 })),
-  ...([[[TOWER], 2.1], [[ISLAND], 1.4], [POSTS, 0.35], [MASTS, 0.35], [TUBS, 0.6], [PARASOLS.map(([x, z]): P2 => [x, z]), 0.25], [STAIRS.map((s): P2 => [s.x, s.z]), 0.95]] as [P2[], number][]).flatMap(([list, r]) => list.map(p => ({ ring: [p], room: r + 0.1 }))),
+  ...ROUND.flatMap(([list, r]) => list.map(p => ({ ring: [p], room: r + 0.1 }))),
 ];
 
 /** What `solid` of a tile gets, in its cells of half a metre: 1 free, 2 solid, 0 as it was. Worked out once: a tile may come again many times. */
