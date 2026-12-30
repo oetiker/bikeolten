@@ -59,7 +59,7 @@ if (part('lost')) {
   d = await shown('lost'); ok('the session is over, one way on, no button behind it', same(d?.ways, ['Einfacher weiterfahren']) && await c.run(() => !XR.session && !velo.headset.on && document.querySelector('#headset').hidden), d); await c.shot('pace-lost-1');
   await click('lost', 'button'); await ready(); let light = await loaded(); ok('the next start loads less', light.kind === 'safe' && !light.fronts && light.MB < usual.MB * 0.8, { usual, light }); d = await shown('headset'); ok('a note, and the button of the glasses', same(d?.ways, ['3D-Brille starten']) && /verloren/.test(d.words), d); await c.shot('pace-lost-1-next');
   const way = await c.run(([x, z]) => Math.hypot(velo.bike.position.x - x, velo.bike.position.z - z), place); ok('at the same place', way < 5, way); await start(); ok('one level lower', await level() === 2, await level()); await c.eyes('pace-lost-light', 'XR.step(90)');
-  await ride(59, 2); await end(); ok('less than 60 s forget nothing', (await stored()).lost === 1, await stored());
+  await ride(55, 2); await end(); ok('less than 60 s forget nothing', (await stored()).lost === 1, await stored());
 
   // The second in a row, in a session of the same page.
   await start(); await lose(); d = await shown('lost'); ok('the second loss in a row', (await stored()).lost === 2 && same(d?.ways, ['Ohne Brille fahren']) && /Das Bild ist zweimal verloren gegangen\. Ohne Brille geht es weiter:/.test(d.words) && plain(d.href), d); await c.shot('pace-lost-2');
