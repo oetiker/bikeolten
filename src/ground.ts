@@ -7,6 +7,8 @@ import { Pace } from './kit';
 import { textures } from './textures';
 import { TRACK_COLOUR, TRACK_KIND, closePlan, openPlan, trackGeometry, trackPlan, trackThings } from './pumptrack';
 import { divide, nearTrack, onSite } from './pumptrack-plan';
+import { PLAY_COLOUR, PLAY_KIND, PLAY_PARS, closePlay, hangSails, measure, openPlay, playGeometry, playPlan, playThings, takeSails } from './saeli';
+import { inPlay, nearPlay, paintPlay } from './saeli-plan';
 import { less } from './snow';
 import { TILE, type Layer, type Tile } from './tile';
 import { show } from './tiles';
@@ -43,9 +45,11 @@ interface Square { tile: Tile; paint: Paint | null; patches: { near: THREE.Mesh;
   /** The whole tile in the coarse level. */
   all: THREE.Mesh | null;
   /** The surface of the pumptrack, in the one tile that has it. */
-  track?: THREE.Mesh[] }
+  track?: THREE.Mesh[];
+  /** The playground of the Saelischulhaus, in the one tile that has it. */
+  play?: THREE.Mesh[] }
 /** Textures and materials of one tile; used again for another one, so that the shaders are not looked up every time. */
-interface Paint { masks: Record<'maskA' | 'maskB' | 'aerial', { value: THREE.Texture | null }>; ground: THREE.Material; deck: THREE.Material; track: THREE.Material }
+interface Paint { masks: Record<'maskA' | 'maskB' | 'aerial', { value: THREE.Texture | null }>; ground: THREE.Material; deck: THREE.Material; track: THREE.Material; play: THREE.Material }
 /** Triangles in one tile, measured from its middle. */
 interface Faces { pos: number[]; nor: number[]; kind: number[] }
 
@@ -64,7 +68,7 @@ export class Ground implements Layer {
 
   *attach(tile: Tile): Generator<void> {
     const { world, renderer } = this, paint = this.idle.pop() ?? this.paint(), q: Square = { tile, paint, patches: [], deck: null, rough: false, all: null }; this.squares.set(tile, q);
-    yield* this.shelter(tile);
+    paintPlay(tile); yield* this.shelter(tile);
     // One picture per step; the memory they came in is not needed any more. On the device `safe` the masks have pixels of a metre, half as many a side.
     for (const [name, key] of [['maskA', 'maskA'], ['maskB', 'maskB']] as const) {
       const side = Math.sqrt(tile[key]!.length / 4), t = finish(new THREE.DataTexture(tile[key], side, side)); renderer.initTexture(t); paint.masks[name].value = t; (t.image as { data: unknown }).data = null; tile[key] = null; yield;
@@ -81,6 +85,7 @@ export class Ground implements Layer {
     }
     if (q.patches.length) q.all = this.mesh(tile, this.patch(tile, c0, r0, c1 - c0, r1 - r0, 4), paint.ground);
     if (nearTrack(tile.x0, tile.z0, tile.x0 + TILE, tile.z0 + TILE)) { renderer.initTexture(openPlan()); yield; q.track = [this.mesh(tile, trackGeometry(tile), paint.track)]; yield; for (const m of trackThings(tile)) { const o = this.mesh(tile, m.geometry, m.material as THREE.Material); o.castShadow = m.castShadow; q.track.push(o); } yield; }
+    if (nearPlay(tile.x0, tile.z0, tile.x0 + TILE, tile.z0 + TILE)) { renderer.initTexture(openPlay()); yield; q.play = [this.mesh(tile, playGeometry(tile), paint.play)]; yield; for (const m of playThings(tile, (x, z) => world.surveyed(x, z))) { const o = this.mesh(tile, m.geometry, m.material as THREE.Material); o.castShadow = m.castShadow; hangSails(o, m.name); o.onBeforeRender = measure; q.play.push(o); } yield; }
     this.surfaces(q); this.far.cover(tile, true);
     // Neighbours whose decks end on ground that is known only now.
     for (const o of this.squares.values()) if (o.rough && Math.abs(o.tile.i - tile.i) <= 1 && Math.abs(o.tile.j - tile.j) <= 1) { yield; this.surfaces(o); }
@@ -116,8 +121,8 @@ export class Ground implements Layer {
   detach(tile: Tile) {
     const q = this.squares.get(tile); if (!q) return;
     this.squares.delete(tile); this.far.cover(tile, false);
-    for (const m of [...q.patches.flatMap(p => p.raised ? [p.near, p.far, p.raised] : [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : []), ...q.track ?? []]) this.free(m);
-    if (q.track) closePlan();
+    for (const m of [...q.patches.flatMap(p => p.raised ? [p.near, p.far, p.raised] : [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : []), ...q.track ?? [], ...q.play ?? []]) this.free(m);
+    if (q.track) closePlan(); if (q.play) { closePlay(); q.play.forEach(takeSails); }
     for (const m of Object.values(q.paint!.masks)) { m.value?.dispose(); m.value = null; }
     this.idle.push(q.paint!);
   }
@@ -140,7 +145,7 @@ export class Ground implements Layer {
       const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3, at = (r + 1) * GRID + c + 1;
       const skirt = i === 0 || j === 0 || i === n - 1 || j === m - 1;
       pos[k] = (c + 0.5) * 2 - TILE / 2;
-      pos[k + 1] = base + H[at] / 100 + (skip === 1 && !skirt ? tile.pavement?.corner(at) ?? 0 : 0) - (skirt ? 4 : skip > 1 && onSite(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 2 : 0); // from afar the coarse ground stays below the pumptrack
+      pos[k + 1] = base + H[at] / 100 + (skip === 1 && !skirt ? tile.pavement?.corner(at) ?? 0 : 0) - (skirt ? 4 : skip > 1 && onSite(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 2 : skip > 1 && inPlay(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 0.6 : 0); // from afar the coarse ground stays below the pumptrack and the playground
       pos[k + 2] = (r + 0.5) * 2 - TILE / 2;
       const x = (H[at - 1] - H[at + 1]) / 100, z = (H[at - GRID] - H[at + GRID]) / 100, l = Math.hypot(x, 4, z);
       nor[k] = x / l; nor[k + 1] = 4 / l; nor[k + 2] = z / l;
@@ -148,9 +153,11 @@ export class Ground implements Layer {
     const corners = (j: number, i: number) => [[(j - 1) * n + i - 1, j * n + i - 1, (j - 1) * n + i], [(j - 1) * n + i, j * n + i - 1, j * n + i]];
     const g = new THREE.BufferGeometry(), x0 = tile.x0 + c0 * 2 + 1, z0 = tile.z0 + r0 * 2 + 1;
     const bank = nearBank(x0, z0, x0 + w * 2, z0 + h * 2), track = skip === 1 && nearTrack(x0, z0, x0 + w * 2, z0 + h * 2);
-    if (bank || track || world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
+    const play = skip === 1 && nearPlay(x0, z0, x0 + w * 2, z0 + h * 2);
+    if (bank || track || play || world.bores.touches(x0, z0, x0 + w * 2, z0 + h * 2)) {
       const index: number[] = [], { cx, cz } = tile;
       for (let j = 1; j < m; j++) for (let i = 1; i < n; i++) for (const t of corners(j, i)) {
+        if (play && i > 1 && j > 1 && i < n - 1 && j < m - 1 && inPlay(x0 + i * 2 - 3, z0 + j * 2 - 3)) continue; // src/saeli.ts has its own surface there
         const whole = t.map(q => [pos[q * 3] + cx, pos[q * 3 + 2] + cz] as Point); let left = world.bores.trim(whole); if (track) { let met = false; const rest = (left ?? [whole]).flatMap(p => { const d = divide(p, true); if (d) met = true; return d?.beside ?? [p]; }); if (met) left = rest; }
         // At the Alte Brücke the ground has steps: its pieces there get their own heights.
         const high = (x: number, z: number) => { const u = (x - tile.x0) / 2 - 0.5, v = (z - tile.z0) / 2 - 0.5, c = Math.floor(u), r = Math.floor(v), f = u - c, k = v - r, H0 = (r + 1) * GRID + c + 1, y = (e: number) => base + H[H0 + e] / 100;
@@ -280,11 +287,11 @@ export class Ground implements Layer {
   /** The material of the terrain and that of the bridge decks. */
   private paint(): Paint {
     const core = this.world.data.core.map(v => v.toFixed(1)); const masks: Paint['masks'] = { maskA: { value: null }, maskB: { value: null }, aerial: { value: null } }, uniforms = { ...masks, time: this.time };
-    const [ground, deck, track] = ['', 'DECK', 'TRACK'].map(kind => {
+    const [ground, deck, track, play] = ['', 'DECK', 'TRACK', 'PLAY'].map(kind => {
     const m = less(new THREE.MeshStandardMaterial({ roughness: 1 })); // lays its own snow
     if (kind) m.defines = { ...m.defines, [kind]: '' };
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, uniforms, textures, trackPlan, { showAt: light.showAt, showHue: light.showHue }); // fireworks: a long shine on the water below them
+      Object.assign(s.uniforms, uniforms, textures, trackPlan, playPlan, { showAt: light.showAt, showHue: light.showHue }); // fireworks: a long shine on the water below them
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC;\n#ifdef DECK\nattribute float kind; flat varying float vKind;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position.xz; vC = modelMatrix[3].xz; vW = vec3(position.x + vC.x, position.y, position.z + vC.y); vN = normal;\n#ifdef DECK\nvKind = kind;\n#endif');
       s.fragmentShader = s.fragmentShader
@@ -298,6 +305,9 @@ export class Ground implements Layer {
           // Edge of a surface: half covered is the border, blurred over one pixel; far away the coverage itself is right.
           vec3 edge(vec3 v){ vec3 e = clamp(fwidth(v) * .7, .02, .5); return smoothstep(.5 - e, .5 + e, v); }
           varying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC; uniform sampler2D maskA, maskB, aerial; uniform float time; uniform vec3 showAt, showHue; ${NOISE}
+          #ifdef PLAY
+          ${PLAY_PARS}
+          #endif
           // The masks have pixels of half a metre; plain filtering turns their slanted borders into waves, a cubic spline keeps them straight.
           vec3 spline(sampler2D map, vec2 uv, vec2 dx, vec2 dy){
             vec2 size = vec2(textureSize(map, 0)), q = uv * size - .5, i = floor(q), f = q - i, g = 1. - f;
@@ -329,6 +339,9 @@ export class Ground implements Layer {
           #ifdef TRACK
           photo = vec3(.17, .235, .1);${TRACK_KIND}
           #endif
+          #ifdef PLAY
+          ${PLAY_KIND}
+          #endif
           #endif
           float fine = 1. - smoothstep(.04, .3, px), mid = 1. - smoothstep(.3, 2.5, px);
           float n1 = noise(p * 14.) - .5, n2 = noise(p * 1.7) - .5, n3 = noise(p * .13) - .5;
@@ -354,6 +367,9 @@ export class Ground implements Layer {
           col = mix(col, vec3(.21, .175, .15) * (1. + n1 * .9 * fine + n2 * .2 * mid), b.r);
           #ifdef TRACK
           float snowless = 1. - snowfall.x;${TRACK_COLOUR}
+          #endif
+          #ifdef PLAY
+          ${PLAY_COLOUR}
           #endif
           float wall = 1. - smoothstep(.5, .68, normalize(vN).y);
           // No street is steeper than 60 %: where the masks paint one on a bank, it is the wall of an abutment.
@@ -414,7 +430,7 @@ export class Ground implements Layer {
     };
     return m;
     });
-    return { masks, ground, deck, track };
+    return { masks, ground, deck, track, play };
   }
 
   update(camera: THREE.Vector3, dt: number) {
