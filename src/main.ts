@@ -12,12 +12,14 @@ import { Contact } from './contact';
 import { Crows } from './crows';
 import { device, fault, finish, glasses, mark, restart, showInfo, step, vr } from './device';
 import { Eyes } from './eyes';
+import type { Show, Stage } from './finale';
 import { FineParts } from './fine';
 import { Buildings } from './buildings';
 import { BusStops } from './bus-stops';
 import { clearShelters } from './bus-stops-plan';
 import { Gardens } from './gardens';
 import { paintGardens } from './gardens-plan';
+import { golden, win } from './gold';
 import { Ground } from './ground';
 import { estimate, lost, panel, told, type Groups } from './info';
 import { Input, press, touching } from './input';
@@ -151,6 +153,11 @@ async function main() {
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - me.position.x, -230 - me.position.z); if (Math.cos(toBridge - me.heading) < 0) me.heading += Math.PI; }
   if (params.has('h')) me.heading = Number(params.get('h'));
 
+  // All golden firs found, or those of the first round (src/finale.ts).
+  let show: Show | null = null;
+  const stage: Stage = { scene, camera, renderer, world, sky, sound, bike, target: () => post.target, glows: [street.lampGlow, life.trainWindows], lamps, hour: to => { if (to) { hour = to; mood(); } return hour; } };
+  const party = (big: boolean) => { if (big) win(); void import('./finale').then(m => { show?.end(); show = new m.Show(stage, big); }).catch(() => { if (big) matter.gold.value = 1; }); };
+
   const actions: Record<string, () => void> = {
     bell: () => { if (!me.riding) return; sound.bell(); bike.ring(); life.ring(bike.position); crows.bell(bike.position); },
     hour: () => { hour = HOURS[(HOURS.indexOf(hour) + 1) % HOURS.length]; mood(); ui.toast(hour, { Morgen: 'Die Stadt erwacht.', Tag: 'Bestes Velowetter.', Abend: 'Goldenes Licht über der Aare.', Nacht: 'Licht an!' }[hour], 1.8); },
@@ -180,7 +187,8 @@ async function main() {
     if (playing) return;
     playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
-    if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
+    if (!ui.open() && !golden()) { win(); matter.gold.value = 1; ui.toast('Alle goldenen Tannen gefunden', 'Dafür ist dein Velo jetzt golden, für immer.', 7); }
+    else if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
     else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen macht alles: nach vorne fahren, zur Seite lenken, nach hinten bremsen. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
@@ -262,7 +270,7 @@ async function main() {
       const bath = badi.update(me.state === 'fly' ? 0 : dt, me.body, camera.position); if (bath === 'wade') sound.wade();
       if (bath === 'out') { const { season, snow } = current(); snap = true; ui.toast('Platsch!', season === 'winter' || snow ? 'Brrr, Winterschwimmen! Zurück am Beckenrand.' : 'Das Becken ist tief. Tropfnass zurück am Beckenrand.', 3); }
       if (me.body.isStuck) { ui.stuck(); me.speed = 0; }
-      if (me.state !== 'fly') for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - me.position.x, f[4] - me.position.z) < 3.4 && Math.abs(f[3] - me.position.y) < 5) { ui.collect(f[0], f[1]); sound.found(); }
+      if (me.state !== 'fly') for (const { f, g } of finds) if (g.visible && Math.hypot(f[2] - me.position.x, f[4] - me.position.z) < 3.4 && Math.abs(f[3] - me.position.y) < 5) { const all = ui.collect(f[0], f[1]); sound.found(); if (all) party(all > 1); }
     }
     else badi.update(0, me.body, camera.position);
     if (!open && !away && life.update(dt, me.position) && bumped <= 0 && playing) {
@@ -283,7 +291,7 @@ async function main() {
     const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(me.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-    headset?.head(camera, dt);
+    headset?.head(camera, dt); if (show && !show.update(dt)) show = null;
     // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
     const [gloom, lampLight] = world.bores.cave(me.position.x, me.position.z, me.position.y);
     matter.cave.value.set(gloom, lampLight); bike.light.intensity = !me.riding ? 0 : Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60; bike.shine();
@@ -333,7 +341,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, party, sound, gold: matter.gold, headset, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

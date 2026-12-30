@@ -1,6 +1,6 @@
 /** All sounds are synthesised, so there is nothing to download. */
 export class Sound {
-  private ctx?: AudioContext;
+  ctx?: AudioContext;
   private wind?: GainNode; private windTone?: BiquadFilterNode; private train?: GainNode; private tick = 0;
   muted = false;
 

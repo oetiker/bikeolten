@@ -9,6 +9,7 @@ Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 - Off the bike with E: walk, run, and take any bike from the stands of the town.
 - A jetpack station on the north wall of the Zementi schoolhouse: five minutes over the town, then the pack flies home by itself and docks (`src/jetpack-flight.ts`; heights of the roofs in `src/roofs.ts`).
 - 43 golden firs to find, a map, and signs with the names of the streets.
+- Fireworks over the Aare, church bells and a golden bike for whoever finds the last fir (`src/finale.ts`, loaded only then).
 
     pnpm install
     pnpm dev        # development server

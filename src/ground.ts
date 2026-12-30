@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { device } from './device';
 import type { Pavement } from './pavement';
 import { Far } from './far';
+import { light } from './glass';
 import { Pace } from './kit';
 import { textures } from './textures';
 import { TRACK_COLOUR, TRACK_KIND, closePlan, openPlan, trackGeometry, trackPlan, trackThings } from './pumptrack';
@@ -283,7 +284,7 @@ export class Ground implements Layer {
     const m = less(new THREE.MeshStandardMaterial({ roughness: 1 })); // lays its own snow
     if (kind) m.defines = { ...m.defines, [kind]: '' };
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, uniforms, textures, trackPlan);
+      Object.assign(s.uniforms, uniforms, textures, trackPlan, { showAt: light.showAt, showHue: light.showHue }); // fireworks: a long shine on the water below them
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC;\n#ifdef DECK\nattribute float kind; flat varying float vKind;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position.xz; vC = modelMatrix[3].xz; vW = vec3(position.x + vC.x, position.y, position.z + vC.y); vN = normal;\n#ifdef DECK\nvKind = kind;\n#endif');
       s.fragmentShader = s.fragmentShader
@@ -296,7 +297,7 @@ export class Ground implements Layer {
           #endif
           // Edge of a surface: half covered is the border, blurred over one pixel; far away the coverage itself is right.
           vec3 edge(vec3 v){ vec3 e = clamp(fwidth(v) * .7, .02, .5); return smoothstep(.5 - e, .5 + e, v); }
-          varying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC; uniform sampler2D maskA, maskB, aerial; uniform float time; ${NOISE}
+          varying vec3 vW, vN; varying vec2 vL; flat varying vec2 vC; uniform sampler2D maskA, maskB, aerial; uniform float time; uniform vec3 showAt, showHue; ${NOISE}
           // The masks have pixels of half a metre; plain filtering turns their slanted borders into waves, a cubic spline keeps them straight.
           vec3 spline(sampler2D map, vec2 uv, vec2 dx, vec2 dy){
             vec2 size = vec2(textureSize(map, 0)), q = uv * size - .5, i = floor(q), f = q - i, g = 1. - f;
@@ -408,7 +409,8 @@ export class Ground implements Layer {
           normal = normalize(normal + (viewMatrix * vec4(bump, 0.)).xyz);`)
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
           // At flat angles calm water shows the dark banks opposite, not the bright sky: below about 10 degrees the mirror is dim and brownish green.
-          if (wet > 0.) { vec3 off = reflect(normalize(vW - cameraPosition), inverseTransformDirection(normal, viewMatrix)); reflectedLight.indirectSpecular *= mix(vec3(1.), mix(vec3(.20, .21, .17), vec3(.62, .68, .74), smoothstep(.10, .34, off.y)), wet); }`);
+          if (wet > 0.) { vec3 off = reflect(normalize(vW - cameraPosition), inverseTransformDirection(normal, viewMatrix)); reflectedLight.indirectSpecular *= mix(vec3(1.), mix(vec3(.20, .21, .17), vec3(.62, .68, .74), smoothstep(.10, .34, off.y)), wet);
+            vec3 q = normalize(showAt - vW); reflectedLight.indirectSpecular += showHue * wet * .5 * exp(90. * dot(normalize(off.xz), normalize(q.xz)) - 90. - 9. * (off.y - q.y) * (off.y - q.y)); }`);
     };
     return m;
     });

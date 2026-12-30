@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Box, World } from './world';
 import { onSwitch, press, touching } from './input';
 import type { Offer, State } from './character';
+import { golden } from './gold';
 import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -80,12 +81,14 @@ export class Ui {
 
   private count() { const all = this.world.data.finds.length; $('count').textContent = `🌲 ${all - this.open()} / ${all}`; }
 
-  collect(name: string, text: string) {
+  /** 2: that was the last one of all, 1: the last one of the first round. */
+  collect(name: string, text: string): number {
     this.found.add(name); this.save(); this.count();
     const open = this.open(), first = this.open(false), tour = this.world.data.finds.find(f => f[0] === name)?.[5];
-    if (!open) this.toast(name, 'Das war die letzte goldene Tanne. Olten und Trimbach gehören dir!', 8);
+    if (!open) this.toast(name, 'Das war die letzte goldene Tanne. Olten und Trimbach gehören dir! ' + (golden() ? 'Dein Velo bleibt golden.' : 'Dafür wird dein Velo golden, für immer.'), 8);
     else if (!first && !tour) this.toast(name, `Die Stadtrunde ist komplett, Olten gehört dir! Auf der grossen Runde ${open > 1 ? `warten noch ${open} Tannen` : 'wartet noch eine Tanne'}.`, 8);
     else this.toast(name, text, 5.5);
+    return !open ? 2 : !first && !tour ? 1 : 0;
   }
   /** Finds still to be made: of the first round (false), of the great tour (true), or of both. Stored names that no longer exist do not count. */
   open(tour?: boolean) { return this.world.data.finds.filter(f => !this.found.has(f[0]) && (tour === undefined || !!f[5] === tour)).length; }

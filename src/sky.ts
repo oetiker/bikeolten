@@ -54,14 +54,16 @@ export class Sky {
   readonly hemi = new THREE.HemisphereLight(0xffffff, 0x6a6250, 1);
   readonly fog = new THREE.FogExp2(0xffffff, 0.0002);
   night = 0;
+  /** Light that the ground throws back, and how often `set` was called: for src/finale.ts, which fades from one hour to another. */
+  readonly floor = { value: new THREE.Color() }; turns = 0;
   private dome: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private pmrem: THREE.PMREMGenerator;
+  private pmrem: THREE.PMREMGenerator; private mirrored?: THREE.WebGLRenderTarget;
 
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { ...light, probe: { value: 0 }, floor_: { value: new THREE.Color() } },
+      uniforms: { ...light, probe: { value: 0 }, floor_: this.floor },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */`varying vec3 d; uniform float probe; uniform vec3 floor_; ${SKY}
         void main(){ vec3 v = normalize(d);
@@ -92,7 +94,7 @@ export class Sky {
   }
 
   set(hour: Hour, mist: boolean) {
-    const { season, snow } = current(), m: Mood = { ...MOODS[hour], ...YEAR[season]?.[hour] }, w = snow ? WHITE[hour] : null, u = this.dome.material.uniforms;
+    this.turns++; const { season, snow } = current(), m: Mood = { ...MOODS[hour], ...YEAR[season]?.[hour] }, w = snow ? WHITE[hour] : null;
     const e = THREE.MathUtils.degToRad(m.elevation), a = THREE.MathUtils.degToRad(m.azimuth), toSun = light.skyDir.value;
     toSun.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     const grey = new THREE.Color(hour === 'Nacht' ? 0x161a24 : 0xc3c7c8), top = light.skyTop.value.setHex(m.top), low = light.skyLow.value.setHex(m.low);
@@ -110,12 +112,16 @@ export class Sky {
     const direct = this.sun.color.clone().multiplyScalar(this.sun.intensity / Math.PI);
     const soft = top.clone().lerp(low, 0.6).multiplyScalar(m.env).add(this.hemi.color.clone().multiplyScalar(this.hemi.intensity / Math.PI));
     light.wallSun.value.copy(direct); light.wallSoft.value.copy(soft);
-    u.floor_.value.copy(direct).multiplyScalar(Math.sin(e) * 0.6).add(soft).multiply(w ? new THREE.Color(0.48, 0.5, 0.54) : new THREE.Color(0.2, 0.185, 0.165));
-    const bare = new THREE.Scene(), old = this.dome.position.clone();
+    this.floor.value.copy(direct).multiplyScalar(Math.sin(e) * 0.6).add(soft).multiply(w ? new THREE.Color(0.48, 0.5, 0.54) : new THREE.Color(0.2, 0.185, 0.165));
+    this.scene.environmentIntensity = m.env; this.mirror();
+  }
+
+  /** The sky as it is now, for everything that mirrors it. */
+  mirror() {
+    const bare = new THREE.Scene(), old = this.dome.position.clone(), u = this.dome.material.uniforms;
     bare.add(this.dome); this.dome.position.set(0, 0, 0); u.probe.value = 1;
-    this.scene.environment?.dispose();
-    this.scene.environment = this.pmrem.fromScene(bare, 0, 1, 20000).texture;
-    this.scene.environmentIntensity = m.env;
+    this.mirrored?.dispose(); this.mirrored = this.pmrem.fromScene(bare, 0, 1, 20000); // the target, not only its texture, or its memory stays
+    this.scene.environment = this.mirrored.texture;
     this.scene.add(this.dome); this.dome.position.copy(old); u.probe.value = 0;
   }
 

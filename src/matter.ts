@@ -3,7 +3,7 @@ import { less } from './snow';
 import { CAVE } from './tunnels';
 
 /** Lamps lit (0..1) and how far the chain has run, in metres. */
-export const matter = { glow: { value: 0 }, chain: { value: 0 }, cave: { value: new THREE.Vector2() } };
+export const matter = { glow: { value: 0 }, chain: { value: 0 }, cave: { value: new THREE.Vector2() }, /** 1: frame and rims of the bike are golden (src/gold.ts). */ gold: { value: 0 } };
 
 /* ---- Pieces of shader that the walkers (body.ts) share. ---- */
 export const GRAIN = /* glsl */`
@@ -75,12 +75,13 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 finish; attribute vec3 grainAt; uniform vec2 cave; varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = finish; vGrain = grainAt; vCave = cave;' + GLOVE_SHAPE);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain; uniform float glow, chain; float kind, relief = 0.;
+      varying vec2 vCave; varying vec4 vFinish; varying vec3 vGrain; uniform float glow, chain, gold; float kind, gilt = 0., relief = 0.;
       ${GRAIN}${CLOTH}${FLESH}`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         kind = floor(vFinish.z + .5);
         vec3 g = vGrain; float px = length(fwidth(g)), side = vFinish.y, amount = vFinish.w;
         ${GLOVE_INK}
+        if (kind == 0. && amount > 1.5) { gilt = gold; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1., .48, .075), gilt); }
         if (kind == 1.) { // cloth: creases across the limb, the weave when close, a stitched seam
           relief = cloth_(g, amount, side, px, diffuseColor.rgb);
         } else if (kind == 2.) { // skin: pores, blotches, creases over the finger joints
@@ -100,8 +101,8 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
           float near = 1. - smoothstep(.0008, .0025, px);
           relief = .0011 * sin(g.x / .0042 * 6.283) * near; diffuseColor.rgb *= 1. + .16 * sin(g.x / .0042 * 6.283) * near;
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kind == 8. ? .95 : vFinish.x; if (kind == 2.) roughnessFactor -= .1 * grain3(vGrain * 160.);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = kind == 1. || kind == 2. || kind == 8. ? 0. : vFinish.y;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = kind == 8. ? .95 : mix(vFinish.x, .2, gilt); if (kind == 2.) roughnessFactor -= .1 * grain3(vGrain * 160.);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = kind == 1. || kind == 2. || kind == 8. ? 0. : mix(vFinish.y, 1., gilt);')
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         if (kind > 0. && kind != 3. && kind != 7.) { // slope of the relief, as in three's bump map
           vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
@@ -109,6 +110,8 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
           normal = normalize(max(abs(det), 1e-12) * normal - clamp(sign(det) * (dh.x * r1 + dh.y * r2), -1.3 * abs(det), 1.3 * abs(det)));
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (kind == 7.) totalEmissiveRadiance += (diffuseColor.r > diffuseColor.g * 4. ? vec3(1.15, .012, .008) : diffuseColor.rgb * 6.) * glow;') // brighter, the red lamp turns orange
+      // A dark sky leaves metal black: gold keeps a glow of its own, brighter where it looks up and along its edges.
+      .replace('#include <opaque_fragment>', 'if (gilt > 0.) { vec3 r_ = reflect(-normalize(vViewPosition), normal); float up_ = dot(r_, viewMatrix[1].xyz); outgoingLight += gilt * (vec3(1., .46, .06) * (.035 + .3 * smoothstep(.0, .8, up_)) + vec3(1., .74, .3) * .55 * smoothstep(.72, .97, up_)); }\n#include <opaque_fragment>')
       .replace('#include <opaque_fragment>', CAVE + '#include <opaque_fragment>')
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));

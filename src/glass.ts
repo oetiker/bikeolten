@@ -6,6 +6,8 @@ export const light = {
   skyDir: { value: new THREE.Vector3(0, 1, 0) }, skyNight: { value: 0 }, skyMist: { value: 0 }, skyTime: { value: 0 },
   /** Light on a wall that faces the sun, and light from everywhere else. */
   wallSun: { value: new THREE.Color() }, wallSoft: { value: new THREE.Color() },
+  /** Fireworks (src/finale.ts): where the bursts are, and their light. */
+  showAt: { value: new THREE.Vector3(0, 1e4, 0) }, showHue: { value: new THREE.Color(0, 0, 0) },
   /** How many windows are lit: 0 by day, 1 at night. */
   night: { value: 0 },
   /** 1 draws rooms and reflections behind the panes, 0 only a cheap tint. */
@@ -13,7 +15,7 @@ export const light = {
 };
 
 export const SKY = /* glsl */`
-uniform vec3 skyTop, skyLow, skySun, skyDir; uniform float skyNight, skyMist, skyTime;
+uniform vec3 skyTop, skyLow, skySun, skyDir; uniform float skyNight, skyMist, skyTime; uniform vec3 showAt, showHue;
 float skyHash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
 float skyNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(skyHash(i), skyHash(i + vec2(1, 0)), f.x), mix(skyHash(i + vec2(0, 1)), skyHash(i + vec2(1, 1)), f.x), f.y); }
@@ -30,9 +32,10 @@ vec3 skyColor(vec3 v, float disc){
   if (skyNight > .8 && disc > 0. && y > 0.) { // one star at most per cell of a grid that hardly distorts
     vec2 q = v.xz / (1. + y) * 110., i = floor(q); float r = skyHash(i + 3.), size = .05 + .05 * fract(r * 57.);
     vec2 at = .15 + .7 * vec2(skyHash(i + 11.), skyHash(i + 29.));
-    c += vec3(.9, .94, 1.) * smoothstep(size, size * .3, length(q - i - at)) * step(.86, r) * (.25 + .9 * fract(r * 91.)) * (1. - cloud) * smoothstep(0., .3, y);
+    c += vec3(.9, .94, 1.) * smoothstep(size, size * .3, length(q - i - at)) * step(.86, r) * (.25 + .9 * fract(r * 91.)) * (1. - cloud) * smoothstep(0., .3, y) * smoothstep(.8, 1., skyNight);
   }
-  return mix(c, skyLow, skyMist);
+  float burst = max(dot(v, normalize(showAt - cameraPosition)), 0.);
+  return mix(c, skyLow, skyMist) + showHue * (.16 * pow(burst, 60.) + .018 * pow(burst, 9.));
 }`;
 
 /**
