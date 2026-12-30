@@ -62,24 +62,26 @@ float body(vec3 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
 void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
   vec3 light = mix(tint, vec3(1.), .1 + .5 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
-  float deck = smoothstep(1.9, 4., high); // the slices grow into one deck
+  float deck = smoothstep(1.5, 3.2, high); // the slices grow into one deck
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
     vec3 c = look(ray * far, far, .9, place(i));
     float edge = mix(-.3, .56, smoothstep(.9, .5, z)); // torn below, whole further up
-    a *= (1. - deck) * smoothstep(edge, edge + .3, c.r) * .85;
-    sum += left * a * mix(shade, light, body(c) * .8 + .2 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
+    a *= smoothstep(edge, edge + .3, c.r) * .85;
+    sum += left * a * mix(shade, light, clamp(body(c) * 1.4 - .3, 0., 1.) * .85 + .15 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
   }
   if (deck > 0.) {
+    sum *= 1. - deck; left = 1. - (1. - left) * (1. - deck);
     float far = high - ${float(SLICES[n - 1])}; vec3 d = normalize(vec3(ray, -1.));
     // Where the ray meets the globe, as in src/space.ts, so that the clouds stay over their place.
     float m = (R + far) * length(d.xy), b = -(R + far) * d.z;
     if (m < R) {
       float t = far * (2. * R + far) / (b + sqrt((R - m) * (R + m))); vec3 p = normalize(vec3(t * d.xy, R + far + t * d.z)); vec2 at = 2. * R * p.xy / (1. + p.z);
-      float size = log2(far), k = floor(size); vec3 c = mix(fields(at, far, int(k)), fields(at, far, int(k) + 1), size - k);
+      float size = log2(far), k = floor(size), f = size - k; vec3 c = mix(fields(at, far, int(k)), fields(at, far, int(k) + 1), f);
+      c = .5 + (c - .5) / sqrt(f * f + (1. - f) * (1. - f)); // two at once are paler than one
       float edge = .85 - 1.2 * pow(cover, 1.6), a = deck * smoothstep(edge, edge + .35, c.r) * smoothstep(0., .25, cover);
-      sum += left * a * mix(shade, light, body(c)); left *= 1. - a;
+      sum += a * mix(shade, light, body(c)); left -= a;
     }
   }
   // Haze closes what the slices leave open: at 1 nothing at all is seen of what lies below.
