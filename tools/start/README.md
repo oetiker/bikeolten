@@ -25,7 +25,18 @@ Build into a folder of its own for each version. The first form is for times, th
 | `--profile`, `--profile=main,visit` | the children of these functions instead of the times; it slows the start down | `main,loadWorld` |
 | `--json`, `--json=<file>` | also stores every single run | `times-….json` in the folder for work |
 
-`OUT` is the folder for work, `CHROME` the program, `DEBUG_PORT` the debugging port (5736); the pages are served on 5650 and 5651. The last line is `DONE`, or `BAD` with exit code 1 when the visits were not what they should be.
+`OUT` is the folder for work, `CHROME` the program, `DEBUG_PORT` the debugging port (5736), `LIMIT` the seconds to wait for `ready` (90, with `--phone` 180); the pages are served on 5650 and 5651.
+
+The last line is `DONE` only when every visit was what it should be. Otherwise the exit code is 1, and the times are worth nothing:
+
+| | |
+| --- | --- |
+| `NOT COLD` | a first visit did not get the page and its program whole from the server, or something was only asked about (304) |
+| `NOT WARM` | a second visit asked for something |
+| `NOT ALWAYS THE SAME` | the first visits of a folder did not ask for the same number of files |
+| `PAGE ERRORS` | an error or a warning on the page, or a file that was not served: a version that breaks half way is quick |
+| `WRONG LEVEL` | the game started as `phone` or `safe` where it should have been `full`, or the other way round |
+| `FAILED` | ends at once: the browser refused to empty its profile, or `ready` never came; then with the last marks and the errors of the page |
 
 `serve.mjs <folder> <port> [--rate=] [--delay=] [--minutes=60]` is the server alone. It answers like GitHub Pages: html, js and css packed, everything for ten minutes from the cache. Unlike there it speaks HTTP/1.1, so Chrome asks for at most six files at a time.
 
@@ -42,7 +53,7 @@ Every visit has a browser process of its own. Before each run the browser emptie
 
 | | First visit | Second visit |
 | --- | --- | --- |
-| Files | all from the server: the line `requests` must be the same in all runs | none: anything fetched is `NOT WARM` |
+| Files | all from the server | none |
 | Compiled scripts | none | none either: Chrome keeps them from the second visit on, for the third |
 | Shaders kept by Chrome | none | from the first visit |
 | Shaders kept by macOS | **known**, unless `--new-shaders` | known |
@@ -66,7 +77,7 @@ The same build, five runs, twice one after the other (M1 Max, Chrome 159, 30 Dec
 
 In turns within one call, the build against itself, on the Mac: 0.1 % at the first visit and 0.4 % at the second.
 
-What is busy beside it counts: with a fifth of the processors at other work the runs took 1 to 2 % longer than with a tenth. So nothing else may run, two versions are measured in turns by one call and not one today and one tomorrow, and `busy` stands behind every visit. The message that measures the standstills costs nothing that could be seen. A Mac that nobody touches falls asleep and spoils the run; the scripts keep it awake, but not with a closed lid.
+What is busy beside it counts: with a fifth of the processors at other work the runs took 1 to 2 % longer than with a tenth. So nothing else may run, two versions are measured in turns by one call and not one today and one tomorrow, and `busy` stands behind every visit. The message that measures the standstills changes `ready` by nothing that could be seen: with it and without it, in turns, five runs on the Mac, 6444 and 6462 at the first visit, 4177 and 4189 at the second. A Mac that nobody touches falls asleep and spoils the run; the scripts keep it awake, but not with a closed lid.
 
 The first visits depend on the line, which is made up: with 3000 kB/s the first visit comes near the 7.5 s that were measured by hand before. Nobody has measured such a line.
 
