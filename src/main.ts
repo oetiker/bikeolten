@@ -44,6 +44,7 @@ import { Post } from './post';
 import { note } from './roofs';
 import { SEASONS, current, onSeason, setSeason, type Season } from './season';
 import { HOURS, Sky, type Hour } from './sky';
+import { inSlices } from './slices';
 import { Snow, less } from './snow';
 import { mastLights } from './portals';
 import { Stands } from './stands';
@@ -73,7 +74,8 @@ async function main() {
   const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
   const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 50 + '%'; }, first), loadTextures()]);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
-  let memory: Groups = [], dead = false;
+  // Here and not further down: the picture can be lost in every break of the start, and then somebody asks for them.
+  let memory: Groups = [], dead = false, playing = false;
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: me.position.x, z: me.position.z, h: me.heading } : undefined)); });
   renderer.debug.onShaderError = (gl, program, v, f) => fault('shader ' + (gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program) || '').slice(0, 300));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -85,18 +87,27 @@ async function main() {
   const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
 
-  const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), busStops = new BusStops(world, street.lampGlow), tunnels = new Tunnels(world);
-  const nature = new Nature(world), gardens = new Gardens(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
-  const walker = new Walker(world, bike), stands = new Stands(world), jet = new Jetpack(world, walker), me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left);
-  const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
-  const school = new SchoolGrounds(); scene.add(school.group);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, school, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGrounds(t); paintGardens(t); note(t); };
-  scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, gardens.group, busStops.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
-  lightHall(street.lampGlow); lightStation(street.lampGlow);
-  const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
+  // The parts of the town, one after the other; at every `yield` the page may answer. A part that takes long by itself comes in as a generator, with `yield*`.
+  // What can happen in between: the window changes its size, the picture is lost, files arrive, keys are pressed, for which nobody waits yet. `tiles.update` must not run before the fronts stand: they take their signs out of the tiles.
+  function* build() {
+    const sky = new Sky(scene, renderer); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; const tunnels = new Tunnels(world); yield;
+    const nature = new Nature(world); yield; const gardens = new Gardens(world); yield; const life = new Life(world); yield; const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; const bike = new Bike(world); yield;
+    const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const sound = new Sound(); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
+    const walker = new Walker(world, bike); yield; const stands = new Stands(world); yield; const jet = new Jetpack(world, walker); yield; const me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left); yield;
+    const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group); yield;
+    const school = new SchoolGrounds(); scene.add(school.group); yield;
+    const tiles = new Tiles(world, fetcher, [crows.layer, ground, school, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+    tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGrounds(t); paintGardens(t); note(t); };
+    scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, gardens.group, busStops.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group); yield;
+    for (const part of [() => new Landmarks(world).group, () => new Riverside(world).group, () => new Riverfront(world, world.loaded).group, () => new Riversouth().group, () => new Riverbend().group, () => new Laendiweg(world, street.lampGlow).group, () => new Toulouse(world).group, () => hammer(world)]) { scene.add(part()); yield; }
+    lightHall(street.lampGlow); lightStation(street.lampGlow); yield;
+    const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group); yield;
+    if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
+    yield;
+    return { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi };
+  }
+  const { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi } = await inSlices(build());
 
-  if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
   // The hills and the town beyond the tiles; nobody waits for them.
   if (world.array('backHeight')) ground.far.surround(); else void patient(() => fetcher.hills()).then(f => { world.hills(f); ground.far.surround(); });
   void patient(() => fetcher.far()).then(f => ground.far.fill(f));
@@ -114,7 +125,7 @@ async function main() {
   });
 
   const eyes = new Eyes(), contact = new Contact(), soles = new Contact(true); scene.add(contact.mesh, soles.mesh);
-  let hour: Hour = 'Morgen', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
+  let hour: Hour = 'Morgen', mist = false, firstPerson = false, bumped = 0, edge = 0, flight = 0;
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
   let headlamp = 0; tunnels.density = () => sky.fog.density;
   let headset: Mode | null = null; // only with ?vr

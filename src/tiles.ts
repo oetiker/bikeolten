@@ -1,6 +1,7 @@
 /** Which squares of the town are loaded: fetches them around the rider, hands them to the world and to the layers, and takes them away again. */
 import * as THREE from 'three';
 import { device, step as note } from './device';
+import { breath, inSlices } from './slices';
 import { TILE, type Layer, type Tile } from './tile';
 import type { Answer, Order, Pictures, TownFile } from './tile-worker';
 import { World } from './world';
@@ -75,7 +76,8 @@ export async function loadWorld(root: string, progress: (share: number) => void,
   const { tiles, first } = world.data, once = first && new Set(first.map(String));
   const need = tiles.filter(([i, j]) => near(i, j) || (once ? once.has(i + ',' + j) : (i + 1) * TILE > x0 && i * TILE < x1 && (j + 1) * TILE > z0 && j * TILE < z1));
   all = 1 + early.size + need.filter(([i, j]) => !early.has(i + ',' + j)).length;
-  for (const t of await Promise.all(need.map(async ([i, j]) => { const k = i + ',' + j; return await early.get(k) ?? (early.has(k) ? stubborn(() => fetcher.tile(i, j)) : step(stubborn(() => fetcher.tile(i, j)))); }))) world.put(t);
+  const here = await Promise.all(need.map(async ([i, j]) => { const k = i + ',' + j; return await early.get(k) ?? (early.has(k) ? stubborn(() => fetcher.tile(i, j)) : step(stubborn(() => fetcher.tile(i, j)))); }));
+  await inSlices(function* () { for (const t of here) { world.put(t); yield; } }());
   return { world, fetcher };
 }
 
@@ -134,10 +136,10 @@ export class Tiles {
   private beside(t: Tile) { return Math.abs(Math.floor(this.at.x / TILE) - t.i) <= 1 && Math.abs(Math.floor(this.at.z / TILE) - t.j) <= 1; }
   private wanted(t: Tile) { return !device.near || this.beside(t) || reach(t.i, t.j, this.at.x, this.at.z) < device.near; }
 
-  /** Loads the surroundings of a place, or with `all` the whole circle that belongs to a start; false when they are not there in time. */
+  /** Loads the surroundings of a place, or with `all` the whole circle that belongs to a start; false when they are not there in time. At the start only as much of a pause as the page needs to answer, unless there is nothing to do but wait. */
   async visit(x: number, z: number, seconds = 8, all = false): Promise<boolean> {
     const end = performance.now() + seconds * 1000; this.goal = { x, z }; this.failed.clear(); this.looked = -1;
-    while (!(this.around(x, z) && (!all || this.complete(x, z))) && performance.now() < end) { this.update(0.03, x, z, 0, 0, 25); await new Promise(f => setTimeout(f, 5)); }
+    while (!(this.around(x, z) && (!all || this.complete(x, z))) && performance.now() < end) { this.update(0.03, x, z, 0, 0, 25); await (all && this.busy ? breath() : new Promise(f => setTimeout(f, 5))); }
     this.goal = null; this.looked = -1; return this.around(x, z);
   }
 
