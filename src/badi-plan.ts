@@ -83,11 +83,23 @@ const solid = (x: number, z: number): boolean => {
 export const STAIRS = Array.from({ length: 18 }, (_, i) => { const t = i / 17, a = (1 - t) ** 2, b = 2 * t * (1 - t), c = t * t; return { x: -32.9 * a - 31.6 * b - 27.2 * c, z: 280.9 * a + 277.3 * b + 277.3 * c, turn: Math.atan2(1.3 * (1 - t) + 4.4 * t, -3.6 * (1 - t)), top: 0.31 * (i + 1) }; });
 const onStairs = (x: number, z: number) => STAIRS.some(s => Math.hypot(s.x - x, s.z - z) < 0.95);
 
+/** Everything `solid` knows (what is added there belongs here, too): the points it lies between, and how far it reaches beyond them, a little more than there. */
+const things = (): { ring: P2[]; room: number }[] => [
+  ...[...CONCRETE, ...BAMBOO].map(([a, b, c, d]) => ({ ring: [at(a, c), at(b, c), at(b, d), at(a, d)], room: 0.1 })),
+  ...([[[TOWER], 2.1], [[ISLAND], 1.4], [POSTS, 0.35], [MASTS, 0.35], [TUBS, 0.6], [PARASOLS.map(([x, z]): P2 => [x, z]), 0.25], [STAIRS.map((s): P2 => [s.x, s.z]), 0.95]] as [P2[], number][]).flatMap(([list, r]) => list.map(p => ({ ring: [p], room: r + 0.1 }))),
+];
+
 /** What `solid` of a tile gets, in its cells of half a metre: 1 free, 2 solid, 0 as it was. Worked out once: a tile may come again many times. */
 let cells: Uint8Array | undefined;
 function pieces(): Uint8Array {
   if (cells) return cells; cells = new Uint8Array(COLS * ROWS / 4);
-  for (let r = 0; r < ROWS / 2; r++) for (let c = 0; c < COLS / 2; c++) { const x = X0 + (c + 0.5) / 2, z = Z0 + (r + 0.5) / 2; cells[r * COLS / 2 + c] = solid(x, z) ? 2 : bath(x, z) ? 1 : 0; }
+  const wide = COLS / 2, high = ROWS / 2;
+  for (let r = 0; r < high; r++) for (let c = 0; c < wide; c++) cells[r * wide + c] = bath(X0 + (c + 0.5) / 2, Z0 + (r + 0.5) / 2) ? 1 : 0;
+  // `solid` goes through all the lists, so it is asked only in the cells around each thing, 4,183 instead of 34,304.
+  for (const { ring, room } of things()) {
+    const from = (k: 0 | 1, zero: number) => Math.max(0, Math.floor((Math.min(...ring.map(p => p[k])) - room - zero) * 2)), to = (k: 0 | 1, zero: number, n: number) => Math.min(n - 1, Math.floor((Math.max(...ring.map(p => p[k])) + room - zero) * 2));
+    for (let r = from(1, Z0); r <= to(1, Z0, high); r++) for (let c = from(0, X0); c <= to(0, X0, wide); c++) if (solid(X0 + (c + 0.5) / 2, Z0 + (r + 0.5) / 2)) cells[r * wide + c] = 2;
+  }
   return cells;
 }
 
