@@ -7,7 +7,7 @@ const texts = o => lines(facts(o)).map(l => l.text);
 const none = { rode: false, looked: false, opened: false };
 
 test('street, speed in whole km/h, firs', () => {
-  assert.deepEqual(texts(), ['Baslerstrasse', '18 km/h', '3 / 12']);
+  assert.deepEqual(texts(), ['Baslerstrasse', '18 km/h', 'Goldene Tannen: 3 / 12']);
   assert.equal(texts({ speed: -0.6 })[1], '2 km/h');
 });
 

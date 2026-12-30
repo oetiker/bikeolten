@@ -13,7 +13,7 @@ export function lines(f: Facts): Line[] {
   if (f.note) { for (const t of broken(f.note.title)) add(t, 44, 'gold'); for (const t of broken(f.note.text)) add(t, 36); }
   add(f.street, 44);
   add(`${Math.round(Math.abs(f.speed) * 3.6)} km/h`, 40);
-  add(`${f.found} / ${f.all}`, 40, 'gold');
+  add(`Goldene Tannen: ${f.found} / ${f.all}`, 40, 'gold');
   if (f.lesson !== null) for (const t of broken(LESSONS[f.lesson])) add(t, 36, 'gold');
   if (f.info !== null) add(f.info, 28);
   return out;

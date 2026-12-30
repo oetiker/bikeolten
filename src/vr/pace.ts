@@ -4,14 +4,15 @@ export type Picture = 'fluent' | 'balanced' | 'rich';
 export const AIMS: Record<Picture, { low: number; high: number; most: number }> = {
   fluent: { low: 64, high: 71, most: 2 }, balanced: { low: 47, high: 62, most: 3 }, rich: { low: 38, high: 50, most: 3 },
 };
-/** Seconds: bad in a row to go down, good in a row to go up, not counted after a change; a level that failed within TRIAL is barred for BAR. */
+/** Seconds: bad in a row to go down, good in a row to go up, not counted at the start and after a change; a level that failed within TRIAL is barred for BAR. */
 const BAD = 2, GOOD = 10, SETTLE = 3, TRIAL = 60, BAR = 300;
 
 export class Pace {
   level: number;
-  private time = 0; private wait = 0; private bad = 0; private good = 0;
-  private since = 0; // when this level was climbed to; a level one falls to is not on trial
+  private time = 0; private wait = SETTLE; private bad = 0; private good = 0;
+  private since = -Infinity; // when this level was climbed to; one started on or fallen to is not on trial
   private barred: number[] = []; // until when, for each level
+  private picture: Picture | null = null;
 
   constructor(level: number) { this.level = level; }
 
@@ -19,6 +20,7 @@ export class Pace {
   second(rate: number, picture: Picture): number {
     const { low, high, most } = AIMS[picture];
     this.time++;
+    if (picture !== this.picture) { this.picture = picture; this.barred = []; this.bad = this.good = 0; } // another aim: what failed may hold now
     if (this.level > most) return this.change(most, -Infinity);
     if (this.wait > 0) { this.wait--; return this.level; }
     this.bad = rate < low ? this.bad + 1 : 0; this.good = rate >= high ? this.good + 1 : 0;
