@@ -56,7 +56,8 @@ export class HeadsetMode implements Mode {
   private say(words: string) { this.text.hidden = !words; this.text.textContent = words; }
 
   /** Both sets of shaders for all that stands there now: with shadow and street lights, and without. Otherwise the first picture or a change of level would stop the headset. */
-  private async shaders() {
+  /** `session`: the one that is being started, null before the first. When it has ended, the rest is left out. */
+  private async shaders(session: XRSession | null = null) {
     const { game: { renderer, scene, bike }, levels, camera } = this;
     // Seen from the saddle, as in the headset. Pictures of the page may come while this waits: they find everything as it was.
     const build = (rich: boolean) => {
@@ -64,7 +65,7 @@ export class HeadsetMode implements Mode {
       try { const ready = renderer.compileAsync(scene, camera!); levels.lights(true); if (!rich) levels.casters(); return ready; }
       finally { levels.lights(true); renderer.setRenderTarget(target); bike.firstPerson(first); }
     };
-    await build(false); await build(true);
+    await build(false); if (this.session !== session) return; await build(true);
   }
 
   async prepare(camera: THREE.PerspectiveCamera) {
@@ -85,7 +86,7 @@ export class HeadsetMode implements Mode {
       // Without pictures nobody asks `paused`: the noise has to stop here.
       mine.addEventListener('visibilitychange', () => { if (mine.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
       if (params.get('layers') === '0' && typeof XRWebGLBinding !== 'undefined') delete (XRWebGLBinding.prototype as unknown as Record<string, unknown>).createProjectionLayer;
-      await this.shaders(); if (this.session !== session) return; // for what has come since the page was loaded
+      await this.shaders(mine); if (this.session !== session) return; // for what has come since the page was loaded
       if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // got off while the headset was asking: nothing is drawn into it
       xr.enabled = true; xr.cameraAutoUpdate = false; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(number('scale', 0.5, 1.5, 1));
       const wish = number('hz', 60, 120, 72), rates = (session as { supportedFrameRates?: Float32Array }).supportedFrameRates;
