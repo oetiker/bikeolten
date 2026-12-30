@@ -43,7 +43,7 @@ void main(){
   float m = (R + high) * length(d.xy), b = -(R + high) * d.z, t = m < R ? high * (2. * R + high) / (b + sqrt((R - m) * (R + m))) : b;
   vec3 p = normalize(vec3(t * d.xy, R + high + t * d.z)); // beside the globe: the place of its rim that is nearest
   vec3 c = ground(2. * R * p.xy / (1. + p.z));
-  float day = smoothstep(-.1, .35, dot(p, sun)), light = max(least, day), slant = 1. - max(0., dot(p, -d));
+  float day = smoothstep(-.1, .35, dot(p, sun)), light = max(least, day), slant = max(0., 1. - dot(p, -d)); // never below 0: it gets a power
   // The sea of the picture is a chart of its depths; seen from up there it is dark, and the sun shines back from it.
   float sea = smoothstep(1.3, 1.9, (c.b + .001) / (c.g + .0005)); // almost black is sea too
   c = mix(c, c * vec3(.4, .36, .3) + vec3(.002, .009, .026), sea);
@@ -54,11 +54,14 @@ void main(){
   float out_ = max(0., m - R) / (.015 * R); // 1 where the air ends
   vec3 sky = AIR * light * .7 * exp(-3. * out_) * (1. - smoothstep(.5, 1., out_));
   if (m > R) sky += stars(d, pixel) * vec3(.95, .97, 1.);
-  gl_FragColor = vec4(mix(sky, c, clamp((R - m) / fwidth(m) + .5, 0., 1.)), 1.);
+  gl_FragColor = vec4(mix(sky, c, clamp((R - m) / max(fwidth(m), 1e-6) + .5, 0., 1.)), 1.);
   #include <colorspace_fragment>
 }`;
 
-const picture = () => new Promise(r => requestAnimationFrame(r));
+/** The next picture, or a tenth of a second where none comes: in a hidden page. */
+const picture = () => new Promise<void>(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
+/** Seconds after which the file, or the shader (never ready once the context is lost), counts as missing. */
+const PATIENCE = 20, COMPILE = 10;
 
 export class Space {
   private quad: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -72,25 +75,39 @@ export class Space {
     this.quad.frustumCulled = false;
   }
 
-  /** Fetches the picture, cuts it into its four squares and brings them and the shader to the graphics card, one thing a picture. Rejects when anything is missing. */
+  /** Fetches the picture, cuts it into its four squares and brings them and the shader to the graphics card, one thing a picture. Rejects when anything is missing, and leaves nothing behind then. */
   static async make(renderer: THREE.WebGLRenderer): Promise<Space> {
-    const space = new Space(renderer, []);
+    const space = new Space(renderer, []), { quad, camera, maps } = space, stop = new AbortController(), late = setTimeout(() => stop.abort(new Error('earth.webp too late')), PATIENCE * 1000);
+    let whole: ImageBitmap | null = null;
     try {
-      const answer = await fetch(import.meta.env.BASE_URL + 'space/earth.webp'); if (!answer.ok) throw new Error('earth.webp ' + answer.status);
-      const blob = await answer.blob(), side = device.kind === 'full' ? SIDE : SIDE / 2;
+      const answer = await fetch(import.meta.env.BASE_URL + 'space/earth.webp', { signal: stop.signal }); if (!answer.ok) throw new Error('earth.webp ' + answer.status);
+      const blob = await answer.blob(), side = device.kind === 'full' ? SIDE : SIDE / 2, plain = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } as const;
+      clearTimeout(late);
+      // Unpacked once and cut from that; where a browser cannot, each square from the file.
+      whole = await createImageBitmap(blob, plain).catch(() => null);
       for (let k = 0; k < 4; k++) {
-        const t = once(new THREE.Texture(await createImageBitmap(blob, (k & 1) * SIDE, (k >> 1) * SIDE, SIDE, SIDE, { resizeWidth: side, resizeHeight: side, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
-        t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; space.maps.push(t);
+        const t = once(new THREE.Texture(await createImageBitmap(whole ?? blob, (k & 1) * SIDE, (k >> 1) * SIDE, SIDE, SIDE, { ...plain, resizeWidth: side, resizeHeight: side, resizeQuality: 'high' })));
+        t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; maps.push(t);
         await picture(); renderer.initTexture(t);
       }
-      await picture();
+      whole?.close(); await picture();
       // The program differs between the screen and a target.
-      const before = renderer.getRenderTarget(); renderer.setRenderTarget(null); const ready = renderer.compileAsync(space.quad, space.camera); renderer.setRenderTarget(before); await ready;
-      // Drawn once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall. The target takes colours as the screen does (see Post).
-      await picture(); const one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace }); one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
-      space.draw(4e5, new THREE.PerspectiveCamera(), one); one.dispose();
+      const before = renderer.getRenderTarget(); let ready: Promise<unknown>;
+      try { renderer.setRenderTarget(null); ready = renderer.compileAsync(quad, camera); } finally { renderer.setRenderTarget(before); }
+      await Promise.race([ready, new Promise((_, no) => setTimeout(no, COMPILE * 1000, new Error('shader of the Earth too late')))]);
+      await picture(); space.rehearse();
       return space;
-    } catch (e) { space.dispose(); throw e; }
+    } catch (e) { space.dispose(); throw e; } finally { clearTimeout(late); whole?.close(); }
+  }
+
+  /** Draws once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall. three.js only notes a broken shader, so it is asked for here. */
+  private rehearse() {
+    const { renderer, quad } = this, gl = renderer.getContext(), one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
+    // The target takes colours as the screen does (see Post).
+    one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    try { this.draw(4e5, new THREE.PerspectiveCamera(), one); } finally { one.dispose(); }
+    const { currentProgram } = renderer.properties.get(quad.material) as { currentProgram?: { program: WebGLProgram } };
+    if (gl.isContextLost() || !currentProgram || !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS)) throw new Error('shader of the Earth');
   }
 
   /** Unit vector to the sun, x east, y north, z up over Olten; `least`: light on the dark side, 0 to 1. */
@@ -100,7 +117,7 @@ export class Space {
   draw(high: number, camera: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget | null = null) {
     const { renderer, quad } = this, u = quad.material.uniforms, e = camera.projectionMatrix.elements, before = renderer.getRenderTarget();
     u.high.value = high / 1000; u.lens.value.set(1 / e[0], 1 / e[5]);
-    renderer.setRenderTarget(target); renderer.render(quad, this.camera); renderer.setRenderTarget(before);
+    try { renderer.setRenderTarget(target); renderer.render(quad, this.camera); } finally { renderer.setRenderTarget(before); }
   }
 
   dispose() {

@@ -23,9 +23,16 @@ await c.run(async () => {
   T.sun = (azimuth, elevation, least) => { const a = azimuth * Math.PI / 180, e = elevation * Math.PI / 180, v = camera.position.clone().set(Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)); T.space.sun(v, least); };
 });
 const before = await c.run(() => T.count()); console.log('     modules there');
-// Without the picture there is no Space, and nothing stays behind.
-const refused = await c.run(async () => { const f = window.fetch; window.fetch = async () => new Response('', { status: 404 }); try { await T.Space.make(T.renderer); return ''; } catch (e) { return String(e); } finally { window.fetch = f; } });
-check(/404/.test(refused) && JSON.stringify(await c.run(() => T.count())) === JSON.stringify(before), `make rejects without the picture (${refused})`);
+// Whatever fails, `make` says so and nothing stays behind. The two that succeed are disposed of, so that all further down comes from a third `make`.
+const same = async () => JSON.stringify(await c.run(() => T.count())) === JSON.stringify(before);
+/** `make` with parts of the page changed: what it rejects with, or '' when it does not; 'pending' after `s` seconds. */
+await c.run(() => { T.fails = async (change, s = 15) => { const was = {}; for (const k in change) { was[k] = window[k]; window[k] = change[k]; } try { return await Promise.race([T.Space.make(T.renderer).then(x => { x.dispose(); return ''; }, String), new Promise(r => (was.setTimeout ?? setTimeout)(r, s * 1000, 'pending'))]); } finally { Object.assign(window, was); } }; });
+const refused = async (what, want, f) => { const got = await c.run(f); check(want.test(got) && await same(), `${what}: ${got || 'made'}, nothing left behind`); };
+await refused('no picture', /404/, () => T.fails({ fetch: async () => new Response('', { status: 404 }) }));
+await refused('a picture that never comes (its limit shortened)', /too late/, () => { const late = window.setTimeout; return T.fails({ fetch: (_, { signal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))), setTimeout: (f, ms, ...a) => late(f, ms === 20000 ? 50 : ms, ...a) }); });
+await refused('the third square fails', /third/, () => { const cut = window.createImageBitmap; let n = 0; return T.fails({ createImageBitmap: (...a) => a.length > 2 && ++n === 3 ? Promise.reject(new Error('third')) : cut(...a) }); });
+await refused('a hidden page without pictures', /^$/, () => T.fails({ requestAnimationFrame: () => 0 }));
+await refused('a browser that cannot unpack the whole', /^$/, () => { const cut = window.createImageBitmap; return T.fails({ createImageBitmap: (...a) => a.length > 2 ? cut(...a) : Promise.reject(new Error('whole')) }); });
 const times = await c.run(async () => {
   const r = T.renderer, init = r.initTexture, up = [], ms = f => { const t = performance.now(); f(); return +(performance.now() - t).toFixed(1); }; r.initTexture = t => { up.push(ms(() => init.call(r, t))); };
   const t = performance.now(); T.space = await T.Space.make(r); const all = Math.round(performance.now() - t); r.initTexture = init; T.sun(165, 48, .3);
@@ -96,6 +103,10 @@ await c.run(() => T.space.dispose()); const after = await c.run(() => T.count())
 check(JSON.stringify(after) === JSON.stringify(before), `dispose: all as before (${JSON.stringify(after)})`);
 const shader = await c.run(() => { const e = T.gl.getError(); return e ? 'gl error ' + e : JSON.parse(localStorage.getItem('velo-trace'))?.errors.join(' | ') ?? ''; });
 check(!shader, 'no fault of a shader or of WebGL ' + shader);
-console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n'));
-console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK');
-process.exit(bad || c.seen.errors.length ? 1 : 0);
+const errors = [...c.seen.errors]; // what follows breaks things on purpose
+await refused('a broken shader', /shader/, async () => { const { gl } = T, own = gl.shaderSource; gl.shaderSource = (o, text) => own.call(gl, o, text.includes('vec3 ground(') ? text.replace('void main(', 'broken void main(') : text); try { return await T.fails({}); } finally { delete gl.shaderSource; } });
+const lost = await c.run(async () => { T.gl.getExtension('WEBGL_lose_context').loseContext(); await new Promise(r => setTimeout(r, 100)); return T.fails({}); });
+check(!!lost && lost !== 'pending', `a lost context: ${lost || 'made'}`);
+console.log('errors', errors.length, errors.slice(0, 4).join('\n'));
+console.log(bad || errors.length ? `FAILED ${bad}` : 'ALL OK');
+process.exit(bad || errors.length ? 1 : 0);
