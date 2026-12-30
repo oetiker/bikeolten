@@ -31,7 +31,7 @@ const PAGE = 0xa9bcc4;
 /** Metres from the start: about as far as the picture reaches, and as far as the town does. */
 const NEAR = 1700, REACH = 4000;
 /** Shares of the wave: when the houses at `NEAR` and at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
-const MOST = 0.62, LAST = 0.7, TREES = 0.08, BEAMS = 0.16, GROW = 0.14;
+const MOST = 0.7, LAST = 0.76, TREES = 0.07, BEAMS = 0.13, GROW = 0.11;
 /** The wave takes at most this share of itself a second. */
 const SPEED = 0.6;
 /** Where the camera stands at the beginning, in radians from south towards east; how far it looks down, radians; its opening angle, degrees. */
@@ -138,7 +138,10 @@ export class Table {
       'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .92 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
     this.meshes.beam.renderOrder = 1;
-    // All shaders at once and beside the page; what comes later is then drawn without a pause.
+    // All shaders at once and beside the page; what comes later is then drawn without a pause. three.js makes other ones for shapes without
+    // corners or normals, so the empty shapes get those that the real ones will have.
+    const none = new THREE.BufferAttribute(new Float32Array(0), 3);
+    for (const [name, m] of Object.entries(this.meshes)) { m.geometry.setAttribute('position', none); if (/mark|beam/.test(name)) m.geometry.setAttribute('normal', none); }
     this.place(); const before = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); renderer.compile(scene, this.camera); renderer.setRenderTarget(before);
   }
 
