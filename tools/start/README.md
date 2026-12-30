@@ -68,7 +68,7 @@ In turns within one call, the build against itself, on the Mac: 0.1 % at the fir
 
 What is busy beside it counts: with a fifth of the processors at other work the runs took 1 to 2 % longer than with a tenth. So nothing else may run, two versions are measured in turns by one call and not one today and one tomorrow, and `busy` stands behind every visit. The message that measures the standstills costs nothing that could be seen. A Mac that nobody touches falls asleep and spoils the run; the scripts keep it awake, but not with a closed lid.
 
-The first visits depend on the line, which is made up: 3000 kB/s is about what makes the first visit as long as it was measured by hand before.
+The first visits depend on the line, which is made up: with 3000 kB/s the first visit comes near the 7.5 s that were measured by hand before. Nobody has measured such a line.
 
 ## Before anything was changed
 
