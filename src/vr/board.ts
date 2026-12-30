@@ -125,7 +125,7 @@ export class Menu {
   /** In every picture while the menu is open. The hand that points moves the map with the trigger and brings it nearer with the stick; returned is the place to jump to. */
   work(hand: Hand | null, dt: number): [x: number, z: number] | null {
     if (this.page !== 'map') return null;
-    const { at, chart: { box } } = this, { x, z } = this.me(); if (Math.hypot(x - this.own.x, z - this.own.y) > 1) this.home(); // opened while the town at the end of a jump was still being fetched
+    const { at, chart: { box } } = this, { x, z } = this.me(); if (Math.hypot(x - this.own.x, z - this.own.y) > 1) { this.home(); this.stale = true; this.since = 0; } // opened while the town at the end of a jump was still being fetched; drawn a little later, when the arrow has turned as well
     if (!hand) this.hush(); // not `update`: that would take it for a trigger let go
     else {
       const { drag, jump } = this.grip.update(hand.trigger, at), near = dead(-hand.y); if (jump) return place(this.section, ...jump, MAP);
@@ -147,7 +147,6 @@ export class Menu {
   }
 
   // ---------- Ray and cells ----------
-
   /** Where a controller points, in the world; null: none does. */
   point(ray: THREE.Ray | null) {
     this.draw(); this.at = null; const { mesh, group, dot, glow } = this, { width, height } = mesh.geometry.parameters; this.under = null; this.ray.visible = !!ray; dot.visible = glow.visible = false; if (!ray) return;

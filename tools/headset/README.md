@@ -27,6 +27,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
+    node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; five browsers side by side, half a minute; last line: ALL OK. map.mjs jump hand: only these parts
     node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; five browsers side by side, under a minute; last line: ALL OK. menu.mjs ways: only this part
     node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; pictures pace-*.jpg; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
@@ -40,9 +41,11 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
 | `CHROME` | the program | Google Chrome on macOS |
 | `LIMIT` | seconds after which a script gives up | 110 |
 
-Run one script at a time: they share the profile and the debugging port. Only the parts of `menu.mjs` have their own. `localStorage` of `BASE` is cleared at the start of every run.
+Run one script at a time: they share the profile and the debugging port. Only the parts of `map.mjs` and `menu.mjs` have their own. `localStorage` of `BASE` is cleared at the start of every run.
 
 Pictures of the canvas (`eyes`) show dark dots around distant pale trees that are not in the game: the smoothed edges of leaves are half transparent in the canvas. `gl.readPixels` gives the true colours.
+
+`map.mjs look` prints two times for every slow drawing of the map: what the script takes to note it, and the whole picture until its pixels can be read, because the graphics card draws the canvas only then. On the headset both take several times as long. Wait for the pictures before (`gl.readPixels`) when measuring, or their backlog is counted too.
 
 `chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page).
 
