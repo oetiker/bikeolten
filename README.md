@@ -112,6 +112,14 @@ Thirty stand in the whole area. The names come from OpenStreetMap, the spots bes
 official survey, and `tools/trimbach_station.py` gives them to the build (ground, street, masks). `src/churches.ts` draws the reformed church and St. Mauritius; they come with their tile, further away far.bin shows nave and tower.
 In a world of the middle of Olten alone nothing of this is drawn.
 
+## Bus stops
+
+`tools/bus_stops.py` (80 s, no world build) writes `src/bus-stops.json`: 120 stops with post, name and direction, 47 shelters and glass screens, 52 yellow zigzag lines.
+Places and names come from OpenStreetMap, shelters from the outlines of the survey ("Unterstand"); four have only a tag and stand in the usual size at the back of the pavement.
+The zigzag lines were seen in the aerial image of 10 cm and measured there; 14 at small streets beyond that image are guessed. The word BUS is not with them in the image, only on bus lanes.
+`--list` prints every stop with source or guess, `--look <folder>` draws the result over the image. `src/bus-stops-plan.ts` makes posts, panes and benches solid and gives the
+roofs to the jetpack, `src/bus-stops.ts` draws one shape for each tile with one picture for all names, `src/markings.ts` paints the lines. Sign and form of the shelters are our own; no company is named.
+
 ## Finds
 
 `FINDS` in `tools/build_world.py` is the first round (23 golden firs in Olten, two of them added below the list), `TOUR` the great tour (20 more, up to the Froburg, the Born and the bend of the Aare in the south).

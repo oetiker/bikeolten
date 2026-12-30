@@ -3,6 +3,7 @@
  * While the player walks with the pack on, the walker is the body and only the clock runs here (`tick`). The figure is always drawn by the walker.
  * The way home asks nothing of walls: it rises, flies high and comes down on a square that is known, so it always arrives. Where something is above the player they are fetched out while the picture fades.
  */
+import { shelterRoof } from './bus-stops-plan';
 import { hedgeTop } from './gardens-plan';
 import * as THREE from 'three';
 import type { BikeEvent, Controls } from './bike';
@@ -89,7 +90,7 @@ export class Jetpack implements Body {
   }
 
   // ---- What is solid in the air.
-  private roof(x: number, z: number) { return roofAt(this.world, x, z); }
+  private roof(x: number, z: number) { return roofAt(this.world, x, z) ?? shelterRoof(x, z, (a, b) => this.world.terrain(a, b)); }
   /** Whether a body with its feet at height y would be in something at this point. */
   hard(x: number, z: number, y: number): boolean {
     const w = this.world; if (!w.ready(x, z)) return true; let r = this.roof(x, z); const wall = w.blocked(x, z, y);

@@ -10,6 +10,7 @@ import { guardZementi } from './zementi-plan';
 import { guardGardens } from './gardens-plan';
 import { Pavement, raiseThings } from './pavement';
 import { guardTrack, moveFind, onSite as onTrack, trackFloor } from './pumptrack-plan';
+import { guardStops } from './bus-stops-plan';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
@@ -195,7 +196,7 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardZementi(t, this.data.base); guardGardens(t); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); this.pave(t); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardZementi(t, this.data.base); guardGardens(t); guardStops(t); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); this.pave(t); }
   /** First point of the kerbs around each tile in `rim`, by the tile. */
   private rims?: Map<string, [from: number, to: number]>;
   /** Raises the pavements of a tile, and what stands on them. */

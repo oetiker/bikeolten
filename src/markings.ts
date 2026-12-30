@@ -3,6 +3,7 @@
  * (tools/markings.py); street.ts puts it into the same mesh as its zebras, so it comes and goes with the tile and lies under the snow like them.
  */
 import * as THREE from 'three';
+import { zigzags } from './bus-stops-plan';
 import DATA from './markings.json';
 import { TILE, type Tile } from './tile';
 
@@ -48,7 +49,7 @@ export function* painted(tile: Tile, quad: Quad): Generator<void> {
   /** From metres to the right of a place and ahead of it. */
   const frame = (x: number, z: number, heading: number) => { const s = sin(heading * PI / 180), c = cos(heading * PI / 180); return ([u, v]: Point): Point => [x - c * u + s * v, z + s * u + c * v]; };
 
-  for (const [c, width, dash, gap, ...p] of DATA.lines) if (near(p[0], p[1])) { hue(c, p[0], p[1]); const pts: Point[] = []; for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]); stroke(pts, width, dash, gap); yield; }
+  for (const [c, width, dash, gap, ...p] of [...DATA.lines, ...zigzags.map(p => [1, 0.12, 0, 0, ...p])]) if (near(p[0], p[1])) { hue(c, p[0], p[1]); const pts: Point[] = []; for (let i = 0; i < p.length; i += 2) pts.push([p[i], p[i + 1]]); stroke(pts, width, dash, gap); yield; }
   for (const [turns, x, z, heading] of DATA.arrows as [string, number, number, number][]) if (near(x, z)) {
     hue(0, x, z); const at = frame(x, z, heading), line = (w: number, ...p: Point[]) => stroke(p.map(at), w);
     // A shaft of 4 m; the tips are open, long in the direction of travel.
