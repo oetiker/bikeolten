@@ -4,6 +4,7 @@ import { WRIST } from './hands';
 import { matterMaterial } from './matter';
 import { ANKLE, FORE, HIP, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER, torso } from './rider';
 import { type Field, KIND, type Look, type Paint, type Vec, ball, blend, bone, both, carve, cast, dress, egg, join, melt, mirror, noise, pad, place, sweep, turned } from './sculpt';
+import { atOnce } from './slices';
 import { BOTTOM, CRANK, FRONT, HEAD, RAKE, REAR, WHEEL, basket, buildCranks, buildWheel } from './velo';
 
 /**
@@ -63,9 +64,12 @@ class Kit {
 }
 
 /** One cyclist with all bikes and clothes; `q` is the level of detail, 0 for close up. */
-export function shape(q: 0 | 1 | 2): THREE.InstancedBufferGeometry {
-  const kit = new Kit(); bikes(kit, q); rider(kit, q); return kit.build();
-}
+export function shape(q: 0 | 1 | 2): THREE.InstancedBufferGeometry { const g = formed[q] ?? atOnce(form(q)); formed[q] = undefined; return g; }
+/** What `forming` has made and nobody has taken yet. */
+const formed: (THREE.InstancedBufferGeometry | undefined)[] = [];
+/** Makes all three levels in slices, for `shape`. */
+export function* forming(): Generator<void> { for (const q of [0, 1, 2] as const) { formed[q] = yield* form(q); yield; } }
+function* form(q: 0 | 1 | 2): Generator<void, THREE.InstancedBufferGeometry> { const kit = new Kit(); bikes(kit, q); yield; yield* rider(kit, q); yield; return kit.build(); }
 
 function wheel(q: number): THREE.BufferGeometry {
   if (!q) return buildWheel(true);
@@ -224,7 +228,7 @@ function compact(g: THREE.BufferGeometry): THREE.BufferGeometry {
   out.setIndex(index); return out;
 }
 
-function rider(kit: Kit, q: 0 | 1 | 2) {
+function* rider(kit: Kit, q: 0 | 1 | 2): Generator<void> {
   const mid = q < 2, cell = (a: number, b: number, c: number) => [a, b, c][q], LEAN = 0.36;
   const seam: Paint = (x, _y, z, _c, f) => { f[1] = z > -0.1 + (_y - 1.3) * 0.37 ? x * 10 : (Math.abs(x) - 0.1) * 10; };
   kit.add(cast((x, y, z) => mid ? carve(torso(x, y, z), bone([0, 1.5, -0.045], 0.05, [0, 1.56, -0.01], 0.054)(x, y, z), 0.008) : torso(x, y, z), [-0.27, 0.92, -0.42], [0.27, 1.57, 0.12], cell(0.0175, 0.032, 0.06), { ...WOOL, rough: 0.74 }, seam, 0.05), B.trunk, INK.top);
@@ -239,7 +243,7 @@ function rider(kit: Kit, q: 0 | 1 | 2) {
   const pouchy = pad([-0.09, 1.09, -0.375], [0.15, 0.105, 0.045], 0.03, 0.3);
   kit.add(cast((x, y, z) => pouchy(x, y, z) + 0.01 * noise(x * 14, y * 14, z * 14), [-0.27, 0.95, -0.46], [0.09, 1.23, -0.28], cell(0.018, 0.034, 0.05), { ...WOOL, rough: 0.6, amount: 0.6 }, (_x, y, _z, _c, f) => { f[1] = (y - 1.07) * 10; }, 0.03), B.trunk, INK.bag, PART.satchel);
 
-  limb(kit, ARM, B.armL, UPPER, q); limb(kit, LEG, B.legL, THIGH, q);
+  yield; limb(kit, ARM, B.armL, UPPER, q); limb(kit, LEG, B.legL, THIGH, q); yield;
 
   // Shoe on its pedal.
   const last = (y: number, r: number) => blend(0.03, bone([-0.004, y, 0.058], 0.036 * r, [0.004, y, -0.02], 0.041 * r), bone([0.004, y, -0.02], 0.041 * r, [0, y, -0.15], 0.031 * r));
@@ -248,7 +252,7 @@ function rider(kit: Kit, q: 0 | 1 | 2) {
   if (mid) kit.pair(cast((x, y, z) => Math.max(last(0.03, 1.08)(x, 0.03, z), Math.abs(y - 0.0245 - Math.max(0, z - 0.03) * 0.12) - 0.0125), [-0.07, -0.005, -0.21], [0.07, 0.06, 0.12], cell(0.0125, 0.02, 1), { color: 0xcfcabd, rough: 0.75 }, undefined, 0.01), B.shoeL);
   if (mid) kit.pair(join(slab(0.09, 0.02, 0.018, [0, 0, 0.034], BLACK), slab(0.09, 0.02, 0.018, [0, 0, -0.034], BLACK), slab(0.05, 0.012, 0.004, [0, 0, 0.0445], { color: 0xe08a1a, rough: 0.2 }), slab(0.05, 0.012, 0.004, [0, 0, -0.0445], { color: 0xe08a1a, rough: 0.2 })), 19);
 
-  hands(kit, q); head(kit, q);
+  yield; hands(kit, q); yield; head(kit, q);
 }
 
 /** Left hand in the frame of the grip: closed around the bar, and open for waving and pointing. */

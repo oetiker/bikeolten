@@ -22,6 +22,7 @@ export interface Shapes { near: Parts; middle: Parts; far: Parts }
  */
 export async function shapes(): Promise<Shapes> {
   const body = [empty(), empty(), empty()], parts: Parts[] = [new Map(), new Map(), new Map()]; let busy = 0, points = 0, last = 0;
+  await new Promise(f => setTimeout(f)); // not in the task of whoever asks
   for (const job of jobs()) {
     const start = performance.now(), { part, mesh, cells } = job(), coarse = empty(), far = empty(); coarsen(mesh, cells[0], coarse); if (cells[1] < 1) coarsen(coarse, cells[1], far);
     [mesh, coarse, far].forEach((m, i) => { if (!m.points) return; if (part) parts[i].set(part, geometry(m)); else append(m, body[i]); }); points += mesh.points; last += far.points;

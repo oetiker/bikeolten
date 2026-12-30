@@ -86,17 +86,17 @@ export class Buildings implements Layer {
 
   /**
    * Builds the fronts with real geometry, once and before the first `attach`: they look at the walls across tile borders, so they need
-   * all their tiles together. Takes the signs that hang on them out of the tiles.
+   * all their tiles together. Takes the signs that hang on them out of the tiles. In slices, but whole before the first `attach` all the same.
    */
-  facades(tiles: Tile[]) {
+  *facades(tiles: Tile[]): Generator<void> {
     const own = tiles.filter(t => t.buildings.some(b => b[4]?.[7])), some = tiles.filter(t => own.some(o => Math.abs(o.i - t.i) < 2 && Math.abs(o.j - t.j) < 2));
-    const town = merge(some), all = town.signs, fronts = new Facades(this.world, town), left = new Set(town.signs);
+    const town = merge(some), all = town.signs, fronts = new Facades(this.world, town); yield; yield* fronts.build(); const left = new Set(town.signs);
     for (const s of all) if (!left.has(s)) this.hung.add(name(s));
     for (const t of some) this.known(t);
     this.detailed = fronts.ids; this.group.add(fronts.group);
     const special = tiles.filter(t => t.buildings.some(b => b[5] && !Churches.draws(b[5])));
     this.shaped = special => special !== undefined; this.churches = new Churches(this.world); this.group.add(this.churches.group);
-    if (special.length) this.group.add(new TownBuildings(this.world, merge(special)).group);
+    if (special.length) { yield; const whole = merge(special); yield; const shapes = new TownBuildings(this.world, whole); yield* shapes.build(); this.group.add(shapes.group); }
   }
 
   /** For a tile that has just come: takes the signs out that hang on the detailed fronts. */

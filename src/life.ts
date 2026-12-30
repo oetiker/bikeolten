@@ -8,11 +8,12 @@ import { model, piece, random, tube } from './kit';
 import { Asphalt, Lane, footing } from './lane';
 import { bath } from './badi-plan';
 import { bays } from './bays';
-import { Follower, Net, Stock, Streets, WALL, WATER, hash, kept, surplus, type Scout } from './net';
+import { Follower, Net, Stock, WALL, WATER, hash, kept, surplus, type Scout, type Streets } from './net';
 import { People, SEEN } from './people';
 import { Signals } from './signals';
 import type { Layer, Tile } from './tile';
 import { Trains } from './trains';
+import type { Ways } from './ways';
 import type { Road, World } from './world';
 
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
@@ -60,7 +61,7 @@ export class Life {
   get trainDistance() { return this.trains.distance; }
   private cars: Car[] = []; private giveway: GiveWay; private crossing: Crossing; private walkers: Walker[] = [];
   private traffic: Traffic; private people: People; private swans: Fleet; readonly cyclists: Cyclists; private trains: Trains;
-  readonly signals: Signals; private streets: Streets; private asphalt: Asphalt; private nets: { drive: Net; line: Net; foot: Net }; private stock: { drive: Stock; line: Stock; foot: Stock; talk: Stock };
+  readonly signals: Signals; private asphalt: Asphalt; private nets: { drive: Net; line: Net; foot: Net }; private stock: { drive: Stock; line: Stock; foot: Stock; talk: Stock };
   private was = { x: 1e9, z: 0 }; private turn = 0;
   /** How much of the usual traffic there is, and how many of the usual people, 0 to 1. */
   private part = { cars: 1, people: 1 };
@@ -72,8 +73,9 @@ export class Life {
   get folk(): readonly { x: number; z: number }[] { return this.people.all; }
   get trainWindows() { return this.trains.windows; }
 
-  constructor(private world: World) {
-    const rnd = this.rnd, streets = this.streets = new Streets(world), dice = random(7);
+  /** `streets` and `ways` take their time and are made before, each in a part of the start of its own, like the shapes of cars and cyclists. */
+  constructor(private world: World, private streets: Streets, ways: Ways) {
+    const rnd = this.rnd, dice = random(7);
     this.nets = { drive: new Net(streets, drive, rnd, true), line: new Net(streets, line, dice, true), foot: new Net(streets, foot, rnd) };
     this.stock = { drive: new Stock(streets, (r, urban) => drive(r) * (0.45 + 0.55 * urban), CAR.ring, WATER), line: new Stock(streets, line, CAR.ring, WATER), foot: new Stock(streets, walk, WALK.ring, WATER | WALL), talk: new Stock(streets, talk, WALK.ring, WATER | WALL, 1) };
     for (const k of ['drive', 'line', 'foot'] as const) this.nets[k].onClosed = seg => this.stock[k].close(seg);
@@ -86,7 +88,7 @@ export class Life {
     this.people = new People(world, this.walkers.map(w => w.pace)); this.group.add(this.people.group); for (const w of this.people.all) w.x = w.z = 1e4;
     this.crossing = new Crossing(world, streets, this.people, this.cars, this.giveway, r => LANES.has(r.k), rnd);
     this.signals = new Signals(world, this.cars, this.giveway, this.cars.map((_, n) => this.traffic.size(n).L / 2), k => LANES.has(k)); this.signals.lane = (x, y, z) => this.crossing.lane(x, y, z); this.crossing.signals = this.signals; this.group.add(this.signals.group);
-    this.cyclists = new Cyclists(streets); this.cyclists.light = this.signals.ahead; this.cyclists.beside = this.signals.beside; this.cyclists.crossing = this.crossing.ahead; this.people.lane = (x, y, z) => this.crossing.lane(x, y, z); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
+    this.cyclists = new Cyclists(streets, ways); this.cyclists.light = this.signals.ahead; this.cyclists.beside = this.signals.beside; this.cyclists.crossing = this.crossing.ahead; this.people.lane = (x, y, z) => this.crossing.lane(x, y, z); this.group.add(this.cyclists.group); this.cyclists.onGreet = (text, at) => this.onGreet(text, at);
     const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     this.swans = new Fleet(model(piece(new THREE.SphereGeometry(0.3, 12, 8).scale(0.75, 0.6, 1.35), 0xf6f5ef, 0, 0.12), piece(tube(0.045, 0.06, 0.55), 0xf6f5ef, 0, 0.45, 0.36, 0.2),
       piece(new THREE.SphereGeometry(0.08, 8, 6), 0xf6f5ef, 0, 0.74, 0.45), piece(new THREE.ConeGeometry(0.03, 0.13, 6), 0xe07a1f, 0, 0.72, 0.56, Math.PI / 2)), SWANS, null, cloth);

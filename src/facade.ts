@@ -219,29 +219,30 @@ export class Facades {
   private readonly cutting = { whole: new Polygon(), spare: [[new Polygon(), new Polygon()], [new Polygon(), new Polygon()]] };
   private readonly sight = { ray: new THREE.Ray(), hit: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), path: new THREE.Box3() };
 
-  constructor(private world: World, private town: Town) {
-    const list = town.buildings;
-    list.forEach((b, i) => { if (b[4]?.[7]) this.ids.add(i); });
+  constructor(private world: World, private town: Town) { town.buildings.forEach((b, i) => { if (b[4]?.[7]) this.ids.add(i); }); }
+
+  /** Builds everything, in slices. Half made it is of no use: the signs find their places only when all fronts stand. */
+  *build(): Generator<void> {
     if (!this.ids.size) return;
-    const faces = this.faces(), solid = solidMaterial(), glass = glassMaterial();
-    this.findEaves();
+    const faces = yield* this.faces(), solid = solidMaterial(), glass = glassMaterial();
+    this.findEaves(); yield;
     const byId = new Map<number, Face[]>();
     for (const face of faces) (byId.get(face.id) ?? byId.set(face.id, []).get(face.id)!).push(face);
     const done: [THREE.BufferGeometry, Panes][] = [];
     for (const [, some] of byId) {
       this.p = new Panes();
-      for (const face of some) this.front(face);
+      for (const face of some) { this.front(face); yield; }
       this.edges(some[0].id);
-      done.push([this.m.build(), this.p]);
+      done.push([this.m.build(), this.p]); yield;
     }
-    this.lettering(); // also tells the shops what they sell, so it comes before the panes are built
+    this.lettering(); yield; // also tells the shops what they sell, so it comes before the panes are built
     const panes: THREE.BufferGeometry[] = [];
     for (const [m, p] of done) {
       const solidMesh = new THREE.Mesh(m, solid);
       solidMesh.castShadow = solidMesh.receiveShadow = true;
       occlude(solidMesh);
       this.group.add(solidMesh);
-      panes.push(p.build());
+      panes.push(p.build()); if (panes.length % 40 === 0) yield;
     }
     // All the glass is a few thousand triangles: one draw call for the whole old town instead of one per house.
     const glassMesh = new THREE.Mesh(mergeGeometries(panes), glass); glassMesh.receiveShadow = true; this.group.add(glassMesh);
@@ -250,7 +251,7 @@ export class Facades {
   // --- reading the walls ----------------------------------------------------------------
 
   /** Regroups the wall triangles into faces with a frame of their own, and keeps all walls nearby for sight checks. */
-  private faces(): Face[] {
+  private *faces(): Generator<void, Face[]> {
     const { world } = this, { wallPos: pos, wallInfo: info, wallId } = this.town, base = world.data.base;
     const groups = new Map<string, number[]>(), reach = new THREE.Box3(), v = new THREE.Vector3();
     const point = (i: number): V3 => [pos[i * 3] * 0.05, base + pos[i * 3 + 1] * 0.05, pos[i * 3 + 2] * 0.05];
@@ -261,14 +262,17 @@ export class Facades {
       if (last < 0 || wallId[i] !== wallId[last] || info[a + 1] !== info[b + 1] || info[a + 2] !== info[b + 2] || info[a + 3] !== info[b + 3]) text = `${wallId[i]}|${info[a + 1]}|${info[a + 2]}|${info[a + 3]}`;
       last = i; return text;
     };
-    for (let i = 0; i < wallId.length; i += 3) if (this.ids.has(wallId[i] & 0x7fff)) {
+    const often = 200 * 3; // a break after so many corners
+    for (let i = 0; i < wallId.length; i += 3) {
+      if (i % often === 0) yield; if (!this.ids.has(wallId[i] & 0x7fff)) continue;
       const key = name(i);
       (groups.get(key) ?? groups.set(key, []).get(key)!).push(i);
       for (let k = 0; k < 3; k++) reach.expandByPoint(v.set(...point(i + k)));
     }
     reach.expandByScalar(3);
     const near = new Map<string, number[]>();
-    for (let i = 0; i < wallId.length; i += 3) if (reach.containsPoint(v.set(pos[i * 3] * 0.05, base + pos[i * 3 + 1] * 0.05, pos[i * 3 + 2] * 0.05))) {
+    for (let i = 0; i < wallId.length; i += 3) {
+      if (i % often === 0) yield; if (!reach.containsPoint(v.set(pos[i * 3] * 0.05, base + pos[i * 3 + 1] * 0.05, pos[i * 3 + 2] * 0.05))) continue;
       const key = name(i), list = near.get(key) ?? near.set(key, []).get(key)!;
       for (let k = i * 3; k < i * 3 + 9; k += 3) list.push(pos[k] * 0.05, base + pos[k + 1] * 0.05, pos[k + 2] * 0.05);
     }
@@ -307,7 +311,7 @@ export class Facades {
         const area = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]);
         return (area < 0 ? [t[0], t[2], t[1]] : t).flat();
       }));
-      out.push({ id: raw & 0x7fff, party: (raw & 0x8000) !== 0 || uu < 1e-6, w: width, H: top / 100 - foot / 100, tris, f, key });
+      out.push({ id: raw & 0x7fff, party: (raw & 0x8000) !== 0 || uu < 1e-6, w: width, H: top / 100 - foot / 100, tris, f, key }); yield;
     }
     return out;
   }

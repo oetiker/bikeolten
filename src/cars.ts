@@ -8,6 +8,7 @@ import { device, once } from './device';
 import { CAVE } from './tunnels';
 import { SKY, light } from './glass';
 import { random } from './kit';
+import { atOnce } from './slices';
 
 type P3 = [number, number, number];
 type P2 = [number, number];
@@ -724,17 +725,22 @@ export const PAINTS: [color: number, metallic: number, share: number][] = [
 
 /** One type of car. Moving and parked ones share its shapes and pictures on the graphics card. */
 export interface Model { readonly spec: Spec; readonly shape: Shape; look(parked: boolean): THREE.MeshStandardMaterial; geometry(detail: number): THREE.BufferGeometry }
-let made: Model[] | null = null;
+const made: Model[] = [];
+/** There is one of it, so whoever asks in the middle goes on where the other has stopped. */
+const work = function* (): Generator<void> {
+  for (const spec of SPECS) {
+    const shape = new Shape(spec), picture = paintCar(shape); yield;
+    const textures = picture.textures(), full: THREE.BufferGeometry[] = []; yield;
+    for (let detail = 0; detail < 3; detail++) { const g = geometry(shape, detail); g.computeBoundingSphere(); full.push(g); yield; } // the sphere now: the corners are given away after the upload (src/device.ts)
+    made.push({ spec, shape, look: parked => material(shape, picture, textures, parked), geometry: detail => {
+      const from = full[detail], g = new THREE.BufferGeometry(); g.boundingSphere = from.boundingSphere; for (const name of ['position', 'normal', 'part', 'plate']) g.setAttribute(name, from.getAttribute(name)); return g.setIndex(from.index);
+    } });
+  }
+}();
+/** Makes all types in slices, so that `models` has nothing left to do. */
+export function* modelling(): Generator<void> { while (!work.next().done) yield; }
 /** All types, the bus last; made once. `geometry` gives a new one that shares its buffers and has room for attributes of its own. */
-export function models(): Model[] {
-  return made ??= SPECS.map(spec => {
-    const shape = new Shape(spec), picture = paintCar(shape), textures = picture.textures(), full: THREE.BufferGeometry[] = [];
-    return { spec, shape, look: parked => material(shape, picture, textures, parked), geometry: detail => {
-      let from = full[detail]; if (!from) { from = full[detail] = geometry(shape, detail); from.computeBoundingSphere(); } // now: the corners are given away after the upload (src/device.ts)
-      const g = new THREE.BufferGeometry(); g.boundingSphere = from.boundingSphere; for (const name of ['position', 'normal', 'part', 'plate']) g.setAttribute(name, from.getAttribute(name)); return g.setIndex(from.index);
-    } };
-  });
-}
+export function models(): Model[] { atOnce(modelling()); return made; }
 
 /** Soft shade below cars: one flat piece for each, `size` holds half width and half length. */
 export function shade(count: number, size: THREE.InstancedBufferAttribute): THREE.InstancedMesh {

@@ -7,9 +7,11 @@ import { paintGrounds } from './kleinholz-plan';
 import { paintYard } from './zementi-plan';
 import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
+import { modelling } from './cars';
 import { Character } from './character';
 import { Contact } from './contact';
 import { Crows } from './crows';
+import { forming } from './cyclist-shape';
 import { device, fault, finish, glasses, mark, restart, showInfo, step, vr, vrNew } from './device';
 import { Eyes } from './eyes';
 import type { Show, Stage } from './finale';
@@ -38,6 +40,7 @@ import { Riversouth } from './riversouth';
 import { Life } from './life';
 import { light } from './glass';
 import { Nature } from './nature';
+import { Streets } from './net';
 import { Parking } from './parking';
 import { plants } from './plants';
 import { Post } from './post';
@@ -60,6 +63,7 @@ import { matter } from './matter';
 import { Ui } from './ui';
 import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
+import { Ways } from './ways';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
@@ -91,7 +95,9 @@ async function main() {
   // What can happen in between: the window changes its size, the picture is lost, files arrive, keys are pressed, for which nobody waits yet. `tiles.update` must not run before the fronts stand: they take their signs out of the tiles.
   function* build() {
     const sky = new Sky(scene, renderer); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; const tunnels = new Tunnels(world); yield;
-    const nature = new Nature(world); yield; const gardens = new Gardens(world); yield; const life = new Life(world); yield; const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; const bike = new Bike(world); yield;
+    const nature = new Nature(world); yield; const gardens = new Gardens(world); yield;
+    yield* modelling(); yield* forming(); const streets = new Streets(world); yield; const ways = new Ways(streets); yield; const life = new Life(world, streets, ways); yield;
+    const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; const bike = new Bike(world); yield;
     const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const sound = new Sound(); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
     const walker = new Walker(world, bike); yield; const stands = new Stands(world); yield; const jet = new Jetpack(world, walker); yield; const me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left); yield;
     const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group); yield;
@@ -102,7 +108,7 @@ async function main() {
     for (const part of [() => new Landmarks(world).group, () => new Riverside(world).group, () => new Riverfront(world, world.loaded).group, () => new Riversouth().group, () => new Riverbend().group, () => new Laendiweg(world, street.lampGlow).group, () => new Toulouse(world).group, () => hammer(world)]) { scene.add(part()); yield; }
     lightHall(street.lampGlow); lightStation(street.lampGlow); yield;
     const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group); yield;
-    if (device.fronts) { step('fronts'); buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
+    if (device.fronts) { step('fronts'); yield* buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
     yield;
     return { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi };
   }

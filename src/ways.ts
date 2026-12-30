@@ -33,9 +33,9 @@ export class Ways {
   private at: Int32Array;
   /** Nodes by cells of 4 m. */
   private bins: Hash;
-  private world: World;
+  private world: World; private rnd: () => number = Math.random;
 
-  constructor(private streets: Streets, private rnd: () => number) {
+  constructor(private streets: Streets) {
     const world = this.world = streets.world; this.at = new Int32Array(streets.count).fill(-1);
     const roads = world.data.roads.filter(r => KINDS[r.k] && !r.t), room = roads.reduce((n, r) => n + r.p.length / 3, 0), ends: [number, number, number][] = [];
     const nx = this.nx = new Float64Array(room), ny = this.ny = new Float64Array(room), nz = this.nz = new Float64Array(room), bins = this.bins = new Hash(room); let nodes = 0, edges = 0;
@@ -68,8 +68,10 @@ export class Ways {
     };
     [this.first, this.out] = sorted(a, e => e); [this.enters, this.enter] = sorted(this.to, e => a[e], this.out); this.count = degree.slice(0, nodes);
     this.prune(Int32Array.from({ length: nodes }, (_, i) => i));
-    this.listen();
   }
+
+  /** For whoever rides here: takes their random numbers, and from now on hears of pieces that are closed. */
+  open(rnd: () => number): this { this.rnd = rnd; this.listen(); return this; }
 
   /** The nearest node in reach. */
   private near(x: number, y: number, z: number, reach: number, not?: (n: number) => boolean): number {

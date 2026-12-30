@@ -93,8 +93,8 @@ export class Cyclists {
   private eye = new THREE.Vector3(1e9, 0, 0); private view = new THREE.Vector3(0, 0, 0);
   private me = { x: 0, y: 0, z: 0, dx: 0, dz: 0, speed: 0 };
 
-  constructor(private streets: Streets) {
-    const r = this.rnd; this.world = streets.world; this.ways = new Ways(streets, r); this.stock = new Stock(streets, riders, RING, CLOSED); this.places = new Stock(streets, resting, RING, CLOSED, 3);
+  constructor(private streets: Streets, ways: Ways) {
+    const r = this.rnd; this.world = streets.world; this.ways = ways.open(r); this.stock = new Stock(streets, riders, RING, CLOSED); this.places = new Stock(streets, resting, RING, CLOSED, 3);
     const { city, trekking, electric, racing, cargo, child } = BIKE;
     for (const type of [city, trekking, electric, racing, city, cargo, trekking, city, electric, trekking, city, racing, city, trekking, electric, city, cargo, city, trekking, racing, electric, city, trekking, city, electric, city, trekking, city, electric, city, racing, city]) this.all.push(this.rider(dress(r, type)));
     // Three of them have a child behind them.

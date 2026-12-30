@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Paint, type Town, type V3, Frame, Mesher, Panes, Skin, flat, glassMaterial, solidMaterial } from './facade';
 import type { World } from './world';
+import { atOnce } from './slices';
 import { kantonsschule } from './kantonsschule';
 import { frohheim } from './frohheim';
 import { station } from './station';
@@ -33,8 +34,11 @@ export class TownBuildings {
   readonly group = new THREE.Group();
 
   /** `only`: device `safe`, which has these buildings alone, in two plain materials and without the small parts. */
-  constructor(world: World, town: Town, only?: readonly string[]) {
-    this.group.name = 'town-buildings';
+  constructor(private world: World, private town: Town, private only?: readonly string[]) { this.group.name = 'town-buildings'; if (only) atOnce(this.build()); }
+
+  /** Builds everything, in slices; with `only` the constructor has done so. */
+  *build(): Generator<void> {
+    const { world, town, only } = this;
     const models = read(town, world.data.base), solid: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
     // One mesh for all walls and one for all glass: 16,000 triangles cost less than the draw calls that culling by building would save.
     const mesh = (g: THREE.BufferGeometry, shadow: boolean) => { const m = new THREE.Mesh(g, solidMaterial()); m.castShadow = shadow; m.receiveShadow = true; return m; };
@@ -52,7 +56,7 @@ export class TownBuildings {
         near.position.copy(centre).negate(); lod.position.copy(centre); lod.addLevel(near, 0); lod.addLevel(new THREE.Object3D(), NEAR + main.boundingSphere!.radius);
         this.group.add(lod);
       }
-      glass.push(b.panes.build());
+      glass.push(b.panes.build()); yield;
     }
     if (only) {
       for (const [list, m] of [[solid, new THREE.MeshStandardMaterial({ roughness: 0.92, vertexColors: true, side: THREE.DoubleSide })], [glass, new THREE.MeshStandardMaterial({ roughness: 0.35, color: 0x2a3136 })]] as const)
