@@ -35,6 +35,12 @@ test('the third goes to space: a short bounce, and no count until a landing besi
   assert.equal(spring.catch(...BESIDE, 4, 0), false); rows.length = 0; hop(spring, 3, held, { y: 0.5, rise: 0, air: true, step: 0 }); assert.deepEqual(rows, [1, 2, 3]);
 });
 
+test('the short bounce after a flight dies out on the mat, and counting begins at 1 again', () => {
+  const { spring, rows } = spy(row => row === 3), state = { y: 0.5, rise: 0, air: true, step: 0 }; hop(spring, 3, held, state); rows.length = 0;
+  const ups = hop(spring, 50, () => ({}), state); assert.ok(ups.length > 0 && ups.length < 5 && ups.every(v => v < 3), `${ups}`); assert.equal(state.air, false);
+  assert.ok(rows.every(r => !(r > 0)), `asked ${rows}`); rows.length = 0; hop(spring, 3, held, state); assert.deepEqual(rows, [1, 2, 3]);
+});
+
 test('the lowest roof still holds', () => {
   const { spring } = spy(row => row === 3); spring.most = 2; assert.equal(hop(spring, 3, held)[2], 2);
 });

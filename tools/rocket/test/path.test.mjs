@@ -53,3 +53,13 @@ test('a second skip does not start over', () => {
   const path = new Path(BALL); for (let i = 0; i < 300; i++) path.step(1 / 60);
   assert.equal(path.skip(), true); path.step(0.1); assert.equal(path.skip(), false);
 });
+
+test('one long uneven step of half a second, anywhere: town and Earth still change unseen', () => {
+  for (let k = 0; k < 115; k++) {
+    const path = new Path(BALL); let t = 0, was = false, changes = 0, m;
+    const step = dt => { m = path.step(dt); t += dt; if (m.above !== was) { assert.equal(m.cloud, 1, `long step at ${k / 10}, change at ${t}`); changes++; } was = m.above; };
+    for (let i = 0; i < k * 6 && !m?.over; i++) step(1 / 60);
+    if (!m?.over) step(0.5); while (!m.over) { step(1 / 60); assert.ok(t < 13, 'never over'); }
+    assert.equal(changes, 2); landed(m);
+  }
+});
