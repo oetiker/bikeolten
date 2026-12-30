@@ -6,15 +6,20 @@ const smooth = (a: number, b: number, x: number) => { const s = min(1, max(0, (x
 export interface Moment {
   above: boolean;   // the Earth is drawn, not the town
   high: number;     // metres above the mat
-  cloud: number;    // 0 to 1
+  cloud: number;    // 0 to 1, at 1 nothing is seen of what lies below
   down: number;     // 0: the view of the game, 1: straight down
   lift: number;     // metres by which one's own body is above the mat, Infinity: not drawn
   wind: number;     // m/s for sound.update
   over: boolean;
 }
 
-/** Metres at which the town changes to the Earth, in the cloud, and at which the Earth begins; seconds during which nobody can skip. */
+/** Metres at which the town changes to the Earth, in the closed cloud, and at which the clouds have opened far enough for the Earth to be seen well;
+ * seconds during which nobody can skip. */
 export const TOP = 1500, LOW = 160_000, DEAF = 1.5;
+/** Kilometres at which the slices of the cloud lie (src/rocket-cloud.ts), from its torn underside to its top, and how much of a slice is seen by its
+ * distance, as a share of the height of the eye. A slice shrinks faster than the ground, by just the inverse of that share: nearer than the first
+ * number it would only flicker. */
+export const SLICES = [0.6, 0.78, 0.96, 1.14, 1.32, 1.5, 1.68, 1.86], NEAR = [0.08, 0.42] as const;
 /** Metres of radius of the Earth. */
 const EARTH = 6371e3;
 
@@ -24,21 +29,26 @@ export function ballHeight(fov: number, aspect: number): number {
   return EARTH / sin(half) - EARTH;
 }
 
-/** Seconds of the stages: up over the town, in the cloud, up to the ball, stillness, down to the cloud, in the cloud, down to the mat. */
-const RISE = 2.4, PASS = 0.15, OUT = 3.6, STILL = 1.2, BACK = 2.6, DIP = 0.1, FALL = 1.5;
+/** Seconds of the stages: up over the town, through the clouds, up to the ball, stillness, down to the clouds, through them, down to the mat. */
+const RISE = 2.3, PASS = 1.3, OUT = 3.2, STILL = 1.1, BACK = 2.35, DIP = 1.05, FALL = 1.5;
 const IN = RISE + PASS, BALL = IN + OUT, TURN = BALL + STILL, SINK = TURN + BACK, DROP = SINK + DIP, END = DROP + FALL;
-/** A skip from above the clouds: seconds until the cloud has closed, until the height is down at LOW, and for the last stage after that. */
-const CLOSE = 0.35, FASTFALL = 0.5, FASTLAST = 1.1;
+/** A skip: seconds until one stands on the mat. */
+const HURRY = 1.6;
 
-/** Metres over the town at the share s of the way up to the cloud: slow at the mat, ever faster. */
-const town = (s: number) => TOP * (exp(5 * s) - 1) / (exp(5) - 1);
-/** From `a` to `b` metres along the logarithm: every tenfold takes the same time. The ends exactly. */
-const between = (a: number, b: number, s: number) => s <= 0 ? a : s >= 1 ? b : exp(log(a) + (log(b) - log(a)) * s);
+/** The whole flight is told in the logarithm of the height, from 0 on the mat: what is seen below shrinks by its slope, so an even slope is an even zoom.
+ * SOFT metres are added, for a slow start on the mat; at TOP it is 5. */
+const SOFT = TOP / (exp(5) - 1), scale = (high: number) => log(1 + high / SOFT), metres = (l: number) => SOFT * (exp(l) - 1);
+const FIVE = 5, WIDE = scale(LOW), EASE = 2.2;
+/** From `a` to `b` within `T` seconds, leaving at the speed `v` and arriving at `w`: nowhere does the speed jump. */
+function bend(a: number, b: number, v: number, w: number, T: number, t: number): number {
+  const s = min(1, max(0, t / T)), q = s * s, c = q * s;
+  return a * (2 * c - 3 * q + 1) + b * (3 * q - 2 * c) + T * (v * (c - 2 * q + s) + w * (c - q));
+}
 
 export class Path {
   private time = 0;
-  /** Set by a skip from above the clouds: its own seconds, and height and cloud at the moment of it. */
-  private hurry: { time: number; high: number; cloud: number } | undefined;
+  /** Set by a skip: its own seconds, and logarithm of the height and its slope at that moment. */
+  private hurry: { time: number; from: number; slope: number } | undefined;
   private now: Moment;
   private ball: number;
 
@@ -52,40 +62,37 @@ export class Path {
     return this.now = next;
   }
 
-  /** False during the first DEAF seconds and when one is on the way down below the clouds already. */
+  /** False during the first DEAF seconds and when one is down as soon without it. */
   skip(): boolean {
-    const { above, high, cloud } = this.now;
-    if (this.time < DEAF - 1e-9 || this.hurry || !above && this.time > IN) return false;
-    if (above) this.hurry = { time: 0, high, cloud };
-    // Still over the town: straight into the last stage, at the moment at which it is as high as one is now.
-    else this.time = DROP + FALL * (1 - log(1 + high / TOP * (exp(5) - 1)) / 5);
+    const t = this.time; if (t < DEAF - 1e-9 || this.hurry || END - t <= HURRY) return false;
+    // Whoever still rises is turned round, not thrown back.
+    this.hurry = { time: 0, from: this.along(t), slope: (this.along(t + 1e-4) - this.along(t - 1e-4)) / 2e-4 };
     return true;
   }
 
-  /** What there is at the present time; the clouds by height, but for the two short stages in them. */
-  private moment(): Moment {
-    const t = this.time, h = this.hurry;
-    let above = false, high = 0, left = END - t;
-    if (h) {
-      left = FASTFALL + FASTLAST - h.time;
-      if (h.time < FASTFALL) { above = true; high = between(h.high, LOW, smooth(0, FASTFALL, h.time)); }
-      else high = town(max(0, left) / FASTLAST);
-    } else if (t < RISE) high = town(t / RISE);
-    else if (t < IN) { above = t >= RISE + PASS / 2; high = above ? LOW : TOP; }
-    else if (t < BALL) { above = true; high = between(LOW, this.ball, 1 - (1 - (t - IN) / OUT) ** 2.2); }
-    else if (t < TURN) { above = true; high = this.ball; }
-    else if (t < SINK) { above = true; high = between(this.ball, LOW, ((t - TURN) / BACK) ** 2.2); }
-    else if (t < DROP) { above = t < SINK + DIP / 2; high = above ? LOW : TOP; }
-    else high = town(max(0, left) / FALL);
-    // The last steps add up to a hair less than the whole.
-    const over = left < 1e-9; if (over) { left = 0; high = 0; }
+  /** The logarithm of the height at the second t of a flight without a skip. */
+  private along(t: number): number {
+    const top = scale(this.ball), far = top - WIDE;
+    return t < RISE ? FIVE * t / RISE
+      : t < IN ? bend(FIVE, WIDE, FIVE / RISE, EASE * far / OUT, PASS, t - RISE)
+      : t < BALL ? top - far * (1 - (t - IN) / OUT) ** EASE
+      : t < TURN ? top
+      : t < SINK ? top - far * ((t - TURN) / BACK) ** EASE
+      : t < DROP ? bend(WIDE, FIVE, -EASE * far / BACK, -FIVE / FALL, DIP, t - SINK)
+      : FIVE * max(0, END - t) / FALL;
+  }
 
-    let cloud = above ? 1 - smooth(170e3, 300e3, high) : smooth(700, 1400, high);
-    if (h && above) cloud = max(cloud, h.cloud + (1 - h.cloud) * min(1, h.time / CLOSE));
+  private moment(): Moment {
+    const t = this.time, h = this.hurry; let left = h ? HURRY - h.time : END - t;
+    // The last steps add up to a hair less than the whole.
+    const over = left < 1e-9; if (over) left = 0;
+    const high = over ? 0 : !h && t >= BALL && t < TURN ? this.ball : min(this.ball, metres(h ? bend(h.from, 0, h.slope, -FIVE / FALL, HURRY, h.time) : this.along(t)));
+    const above = high > TOP;
     // Seconds since the start, a skip aside, and seconds left: the view turns down and back, the body rises off the mat and comes back to it.
     const since = h ? END : t, near = min(since, left);
     return {
-      above, high, cloud, over,
+      above, high, over,
+      cloud: smooth(550, 1300, high) * (1 - smooth(log(16e3), log(900e3), log(high + 1))),
       down: smooth(0.3, 0.9, since) * smooth(0, 0.6, left),
       lift: near < 0.3 ? 90 * near * near : Infinity,
       wind: above ? 12 * (1 - smooth(160e3, 1500e3, high)) : 12 * smooth(0, 200, high),

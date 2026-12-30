@@ -96,7 +96,7 @@ html { touch-action: none; -webkit-text-size-adjust: 100%; } * { -webkit-touch-c
 #cloud { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 #cloud > * { position: absolute; inset: 0; will-change: opacity, transform; }
 #cloud b { background: var(--cloud, #fff); }
-/* The rocket (src/rocket.ts): only the picture is seen, and every tap goes to the cloud, which lies over all of it, clear or not. */
+/* The rocket (src/rocket.ts): only the picture is seen, and every tap goes to a clear pane that lies over all of it. */
 .rocket #hud, .rocket #touch, .rocket #offer, .rocket #toast, .rocket #bubbles { opacity: 0; pointer-events: none; }
 .rocket #hud *, .rocket #touch * { pointer-events: none !important; }
-.rocket #cloud { z-index: 1; pointer-events: auto; touch-action: none; }
+#pane { position: fixed; inset: 0; z-index: 1; touch-action: none; }

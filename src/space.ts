@@ -59,20 +59,33 @@ void main(){
 }`;
 
 /** The next picture, or a tenth of a second where none comes: in a hidden page. */
-const picture = () => new Promise<void>(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
+export const picture = () => new Promise<void>(r => { requestAnimationFrame(() => r()); setTimeout(r, 100); });
 /** Seconds after which the file, or the shader (never ready once the context is lost), counts as missing. */
 const PATIENCE = 20, COMPILE = 10;
 
+/** One triangle over the whole picture; `at_` runs from -1 to 1. */
+export function sheet(fragmentShader: string, uniforms: Record<string, THREE.IUniform>, more: THREE.ShaderMaterialParameters = {}) {
+  const quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), new THREE.ShaderMaterial({
+    uniforms, vertexShader: 'varying vec2 at_; void main(){ at_ = position.xy; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader,
+    precision: 'highp', depthTest: false, depthWrite: false, toneMapped: false, fog: false, ...more }));
+  quad.frustumCulled = false; return quad;
+}
+type Sheet = ReturnType<typeof sheet>;
+/** Its program ready for the screen (null) or a target, which differ. three.js only notes a broken shader, so it is asked for here. */
+export async function linked(renderer: THREE.WebGLRenderer, quad: Sheet, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null) {
+  const before = renderer.getRenderTarget(), gl = renderer.getContext(); let ready: Promise<unknown>;
+  try { renderer.setRenderTarget(target); ready = renderer.compileAsync(quad, camera); } finally { renderer.setRenderTarget(before); }
+  await Promise.race([ready, new Promise((_, no) => setTimeout(no, COMPILE * 1000, new Error('shader of the rocket too late')))]);
+  const { currentProgram } = renderer.properties.get(quad.material) as { currentProgram?: { program: WebGLProgram } };
+  if (gl.isContextLost() || !currentProgram || !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS)) throw new Error('shader of the rocket ' + (currentProgram ? gl.getAttachedShaders(currentProgram.program)?.map(s => gl.getShaderInfoLog(s)).join('').slice(0, 300) : ''));
+}
+
 export class Space {
-  private quad: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private quad: Sheet;
   private camera = new THREE.Camera();
 
   private constructor(private renderer: THREE.WebGLRenderer, private maps: THREE.Texture[]) {
-    const uniforms = { maps: { value: maps }, lens: { value: new THREE.Vector2() }, high: { value: 0 }, least: { value: 0.3 }, sun: { value: new THREE.Vector3(0, 0, 1) } };
-    this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), new THREE.ShaderMaterial({
-      uniforms, vertexShader: 'varying vec2 at_; void main(){ at_ = position.xy; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: FRAGMENT,
-      precision: 'highp', depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
-    this.quad.frustumCulled = false;
+    this.quad = sheet(FRAGMENT, { maps: { value: maps }, lens: { value: new THREE.Vector2() }, high: { value: 0 }, least: { value: 0.3 }, sun: { value: new THREE.Vector3(0, 0, 1) } });
   }
 
   /** Fetches the picture, cuts it into its four squares and brings them and the shader to the graphics card, one thing a picture. Rejects when anything is missing, and leaves nothing behind then. */
@@ -91,23 +104,18 @@ export class Space {
         await picture(); renderer.initTexture(t);
       }
       whole?.close(); await picture();
-      // The program differs between the screen and a target.
-      const before = renderer.getRenderTarget(); let ready: Promise<unknown>;
-      try { renderer.setRenderTarget(null); ready = renderer.compileAsync(quad, camera); } finally { renderer.setRenderTarget(before); }
-      await Promise.race([ready, new Promise((_, no) => setTimeout(no, COMPILE * 1000, new Error('shader of the Earth too late')))]);
+      await linked(renderer, quad, camera, null);
       await picture(); space.rehearse();
       return space;
     } catch (e) { space.dispose(); throw e; } finally { clearTimeout(late); whole?.close(); }
   }
 
-  /** Draws once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall. three.js only notes a broken shader, so it is asked for here. */
+  /** Draws once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall.*/
   private rehearse() {
-    const { renderer, quad } = this, gl = renderer.getContext(), one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
+    const one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
     // The target takes colours as the screen does (see Post).
     one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     try { this.draw(4e5, new THREE.PerspectiveCamera(), one); } finally { one.dispose(); }
-    const { currentProgram } = renderer.properties.get(quad.material) as { currentProgram?: { program: WebGLProgram } };
-    if (gl.isContextLost() || !currentProgram || !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS)) throw new Error('shader of the Earth');
   }
 
   /** Unit vector to the sun, x east, y north, z up over Olten; `least`: light on the dark side, 0 to 1. */

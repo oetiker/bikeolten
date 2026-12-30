@@ -11,7 +11,7 @@ const PARTS = ['off', 'bike', 'foot', 'row', 'skip', 'touch', 'vr'], asked = pro
 if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
 const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
-const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
+const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|rocket-cloud|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
 
 /** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
 const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
@@ -32,7 +32,7 @@ async function open(query) {
     window.mat = (speed = 0) => { const y = velo.world.surface(900.35, 552.9, me.position.y); me.place(900.35, y, 552.9, 1); me.speed = speed; rows.length = 0; STEP(1, 16); };
     window.flying = () => !!velo.rocket?.()?.on;
     window.shown = () => me.riding ? velo.bike.frame.visible : velo.walker.group.visible;
-    window.look = () => ({ dialog: !!document.querySelector('dialog[open]'), more: !document.getElementById('more').hidden, state: me.state, hour: velo.game.switches.hour, bare: document.body.classList.contains('bare'), flying: flying(), rocket: document.body.classList.contains('rocket'), cloud: !!document.getElementById('cloud') });
+    window.look = () => ({ dialog: !!document.querySelector('dialog[open]'), more: !document.getElementById('more').hidden, state: me.state, hour: velo.game.switches.hour, bare: document.body.classList.contains('bare'), flying: flying(), rocket: document.body.classList.contains('rocket'), cloud: !!document.getElementById('pane') });
   });
 }
 const key = (code, type = 'keyDown', more = {}) => c.send('Input.dispatchKeyEvent', { type, code, key: code === 'Space' ? ' ' : code === 'Escape' ? 'Escape' : code.replace('Key', '').toLowerCase(), windowsVirtualKeyCode: code === 'Space' ? 32 : code === 'Escape' ? 27 : code.charCodeAt(3), ...more });
