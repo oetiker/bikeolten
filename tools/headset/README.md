@@ -27,8 +27,8 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
-    node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; three browsers side by side, a minute; last line: ALL OK. map.mjs jump hand: only these parts
-    node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; three browsers side by side, a minute and a half; last line: ALL OK. menu.mjs ways: only this part
+    node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; three browsers side by side, half a minute; last line: ALL OK. map.mjs jump hand: only these parts
+    node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; three browsers side by side, under a minute; last line: ALL OK. menu.mjs ways: only this part
     node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; pictures pace-*.jpg; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
