@@ -17,9 +17,11 @@ export async function serve(folder, port, { rate = 0, delay = 0 } = {}) {
   }
   if (!files.has('/index.html')) throw new Error('no index.html in ' + folder);
   const server = createServer(async (ask, answer) => {
-    const path = decodeURIComponent(new URL(ask.url, 'http://x').pathname).replace(/\/$/, '/index.html'), file = files.get(path), note = { path, status: 200, bytes: 0, at: performance.now(), end: 0 }; seen.push(note); open++;
+    let path = null; try { path = decodeURIComponent(new URL(ask.url, 'http://x').pathname).replace(/\/$/, '/index.html'); } catch { /* a % that stands for nothing */ }
+    const file = files.get(path), note = { path: path ?? ask.url, status: 200, bytes: 0, at: performance.now(), end: 0 }; seen.push(note); open++;
     answer.on('close', () => { open--; note.end = last = performance.now(); });
     if (delay) await sleep(delay);
+    if (path === null) { note.status = 400; answer.writeHead(400, { 'content-type': 'text/plain' }).end('bad address'); return; }
     if (!file) { note.status = 404; answer.writeHead(404, { 'content-type': 'text/plain' }).end('not found'); return; }
     const head = { 'content-type': file.type, 'cache-control': 'max-age=600', etag: file.tag, ...file.packed && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' } };
     if (ask.headers['if-none-match'] === file.tag) { note.status = 304; answer.writeHead(304, head).end(); return; }
