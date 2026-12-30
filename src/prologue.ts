@@ -45,7 +45,7 @@ const COMMON = /* glsl */`
   float grown(float begin){ float t = clamp((front - begin) / ${GROW}, 0., 1.) - 1.; return 1. + t * t * (2.3 * t + 1.3); }
   vec4 seen(vec3 p){ return projectionMatrix * viewMatrix * vec4(p.x, p.y + ${LEVEL}., p.z, 1.); }
   const vec4 GONE = vec4(2., 2., 2., 1.);
-  // Sunlight is warm, shade is cool.
+  // The sunlit side is brighter than its colour, the other one duller and a little redder.
   vec3 lit(vec3 c, vec3 n){ return c * mix(vec3(.76, .70, .70), vec3(1.16, 1.10, 1.), clamp(dot(n, sun) * 1.2 + .08, 0., 1.)); }
 `;
 /** Shadows lie on the paper, a metre above it so that they win. */
@@ -79,7 +79,7 @@ export class Table {
   private scene = new THREE.Scene();
   /** Seconds since the first picture with the map in it, and the time of the picture before. */
   private clock = 0; private last = Infinity;
-  private size = new THREE.Vector2();
+  private size = new THREE.Vector2(); private over = false;
   private uniforms = { tall: { value: TALL }, sun: { value: new THREE.Vector3() }, map: { value: null as THREE.Texture | null }, fresh: { value: 0 }, page: { value: new THREE.Vector3() } } satisfies Uniforms;
   /** The wave over houses and trees, and the one over what comes with the tiles: each begins when its things are there and then catches up. */
   private town_ = { value: 0 }; private marks_ = { value: 0 };
@@ -147,6 +147,7 @@ export class Table {
 
   /** The picture of the town, north up, in any size. It is closed as soon as it is on the graphics card. */
   map(picture: ImageBitmap) {
+    if (this.over) { picture.close(); return; } // came too late
     const t = once(new THREE.Texture(picture)); t.flipY = false; t.generateMipmaps = true; t.anisotropy = device.direct ? 4 : 8; t.needsUpdate = true;
     this.uniforms.map.value = t; this.paper.visible = true;
   }
@@ -253,9 +254,9 @@ export class Table {
     const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min(SPEED * dt, left);
   }
 
-  /** Gives everything back to the graphics card. */
+  /** Gives everything back to the graphics card. After it `tick` draws nothing, and files that still come are ignored. */
   dispose() {
     for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
-    this.uniforms.map.value?.dispose(); this.scene.clear();
+    this.uniforms.map.value?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
   }
 }
