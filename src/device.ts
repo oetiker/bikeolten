@@ -65,7 +65,7 @@ export const crash = read<Trace>(CRASH);
 
 function choose(): Kind {
   const q = params.get('q');
-  if (vr) return 'phone';
+  if (vr) return vrNew && read<Kind>(KEEP) === 'safe' ? 'safe' : 'phone'; // safe: after a lost picture
   if (q === 'phone' || q === 'safe' || q === 'full') { write(KEEP, null); return q; }
   if (q !== null) return handheld ? 'phone' : 'full'; // 0, 1 and 2 as always
   if (broken) { write(KEEP, handheld || broken.kind !== 'full' ? 'safe' : 'phone'); }
@@ -93,6 +93,9 @@ addEventListener('unhandledrejection', e => fault('promise: ' + String(e.reason)
 addEventListener('pagehide', () => finish('closed'));
 addEventListener('pageshow', () => finish('open'));
 document.addEventListener('visibilitychange', () => finish(document.hidden ? 'hidden' : 'open'));
+
+/** The next starts load the least, or as usual again: for src/vr/mode.ts, after a lost picture and after a ride without one. */
+export const lighter = (on: boolean) => write(KEEP, on ? 'safe' : null);
 
 /** Next start at this level; `null`: chosen anew. */
 export function restart(level: Kind | null, at?: { x: number; z: number; h: number }) {

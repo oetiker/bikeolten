@@ -4,10 +4,13 @@
  */
 import * as THREE from 'three';
 import type { Controls } from '../bike';
+import { lighter } from '../device';
+import { onLost } from '../info';
 import { current, setSeason } from '../season';
 import { Board, Menu } from './board';
 import { DEFAULTS, parse, type Choices } from './choices';
 import { Levels, MOST, blocks } from './levels';
+import { SOUND, ended, fell, flat, hopeless, parse as recall, type Memory } from './memory';
 import { Buttons, ride, type Hand, type Pads } from './sticks';
 import { Pace } from './pace';
 import type { Game, Mode, Switches } from './types';
@@ -29,17 +32,22 @@ const TOSS = 5;
 const REDRAW = 0.25;
 /** What was chosen by hand, except season and snow, which src/season.ts keeps. */
 const STORE = 'velo-headset-wahl';
+/** The level reached last and the lost pictures, see memory.ts. */
+const REACHED = 'velo-headset-stufe';
+const ONCE = 'Dein Gerät hat dem Spiel den Grafikspeicher weggenommen. Mit weniger Einzelheiten geht es am selben Ort weiter, auch mit der 3D-Brille. Deine Funde bleiben erhalten.', TWICE = 'Das Bild ist zweimal verloren gegangen. Ohne Brille geht es weiter:';
 /** Choices that change the whole picture. */
 const DARK = ['hour', 'season', 'mist', 'snow'];
-/** The address names a level: it stays. */
+/** The address names a level, for a test: it stays, and what is stored under REACHED is neither used nor changed. */
 const HELD = params.has('level');
 
 export class HeadsetMode implements Mode {
   /** The headset draws. */
   on = false;
-  private level = Math.floor(number('level', 1, MOST, 2)) - 1;
+  private memory: Memory; private level: number;
+  /** The picture was lost during a session, at this place if the ride had begun. */
+  private lost: { at?: { x: number; z: number; h: number } } | null = null;
   /** Counts the pictures and finds the level this headset can afford. */
-  private pace = new Pace(this.level);
+  private pace: Pace;
   private board = new Board(); private lessons = new Lessons(); private note: { title: string; text: string; left: number } | null = null; private stuck: THREE.Vector3 | null = null; private due = 0; private measured: string | null = null;
   private view: View; private levels: Levels; private buttons = new Buttons(); private session: XRSession | null = null; private camera: THREE.PerspectiveCamera | null = null;
   /** Chosen in the headset, now or on an earlier visit; the rest is as the game or DEFAULTS have it. */
@@ -51,12 +59,16 @@ export class HeadsetMode implements Mode {
   private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
 
   constructor(readonly game: Game, private far: number) {
+    let reached: string | null = null; if (!HELD) try { reached = localStorage.getItem(REACHED); } catch { /* private window: every start is the first */ }
+    this.memory = recall(reached, MOST); this.level = Math.floor(number('level', 1, MOST, this.memory.level)) - 1; this.pace = new Pace(this.level);
     this.settings = new Menu(() => this.choices, game.map, () => game.bike.position); this.view = new View(game.renderer, game.scene, game.snow, far, () => !game.ground.far['fading'].size); this.levels = new Levels(game, this.view.camera);
     game.scene.add(this.board.mesh, this.view.rig); this.view.rig.add(this.settings.group);
     try { this.chosen = parse(localStorage.getItem(STORE)); } catch { /* private window: chosen anew for every visit */ } delete this.chosen.season; delete this.chosen.snow; this.stored = JSON.stringify(this.chosen);
     // Calls of the shadow maps are counted apart from those of the eyes.
     const { shadowMap, info } = game.renderer as THREE.WebGLRenderer & { shadowMap: { render: (...a: unknown[]) => void } }, render = shadowMap.render;
     shadowMap.render = (...a: unknown[]) => { render.apply(shadowMap, a); this.shade = { calls: info.render.calls, triangles: info.render.triangles }; };
+    // First of all who hear of it: main.ts opens the dialog, which asks what to say.
+    game.renderer.domElement.addEventListener('webglcontextlost', () => this.lose(), { capture: true }); onLost(() => this.lost && { words: hopeless(this.memory) ? TWICE : ONCE, link: hopeless(this.memory) ? this.way() : null });
     game.renderer.domElement.addEventListener('webglcontextlost', () => { void this.session?.end().catch(() => {}); });
     const { box, button, text } = this; box.id = 'headset'; box.style.cssText = 'position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);z-index:50;max-width:min(92vw,46rem);padding:1rem 1.4rem;border-radius:14px;background:#14242bf2;color:#fff;text-align:center';
     button.textContent = '3D-Brille starten'; button.style.cssText = 'font:700 24px system-ui;padding:.7em 1.4em;border:0;border-radius:12px;background:#c4252d;color:#fff;cursor:pointer'; button.disabled = true; button.onclick = () => void this.enter();
@@ -65,6 +77,18 @@ export class HeadsetMode implements Mode {
 
   // ---------- The page and the session ----------
   private say(words: string) { this.text.hidden = !words; this.text.textContent = words; }
+
+  private remember(m: Memory) { if (HELD) return; this.memory = m; try { localStorage.setItem(REACHED, JSON.stringify(m)); } catch { /* private window: lasts for this visit */ } }
+  /** The graphics card gave up during a session. Counted at once, since the page is dead and may be closed: the next start is a new load, and a lighter one. */
+  private lose() {
+    if (HELD || this.lost || !this.session) return; const { position: { x, z }, heading: h } = this.game.bike;
+    this.lost = { at: this.on ? { x, z, h } : undefined }; this.remember(fell(this.memory, this.level + 1)); lighter(true);
+  }
+  /** Into the game without glasses. */
+  private way() {
+    const a = document.createElement('a'); a.href = flat(location.href, this.lost?.at); a.textContent = 'Ohne Brille fahren';
+    a.style.cssText = 'display:inline-block;font:700 20px system-ui;padding:.7em 1.4em;border-radius:12px;background:#c4252d;color:#fff;text-decoration:none'; return a;
+  }
 
   /** Both sets of shaders for all that stands there now: with shadow and street lights, and without. Otherwise the first picture or a change of level would stop the headset. */
   /** `session`: the one that is being started, null before the first. When it has ended, the rest is left out. */
@@ -80,9 +104,10 @@ export class HeadsetMode implements Mode {
   }
 
   async prepare(camera: THREE.PerspectiveCamera) {
-    this.camera = camera; blocks(this.game.fronts); await this.shaders();
+    this.camera = camera; if (hopeless(this.memory)) { this.button.hidden = true; this.say(TWICE); this.box.append(this.way()); return; } // no shaders for glasses either
+    blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) { try { this.settings.prepare(); } catch { /* it only saves time later; thrown on, it would tell the visitor that Olten could not be loaded */ } this.button.disabled = false; } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+    if (able) { try { this.settings.prepare(); } catch { /* it only saves time later; thrown on, it would tell the visitor that Olten could not be loaded */ } this.button.disabled = false; if (this.memory.lost) this.say('Beim letzten Mal ging das Bild verloren. Das Spiel ist darum jetzt einfacher.'); } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
 
   private async enter() {
@@ -124,9 +149,13 @@ export class HeadsetMode implements Mode {
 
   /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on. */
   private leave() {
-    this.session = null; this.button.disabled = false; this.box.hidden = false; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
+    // The end may come before the event that tells of a lost picture. Then the dialog says how to go on, and nothing here can be started any more.
+    const dead = this.game.renderer.getContext().isContextLost(); if (dead) this.lose();
+    this.session = null; this.button.disabled = false; this.box.hidden = dead; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
     setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size; after a start that failed early even that is 0 x 0
-    const { before, game, camera } = this; if (!this.on || !before) return; this.late(); this.keep(); this.on = false; this.settings.close();
+    const { before, game, camera, pace } = this; if (!this.on || !before) return;
+    if (!dead) { this.remember(ended(this.memory, this.level + 1, pace.rode)); if (pace.rode >= SOUND && !HELD) lighter(false); }
+    this.late(); this.keep(); this.on = false; this.settings.close();
     game.notes(null); this.board.mesh.visible = false; this.levels.undo(); this.view.uncover(); Object.assign(game.switches, before.switches); game.bike.spring.most = before.toss; before.end();
     Object.assign(camera!, { near: before.near, far: before.far });
   }
@@ -248,7 +277,7 @@ export class HeadsetMode implements Mode {
   tick(real: number): boolean {
     if (!this.on) { if (!this.ridden && !this.session && !document.body.classList.contains('intro')) this.box.hidden = true; return false; } // rides without glasses
     const { pace } = this; if (!pace.frame(real, !this.paused && !document.body.classList.contains('away'))) return true; // away: a part of the town is still being fetched
-    const level = HELD ? this.level : pace.second(pace.rate, this.choices.picture); if (level !== this.level) this.choose(level);
+    const level = HELD ? this.level : pace.second(pace.rate, this.choices.picture); if (level !== this.level) { this.choose(level); this.remember({ ...this.memory, level: level + 1 }); }
     // Numbers of pictures only for whoever asks with ?info.
     if (params.has('info')) { const { calls, triangles } = this.info; this.measured = `${Math.round(pace.rate)}/s, Stufe ${this.level + 1}, ${calls} Aufrufe, ${(triangles / 1e6).toFixed(2).replace('.', ',')} Mio.`; }
     this.levels.trim(); this.keep(); return true;

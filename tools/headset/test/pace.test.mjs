@@ -134,3 +134,8 @@ test('a gap without pictures is no bad second', () => {
   assert.equal(ride(p, 20, 55), 2);
   assert.equal(ride(p, 2.2, 30), 1); // but what comes later counts as before
 });
+
+test('counts the seconds of riding, whole ones, without pauses', () => {
+  const p = new Pace(1); for (let i = 0; i < 10; i++) p.frame(0.5, true);
+  assert.equal(p.rode, 5); p.frame(0.5, true); p.frame(0.5, false); p.frame(2, true); p.frame(0.5, true); assert.equal(p.rode, 5); p.frame(0.5, true); assert.equal(p.rode, 6);
+});

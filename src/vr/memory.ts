@@ -1,0 +1,32 @@
+/** What the headset mode keeps from one start of the page to the next: the level reached last, and how often in a row the graphics card gave up. */
+export interface Memory {
+  /** From 1, as in ?level. */
+  level: number;
+  /** Pictures lost in a row, each during a session. */
+  lost: number;
+}
+/** The first start of all: the second lightest level. */
+const FIRST: Memory = { level: 2, lost: 0 };
+/** Seconds of riding that end in order and so forget the losses; losses in a row after which only the game without glasses is offered. */
+export const SOUND = 60; const LAST = 2;
+
+/** As it was stored; anything else is a first start. `most`: the highest level. */
+export function parse(text: string | null, most: number): Memory {
+  try {
+    const { level, lost } = JSON.parse(text ?? '') as Memory;
+    if (Number.isInteger(level) && level >= 1 && level <= most && Number.isInteger(lost) && lost >= 0) return { level, lost };
+  } catch { /* nothing there, or rubbish */ }
+  return { ...FIRST };
+}
+/** The picture was lost at this level: the next start begins one lower. */
+export const fell = (m: Memory, level: number): Memory => ({ level: Math.max(1, level - 1), lost: m.lost + 1 });
+/** The session ended in order at this level, after so many seconds of riding. */
+export const ended = (m: Memory, level: number, seconds: number): Memory => ({ level, lost: seconds >= SOUND ? 0 : m.lost });
+export const hopeless = (m: Memory) => m.lost >= LAST;
+
+/** The address of the game without glasses, at this place if there is one. `flat` alone does not do: `vr` beside it wins. */
+export function flat(href: string, at?: { x: number; z: number; h: number }): string {
+  const url = new URL(href), q = url.searchParams; q.delete('vr'); q.set('flat', '');
+  if (at) { q.set('x', at.x.toFixed(1)); q.set('z', at.z.toFixed(1)); q.set('h', at.h.toFixed(2)); }
+  return url.href;
+}

@@ -12,7 +12,9 @@ const GAP = 1;
 export class Pace {
   level: number;
   /** Pictures a second in the last full second. */
-  rate = 0; private length = 0; private count = 0;
+  rate = 0;
+  /** Seconds of riding so far. */
+  rode = 0; private length = 0; private count = 0;
   private time = 0; private wait = SETTLE; private bad = 0; private good = 0;
   private since = -Infinity; // when this level was climbed to; one started on or fallen to is not on trial
   private barred: number[] = []; // until when, for each level
@@ -27,7 +29,7 @@ export class Pace {
   frame(real: number, riding: boolean): boolean {
     if (!riding || real > GAP) { this.length = this.count = 0; this.wait = SETTLE; return false; }
     this.length += real; this.count++; if (this.length < 1) return false;
-    this.rate = this.count / this.length; this.length = this.count = 0; return true;
+    this.rate = this.count / this.length; this.rode += this.length; this.length = this.count = 0; return true;
   }
 
   /** One measured second with `rate` pictures; returns the level. */
