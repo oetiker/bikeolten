@@ -26,6 +26,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
+    node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base

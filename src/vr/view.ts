@@ -31,6 +31,8 @@ export class View {
   readonly camera = new THREE.PerspectiveCamera();
   /** Heading of the view as far as it follows the bike, and what the right stick has added. */
   heading = 0; turn = 0;
+  /** The place of the eye above the bike, in the world: where the head is when it looks as at the start. */
+  readonly eye = new THREE.Vector3();
   /** Metres to the end of the world. */
   far: number;
   private probe: THREE.PerspectiveCamera; private centre = new THREE.Matrix4(); private wait = 0;
@@ -87,7 +89,8 @@ export class View {
     const off = wrap(h - this.heading); let spin = choices.look === 'smooth' ? abs(turn) : 0;
     if (choices.follow === 'smooth') { const swing = ease(off, dt, SWING); this.heading += swing; spin += abs(swing); }
     this.shade(dt, off, choices.follow === 'steps');
-    this.rig.matrix.makeRotationY(this.heading + Math.PI + this.turn).setPosition(x - sin(h) * EYE.back, this.high + EYE.up, z - cos(h) * EYE.back).multiply(centre); this.rig.updateMatrixWorld(true);
+    this.eye.set(x - sin(h) * EYE.back, this.high + EYE.up, z - cos(h) * EYE.back);
+    this.rig.matrix.makeRotationY(this.heading + Math.PI + this.turn).setPosition(this.eye).multiply(centre); this.rig.updateMatrixWorld(true);
 
     // Comfort: the edge of the view darkens with speed and turning.
     const wish = EDGE[choices.edge] * min(1, abs(bike.speed) / 9 * 0.55 + (dt > 0 ? min(1, spin / dt / 0.9) * 0.6 : 0)); this.tight = wish || this.tight > 0.01 ? this.tight + (wish - this.tight) * (1 - exp(-dt * 3.5)) : 0;
