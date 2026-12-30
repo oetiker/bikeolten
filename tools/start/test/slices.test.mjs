@@ -1,6 +1,6 @@
 // node --test tools/start/test/*.test.mjs
 import { after, beforeEach, test } from 'node:test';
-import assert from 'node:assert/strict';
+import assert from 'node:assert/strict'; import { spawnSync } from 'node:child_process';
 
 // The clock is turned by hand, so a busy computer changes nothing. Every message is a break; the time of each is written down.
 let clock = 0; const breaks = [], open = [], Real = globalThis.MessageChannel;
@@ -51,3 +51,9 @@ test('other work gets its turn in a break', async () => {
 });
 
 test('atOnce never breaks', () => { atOnce(steps(100, 2)); assert.equal(breaks.length, 0); });
+
+// An open channel keeps a process of node alive, and with it every test of a module that only names this one.
+test('who only imports it can end', () => {
+  const url = new URL('../../../src/slices.ts', import.meta.url).href, { status, signal } = spawnSync(process.execPath, ['--input-type=module', '-e', `const { atOnce } = await import(${JSON.stringify(url)}); atOnce((function* () { yield; })());`], { timeout: 5000 });
+  assert.deepEqual([status, signal], [0, null]);
+});

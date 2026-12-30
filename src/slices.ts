@@ -4,11 +4,15 @@
  * A break is one message to ourselves. Not a timer: browsers make each of them last 4 ms, and in a hidden page a second. Not a picture either: a hidden page has none, and
  * the start would wait until somebody looks.
  */
-const channel = new MessageChannel(), waiting: (() => void)[] = [];
-channel.port1.onmessage = () => waiting.shift()!(); // as many messages as there are waiting, in the same order
+const waiting: (() => void)[] = [];
+/** Made at the first break: an open channel keeps a process of node alive, also one that only imports a module that imports this one. */
+let channel: MessageChannel | undefined;
+function open(): MessageChannel {
+  const c = new MessageChannel(); c.port1.onmessage = () => waiting.shift()!(); return c; // as many messages as there are waiting, in the same order
+}
 
 /** One break: everything that has happened in the meantime gets its turn. */
-export const breath = (): Promise<void> => new Promise(go => { waiting.push(go); channel.port2.postMessage(null); });
+export const breath = (): Promise<void> => new Promise(go => { waiting.push(go); (channel ??= open()).port2.postMessage(null); });
 
 /** Works a generator off and lets events and pictures through whenever `budget` milliseconds are used up. Never waits for a picture: a hidden page has none. */
 export async function inSlices<T>(work: Generator<void, T>, budget = 12): Promise<T> {
