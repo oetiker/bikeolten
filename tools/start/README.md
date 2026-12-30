@@ -22,7 +22,7 @@ Build into a folder of its own for each version. The first form is for times, th
 | `--phone` | imitates a phone, see below | |
 | `--rate=`, `--delay=` | the line: kB/s for everything together, ms before each answer; 0: no limit | 3000 and 20, with `--phone` 1500 and 60 |
 | `--new-shaders` | the first visit has shaders this computer has never compiled | |
-| `--profile`, `--profile=main,visit` | the children of these functions instead of the times; it slows the start down | `main,loadWorld` |
+| `--profile`, `--profile=main,visit` | the children of these functions instead of the times; it slows the start down | `main,build,loadWorld` |
 | `--json`, `--json=<file>` | also stores every single run | `times-….json` in the folder for work |
 
 `OUT` is the folder for work, `CHROME` the program, `DEBUG_PORT` the debugging port (5736), `LIMIT` the seconds to wait for `ready` (90, with `--phone` 180); the pages are served on 5650 and 5651.
@@ -114,5 +114,7 @@ Where it goes, `--profile` on the Mac, second visit, medians of three runs. All 
 | `Toulouse` | 79 | | `compileAsync` | 78 |
 
 `world.put` and `World` are called by `loadWorld` and not by `main`, so a look at the children of `main` misses them: the loop over `world.put` alone is one seventh of the standstill. `Tiles.visit` takes 0.5 s in pieces of 25 ms and a little; its longest single step was 34 to 37 ms (`velo.tiles.info().longestStep`, development server, four starts). `shapes` of `src/body.ts`, 236 ms, comes in pieces already.
+
+The parts of the town are made by `build` inside of `main`. Other functions are called `build`, too, and their children stand in the same list (`buildHead`, `computeVertexNormals`). What runs in slices (`inSlices`) hangs at the root after its first break, so `world.put` shows there and not below `loadWorld`.
 
 At the root of a profile, `(program)` is what the browser does itself or waits for, and `c.port1.onmessage` is the message that measures the standstills.

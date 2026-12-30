@@ -1,12 +1,12 @@
 // How long the start takes, step by step, and how long the page stands still in it: first and second visit, the same way every time.
-// Usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,loadWorld]]; times.mjs --check. The folders hold production builds, see README.md.
+// Usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,build,loadWorld]]; times.mjs --check. The folders hold production builds, see README.md.
 import { execFileSync } from 'node:child_process'; import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { SourceMap } from 'node:module'; import { cpus, loadavg } from 'node:os'; import { basename, dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url)), WORK = resolve(process.env.OUT ?? join(HERE, '../../data/raw/work/start')); process.env.OUT = WORK;
 const { chrome } = await import('../headset/chrome.mjs'), { serve } = await import('./serve.mjs');
 const args = process.argv.slice(2), option = name => { const a = args.find(a => a === '--' + name || a.startsWith(`--${name}=`)); return a && (a.split('=')[1] ?? true); };
 const check = option('check'), folders = check ? [join(HERE, 'test')] : args.filter(a => !a.startsWith('--')), phone = !!option('phone'), runs = Number(option('runs') || (check ? 1 : 5)), profile = option('profile');
 const unknown = args.filter(a => a.startsWith('--') && !/^--(phone|new-shaders|runs=\d+|rate=\d+|delay=\d+|json(=.+)?|profile(=.+)?|check)$/.test(a));
-if (!folders.length || folders.length > 2 || !(runs > 0) || unknown.length) { if (unknown.length) console.log('unknown:', ...unknown); console.log('usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,loadWorld]] | --check'); process.exit(1); }
+if (!folders.length || folders.length > 2 || !(runs > 0) || unknown.length) { if (unknown.length) console.log('unknown:', ...unknown); console.log('usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,build,loadWorld]] | --check'); process.exit(1); }
 // The process has to end by way of `exit`, or the browser stays.
 for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => process.exit(1));
 
@@ -70,7 +70,7 @@ async function visit(site, number = 0) {
 
 /** The children of the named functions with everything below them, in ms: `--profile`. With a source map beside the program the names are those of the source. */
 function parts(cpu, site) {
-  const by = new Map(cpu.nodes.map(n => [n.id, n])), self = new Map(), all = new Map(), wanted = (profile === true ? 'main,loadWorld' : profile).split(',');
+  const by = new Map(cpu.nodes.map(n => [n.id, n])), self = new Map(), all = new Map(), wanted = (profile === true ? 'main,build,loadWorld' : profile).split(',');
   cpu.samples.forEach((s, i) => self.set(s, (self.get(s) ?? 0) + cpu.timeDeltas[i] / 1000));
   const total = id => { if (!all.has(id)) all.set(id, (self.get(id) ?? 0) + sum((by.get(id).children ?? []).map(total))); return all.get(id); };
   const name = f => { const file = f.url.split('/').pop(), e = f.lineNumber >= 0 && site.maps.get(file)?.findEntry(f.lineNumber, f.columnNumber); return `${f.functionName || '(no name)'}@${e?.originalSource ? `${basename(e.originalSource)}:${e.originalLine + 1}` : file ? `${file}:${f.lineNumber + 1}` : 'browser'}`; };
@@ -110,7 +110,7 @@ for (const v of [0, 1]) {
   };
   console.log(`\n${VISITS[v]}, medians in ms`); row('', sites.map(s => s.name.slice(-10)).concat(sites.length === 2 ? ['change'] : []));
   if (profile) {
-    const wanted = (profile === true ? 'main,loadWorld' : profile).split(','), without = wanted.filter(f => sets.some(l => !l.some(r => r.parts[f])));
+    const wanted = (profile === true ? 'main,build,loadWorld' : profile).split(','), without = wanted.filter(f => sets.some(l => !l.some(r => r.parts[f])));
     if (without.length) { console.log(`  no function named ${without.join(', ')}${without.length === wanted.length ? ': the build is minified or has none of them. Build it with --minify false --sourcemap' : ''}`); if (without.length === wanted.length) bad++; }
     for (const f of [...new Set(sets.flat().flatMap(r => Object.keys(r.parts)))]) { console.log(`  -- ${f}`); const keys = [...new Set(sets.flat().flatMap(r => Object.keys(r.parts[f] ?? {})))].map(k => [k, of(r => r.parts[f]?.[k] ?? 0)]).filter(k => Math.max(...k[1]) >= 5).sort((a, b) => b[1][0] - a[1][0]).slice(0, 40); for (const [k, l] of keys) row(k, l.map(ms), 46); }
     valid(); continue;
