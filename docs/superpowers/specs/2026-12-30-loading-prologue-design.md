@@ -1,6 +1,6 @@
 # The wait before the ride: the town grows out of its map
 
-Status: waiting for approval. Idea: Tobias, 30 December 2026.
+Status: approved by Tobias, 30 December 2026. His idea. Built after the map in the headset.
 
 ## Why
 The game takes long to load and that is boring. Measured on 30 December on a fast Mac, headless Chrome: 7.5 s at the first visit, 4 s when the files are in the cache. Phones and the Quest were not measured and are probably slower. About 3 s of the first visit are the download. The rest is building, and for 2.4 to 2.5 s of it the page stands completely still.
