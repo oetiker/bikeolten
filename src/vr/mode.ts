@@ -125,9 +125,10 @@ export class HeadsetMode implements Mode {
   /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on. */
   private leave() {
     this.session = null; this.button.disabled = false; this.box.hidden = false; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
+    setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size; after a start that failed early even that is 0 x 0
     const { before, game, camera } = this; if (!this.on || !before) return; this.late(); this.keep(); this.on = false; this.settings.close();
     game.notes(null); this.board.mesh.visible = false; this.levels.undo(); this.view.uncover(); Object.assign(game.switches, before.switches); game.bike.spring.most = before.toss; before.end();
-    Object.assign(camera!, { near: before.near, far: before.far }); setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size
+    Object.assign(camera!, { near: before.near, far: before.far });
   }
 
   // ---------- The board ----------

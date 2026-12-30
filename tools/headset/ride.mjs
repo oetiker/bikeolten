@@ -36,6 +36,9 @@ const begin = async () => { ok('starts', await start()); await wait(5); };
 
 const run = {
   async view() {
+    // The very first start fails before three.js has noted the size of the page.
+    const size = () => c.run(() => { const v = document.getElementById('view'); return [v.width, v.height]; }), full = await size(); await c.run(() => { const p = WebGL2RenderingContext.prototype, own = p.makeXRCompatible; T.asked = false; p.makeXRCompatible = async () => { T.asked = true; p.makeXRCompatible = own; throw new DOMException('refused', 'InvalidStateError'); }; });
+    const early = await start(), left = await size(); ok('a start that fails very early leaves the page its picture', !early && await c.run(() => T.asked) && left[0] === full[0] && left[1] === full[1], { full, left });
     await c.run(() => { XR.fail = true; }); ok('a refused session is told', !await start() && await c.run(() => !document.querySelector('#headset button').disabled && /nicht starten/.test(document.querySelector('#headset pre').textContent)));
     await c.run(() => { XR.fail = false; XR.lost = true; }); ok('starts', await start() && await c.run(() => document.querySelector('#headset').hidden)); ok('no pose yet', await c.run(() => XR.step(5)));
     // Straight ahead after the start although the head looked elsewhere, out of the dark.
