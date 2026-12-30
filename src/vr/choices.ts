@@ -64,8 +64,8 @@ export function layout(now: Choices, page: Page): Cell[] {
     if (label) plain(147, 366, row, 1, label);
     cells.push(...across(row, 520, options.map(([text, value]) => ({ text, group: key, on: now[key] === value, set: { [key]: value } }))));
   });
-  // The last row: as wide as the words need.
-  let x: number = EDGE; const last: [text: string, deed: Deed, share: number][] = [['Weiterfahren', 'close', 0.2], ['Karte', 'map', 0.1], ['Zurück auf die Strasse', 'road', 0.33], ['Hilfe', 'help', 0.09], ['3D-Brille verlassen', 'leave', 0.28]];
+  // The last row: as wide as the words need. 'Karte' and 'Hilfe' lie where 'Einstellungen' is on the page of the map: a second pull there must neither leave the headset nor jump.
+  let x: number = EDGE; const last: [text: string, deed: Deed, share: number][] = [['Weiterfahren', 'close', 0.185], ['3D-Brille verlassen', 'leave', 0.265], ['Zurück auf die Strasse', 'road', 0.309], ['Hilfe', 'help', 0.08], ['Karte', 'map', 0.161]];
   for (const [text, deed, share] of last) { const w = (PAPER.w - 2 * EDGE - (last.length - 1) * GAP) * share; cells.push({ x, y: top(ROWS.length), w, h: HIGH, text, deed }); x += w + GAP; }
   return cells;
 }

@@ -46,7 +46,7 @@ test('every row of the settings is there with its words, and sets its value', ()
     assert.deepEqual(row.map(c => c.set), values.map(v => ({ [key]: v })), key);
     assert.ok(cells.some(c => !c.set && !c.deed && c.text === label && c.y <= row[0].y && c.y + c.h >= row[0].y + row[0].h), label);
   }
-  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Weiterfahren', 'close'], ['Karte', 'map'], ['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['3D-Brille verlassen', 'leave']]);
+  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Weiterfahren', 'close'], ['3D-Brille verlassen', 'leave'], ['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['Karte', 'map']]);
   assert.ok(cells.filter(c => c.deed).every(c => !c.group && !c.set));
 });
 
@@ -81,6 +81,16 @@ test('the map page: the window free, below it what the trigger does and the ways
   assert.deepEqual(MAP, { x: 10, y: 10, w: 1260, h: 783 });
   assert.ok(MAP.x >= 0 && MAP.y >= 0 && MAP.x + MAP.w <= PAPER.w && MAP.y + MAP.h <= PAPER.h);
   for (const c of cells) assert.ok(c.x + c.w <= MAP.x || MAP.x + MAP.w <= c.x || c.y + c.h <= MAP.y || MAP.y + MAP.h <= c.y, `${c.text} lies on the map`);
+});
+
+test('a second pull at the same place neither leaves the headset nor jumps to the street', () => {
+  const to = { settings: 'choices', map: 'map', help: 'help', back: 'choices' }; let turns = 0;
+  for (const page of ['map', 'help']) for (const c of layout(now, page)) {
+    if (!to[c.deed]) continue; turns++;
+    const next = layout(now, to[c.deed]); for (let share = 0; share <= 1; share += 0.05) assert.ok(!['leave', 'road'].includes(hit(next, (c.x + c.w * share) / PAPER.w, (c.y + c.h / 2) / PAPER.h)?.deed), `${page}: ${c.text} at ${share.toFixed(2)}`);
+  }
+  assert.equal(turns, 2);
+  const [there] = layout(now, 'map').filter(c => c.deed === 'settings'); assert.equal(hit(layout(now, 'choices'), (there.x + there.w / 2) / PAPER.w, (there.y + there.h / 2) / PAPER.h).deed, 'map'); // and back again
 });
 
 test('every page can be left, the help goes back to the settings', () => {

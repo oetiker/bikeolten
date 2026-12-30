@@ -1,10 +1,11 @@
 // The map of the new mode (?vr) on the board that B opens: ways, jump, drag and zoom by hand, what is kept and given back. Pictures map-*.jpg. Last line: ALL OK.
-// map.mjs runs every part side by side, each in a browser of its own; map.mjs jump hand only the named ones.
+// map.mjs runs the parts side by side, three at a time, each in a browser of its own; map.mjs jump hand only the named ones.
 import { spawn } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, chrome } from './chrome.mjs'; import { MAP, PAPER, layout } from '../../src/vr/choices.ts'; import { LIMITS, whole } from '../../src/vr/chart.ts';
 const PARTS = ['ways', 'jump', 'hand', 'memory', 'look'], wanted = process.argv.slice(2);
 if (wanted.length !== 1) {
-  const runs = (wanted.length ? wanted : PARTS).map(part => new Promise(done => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), part]); let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { text += d; }); p.on('close', code => { process.stdout.write(text); done(code ? [part] : []); }); }));
-  const failed = (await Promise.all(runs)).flat(); console.log(failed.length ? `BAD: ${failed.join(', ')}` : 'ALL OK'); process.exit(failed.length ? 1 : 0);
+  const parts = wanted.length ? wanted : [...PARTS], failed = [], run = part => new Promise(done => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), part]); let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { text += d; }); p.on('close', code => { process.stdout.write(text); done(code ? [part] : []); }); });
+  // Three browsers at a time: more of them are too much for the graphics card of a laptop.
+  await Promise.all([1, 2, 3].map(async () => { for (let part; part = parts.shift();) failed.push(...await run(part)); })); console.log(failed.length ? `BAD: ${failed.join(', ')}` : 'ALL OK'); process.exit(failed.length ? 1 : 0);
 }
 const part = wanted[0]; if (!PARTS.includes(part)) { console.log('parts:', PARTS.join(' ')); process.exit(1); }
 console.log(`---------- ${part}`);
