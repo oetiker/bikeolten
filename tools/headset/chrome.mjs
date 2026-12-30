@@ -1,8 +1,8 @@
 // One headless Chrome of its own over its debugging port; every wait has a limit.
 import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync } from 'node:fs'; import { join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-/** The server of the game, and the folder for pictures and the profile of the browser. */
-export const BASE = (process.env.BASE ?? 'http://127.0.0.1:5188/').replace(/\/?$/, '/');
+/** The server of the game, by default that of vite.config.mjs, and the folder for pictures and the profile of the browser. */
+export const BASE = (process.env.BASE ?? 'http://127.0.0.1:5640/').replace(/\/?$/, '/');
 export const OUT = join(resolve(process.env.OUT ?? fileURLToPath(new URL('../../data/raw/work/headset', import.meta.url))), '/');
 export async function chrome(port = 5729) {
   mkdirSync(`${OUT}shots`, { recursive: true });

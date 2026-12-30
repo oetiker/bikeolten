@@ -8,7 +8,7 @@ import { model, piece, random, tube } from './kit';
 import { Asphalt, Lane, footing } from './lane';
 import { bath } from './badi-plan';
 import { bays } from './bays';
-import { Follower, Net, Stock, Streets, WALL, WATER, hash, surplus, type Scout } from './net';
+import { Follower, Net, Stock, Streets, WALL, WATER, hash, kept, surplus, type Scout } from './net';
 import { People, SEEN } from './people';
 import { Signals } from './signals';
 import type { Layer, Tile } from './tile';
@@ -105,15 +105,12 @@ export class Life {
     for (let i = 0; i < CARS; i++) if (i < BUSES ? i < buses : i - BUSES < cars) this.enter(i, 18, 30, HIDE + 20);
     this.walkers.forEach((_, i) => this.leave(i)); for (const g of this.people.groups) this.people.regroup(g, -1);
     const feet = stock.foot.room(WALKERS, part.people); for (let i = 0; i < feet; i++) this.stroll(i, 6, 20);
-    for (let i = 0; i < 200 && !this.enough; i++) { const g = this.people.groups.find(g => g.seg < 0); if (g) this.meet(g, 8); }
+    for (let i = 0; i < 200; i++) { const g = this.people.groups.find(g => g.seg < 0); if (g) this.meet(g, 8); }
     this.cyclists.fill({ x, y, z }, this.people.all);
     this.swim.forEach((s, i) => { s.x = 1e4; for (let n = 0; n < 40 && s.x > 5e3; n++) this.float(i, 6); });
   }
 
-  /** Whether as many groups talk as may, when there are fewer people than usual. */
-  private get enough() { const { part, people: { groups } } = this; return part.people < 1 && groups.filter(g => g.seg >= 0).length >= this.stock.talk.room(groups.length, part.people); }
-
-  /** Less traffic (cars, buses, cyclists) and fewer people than usual, 0 to 1. Who is too many goes at once, the furthest first, also out of a picture that stands still; new ones come from afar as always. */
+  /** Less traffic (cars, buses, cyclists) and fewer people than usual, 0 to 1. Who is too many goes at once, near by as well as far away, also out of a picture that stands still; new ones come from afar as always. */
   share(cars: number, people: number) {
     this.part = { cars, people }; const { stock, was, people: { all, groups } } = this;
     if (cars < 1) {
@@ -124,7 +121,7 @@ export class Life {
     this.cyclists.share(cars);
     if (people < 1) {
       for (const i of surplus(this.walkers.flatMap((w, i) => w.on ? [i] : []), stock.foot.room(WALKERS, people), was, i => all[i])) this.leave(i);
-      for (const g of surplus(groups.filter(g => g.seg >= 0), stock.talk.room(groups.length, people), was, g => g)) this.people.regroup(g, -1);
+      for (const g of groups) if (g.seg >= 0 && !kept(g.seg, people)) this.people.regroup(g, -1);
       this.people.update(0, v.set(was.x, 0, was.z));
     }
   }
@@ -140,7 +137,7 @@ export class Life {
     if (bus >= 0 && buses < stock.line.room(BUSES, part.cars) && turn % 7 === 0) this.enter(bus, HIDE, 4); else if (idle >= 0 && cars < stock.drive.room(CARS - BUSES, part.cars)) this.enter(idle, HIDE, 4);
     this.walkers.forEach((w, i) => { if (!w.on) { still = i; return; } const p = this.people.all[i]; if (this.far(p.x, p.z, WALK.away, 0) || (this.far(p.x, p.z, SEEN, 0) && !this.world.ready(p.x, p.z))) this.leave(i); else feet++; });
     if (still >= 0 && feet < stock.foot.room(WALKERS, part.people)) for (let n = 0; n < 2 && !this.walkers[still].on; n++) this.stroll(still, HIDE, 3);
-    const g = this.people.groups[turn % this.people.groups.length]; if (g.seg < 0) { if (!this.enough) this.meet(g, SEEN); } else if (this.far(g.x, g.z, WALK.away, 0)) this.people.regroup(g, -1);
+    const g = this.people.groups[turn % this.people.groups.length]; if (g.seg < 0) this.meet(g, SEEN); else if (this.far(g.x, g.z, WALK.away, 0)) this.people.regroup(g, -1);
     const i = turn % SWANS, s = this.swim[i]; if (this.far(s.x, s.z, SWIM.away, 0)) this.float(i, HIDE);
   }
 
@@ -186,7 +183,7 @@ export class Life {
 
   /** Puts a group beside a street, in a pedestrian zone or on a square, at one of the places where people meet. */
   private meet(g: People['groups'][number], near: number) {
-    const seg = this.stock.talk.pick(this.rnd); if (seg < 0 || this.people.groups.some(o => o.seg === seg)) return;
+    const seg = this.stock.talk.pick(this.rnd); if (seg < 0 || !kept(seg, this.part.people) || this.people.groups.some(o => o.seg === seg)) return;
     const { r, i: n } = this.streets.at(seg), { p } = r, i = n * 3, dx = p[i + 3] - p[i], dz = p[i + 5] - p[i + 2], l = Math.hypot(dx, dz) || 1, w = r.wide[n], cars = LANES.has(r.k) || rolls(r), hand = hash(seg + 3e6) < 0.5 ? -1 : 1;
     // At the edge, on the pavement where there are cars; where that is taken on the other side, or further in where there is room to pass, else a little further along.
     for (const at of [0, 0.4, 0.7]) for (const [side, part] of [[hand, 1], [-hand, 1], [hand, 0.7], [-hand, 0.7]]) for (const out of cars ? [1.2, 1.8, 2.6] : [0]) {

@@ -23,7 +23,6 @@ It does not fire `inputsourceschange`, so `renderer.xr.getController()` of three
 Start a server of its own on port 5640 and leave it running. `--configLoader native` writes nothing into `node_modules`, and the cache is in `data/raw/work/vite-bench`.
 
     node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
-    export BASE=http://127.0.0.1:5640/
     node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
@@ -32,7 +31,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `BASE` | address of the game, a development server (the scripts use `window.velo`) | `http://127.0.0.1:5188/` |
+| `BASE` | address of the game, a development server (the scripts use `window.velo`) | `http://127.0.0.1:5640/`, the server above |
 | `OUT` | folder for pictures (`shots/`), stored results and the profile of the browser | `data/raw/work/headset/`, ignored by git |
 | `CHROME` | the program | Google Chrome on macOS |
 | `LIMIT` | seconds after which a script gives up | 110 |

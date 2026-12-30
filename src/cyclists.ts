@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BIKE, CODE, HANDS, INSTANCE, PART, WHEELS, beat, extras, lit, materials, shape } from './cyclist-shape';
 import { light } from './glass';
 import { random } from './kit';
-import { Stock, hash, surplus, type Streets } from './net';
+import { Stock, hash, kept, surplus, type Streets } from './net';
 import { CLOSED, PEDESTRIAN, Ways, riders, type Mark } from './ways';
 import { type Season, current, onSeason } from './season';
 import type { Road, World } from './world';
@@ -133,7 +133,7 @@ export class Cyclists {
 
   /** Puts a resting group at one of the places for it; the same place always has the same corner of the street. */
   private rest(g: Stop, near: number, walkers: Spot[]) {
-    const { world, me } = this, seg = this.places.pick(this.rnd); if (seg < 0 || this.stops.some(o => o.seg === seg)) return;
+    const { world, me } = this, seg = this.places.pick(this.rnd); if (seg < 0 || !kept(seg, this.part) || this.stops.some(o => o.seg === seg)) return;
     const { r: road, i: n } = this.streets.at(seg), p = road.p, i = n * 3, k = hash(seg + 0.5e6), dx0 = p[i + 3] - p[i], dz0 = p[i + 5] - p[i + 2], l = hypot(dx0, dz0) || 1, flip = hash(seg + 1e6) < 0.5 ? 1 : -1, dx = dx0 / l * flip, dz = dz0 / l * flip;
     const off = road.wide[n] / 2 - (road.k === 'pedestrian' ? 0.75 : 0.45), x = p[i] + dx0 * k - dz * off, z = p[i + 2] + dz0 * k + dx * off, y = p[i + 1]; if (road.wide[n] < (g.all.length > 1 ? 6.6 : 4.8) || !this.far(x, z, near) || hypot(x - me.x, z - me.z) > RING) return;
     const free = [-1.6, -0.8, 0, 0.8, 1.6, 2.2].every(a => [-0.5, 0, 0.5].every(b => !world.blocked(x + dx * a - dz * b, z + dz * a + dx * b))), flatly = abs(world.surface(x + dx, z + dz, y + 0.5) - world.surface(x - dx, z - dz, y + 0.5)) < 0.12;
@@ -169,17 +169,15 @@ export class Cyclists {
   fill(at: Spot, walkers: Spot[]) {
     const { me } = this; me.x = at.x; me.z = at.z; me.y = at.y ?? me.y; for (const c of this.riding) this.leave(c); for (const g of this.stops) this.lift(g);
     this.stock.look(at.x, at.z, 0, true); this.places.look(at.x, at.z, 0, true); const want = this.stock.room(this.riding.length, this.part);
-    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90 && !this.enough; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
+    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
   }
   private lift(g: Stop) { g.x = g.z = 1e4; g.seg = -1; for (const c of g.all) c.x = c.z = c.still!.x = c.still!.z = 1e4; }
 
-  /** Whether as many groups rest as may, when there are fewer cyclists than usual. */
-  private get enough() { const { part, stops } = this; return part < 1 && stops.filter(g => g.seg >= 0).length >= this.places.room(stops.length, part); }
-  /** Fewer than usual, 0 to 1: who is too many goes at once, the furthest first. */
+  /** Fewer than usual, 0 to 1: who is too many goes at once, near by as well as far away. */
   share(part: number) {
     this.part = part; if (part >= 1) return;
     for (const c of surplus(this.riding.filter(c => c.route.length), this.stock.room(this.riding.length, part), this.me, c => c)) this.leave(c);
-    for (const g of surplus(this.stops.filter(g => g.seg >= 0), this.places.room(this.stops.length, part), this.me, g => g)) this.lift(g);
+    for (const g of this.stops) if (g.seg >= 0 && !kept(g.seg, part)) this.lift(g);
     this.draw();
   }
 
@@ -188,7 +186,7 @@ export class Cyclists {
     const { me } = this; this.stock.look(me.x, me.z, dt); this.places.look(me.x, me.z, dt); let on = 0, idle: Rider | undefined;
     for (const c of this.riding) { if (c.route.length && this.far(c.x, c.z, AWAY + HIDE - SIGHT)) this.leave(c); if (c.route.length) on++; else idle ??= c; }
     if (idle && on < this.stock.room(this.riding.length, this.part)) this.enter(idle, HIDE, 3);
-    const g = this.stops[this.frame % this.stops.length]; if (g.seg >= 0) { if (this.far(g.x, g.z, AWAY)) this.lift(g); } else if (!this.enough) this.rest(g, HIDE, walkers);
+    const g = this.stops[this.frame % this.stops.length]; if (g.seg >= 0) { if (this.far(g.x, g.z, AWAY)) this.lift(g); } else this.rest(g, HIDE, walkers);
   }
 
   /** Keeps at least 45 metres of route ahead. */
