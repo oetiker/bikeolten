@@ -106,7 +106,9 @@ export class Rocket {
       const { above, down, cloud, lift, over } = this.now = this.path.step(dt), { body, eyes, show } = this.trip, p = body.position, high = this.high;
       // Never quite nothing: also a clear cloud lies over the page and takes the taps.
       this.cloud.set(max(1e-4, cloud)); if (over) { this.end(); return; }
-      const seen = lift !== Infinity && !above; show(seen && !eyes); body.group.position.y = p.y + (seen ? lift : 0);
+      const seen = lift !== Infinity && !above; show(seen && !eyes);
+      // Together with the camera and ahead of it: so it leaves the picture upwards, and comes back into it from there.
+      body.group.position.y = p.y + (seen ? high + lift : 0);
       // Straight down, what was ahead being up in the picture.
       const f = this.ahead.set(0, 0, -1).applyQuaternion(this.view_).setY(0); if (f.lengthSq() < 1e-6) f.set(Math.sin(body.heading), 0, Math.cos(body.heading)); f.normalize();
       this.below.setFromRotationMatrix(this.basis.makeBasis(this.side.crossVectors(f, this.up), f, this.up));

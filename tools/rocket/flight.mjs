@@ -3,7 +3,7 @@
 //   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5690
 //   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=270 node tools/rocket/flight.mjs [off] [bike] [foot] [row] [skip] [touch] [vr] [pictures]
 // Without a name all parts but the last; PORT is the debugging port of its headless Chrome. `pictures`: twelve looks at one flight by bike by day, as the
-// browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT).
+// browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT); TIMES=2.1,2.2 other moments, in seconds after the start, in flight-times.jpg.
 import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
 const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
@@ -108,6 +108,7 @@ if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
 if (does('touch')) {
   fingers = true; size = [393, 852]; await open('q=phone'); let points = []; const touch = async (type, list) => { points = list; await c.send('Input.dispatchTouchEvent', { type, touchPoints: list.map(([id, x, y]) => ({ id, x, y })) }); };
   const add = (id, x, y) => touch('touchStart', [...points, [id, x, y]]), move = (id, x, y) => touch('touchMove', points.map(p => p[0] === id ? [id, x, y] : p)), lift = async id => { const rest = points.filter(p => p[0] !== id); await touch(rest.length ? 'touchMove' : 'touchEnd', rest); };
+  await c.until(() => document.elementFromPoint(200, 330)?.id === 'view', 10); // the start page fades by the clock on the wall
   await c.run(() => mat()); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 200, y: 330 }] }); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await pass(1.5);
   const at = await c.run(() => Object.fromEntries(['hop', 'menu', 'act', 'mini', 'steer'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, [r.left + r.width / 2, r.top + r.height / 2, r.width]]; }))); check(Object.values(at).every(r => r[2] > 0) && await c.run(() => document.documentElement.classList.contains('touch')), `touch: thumbs and buttons are there ${JSON.stringify(at)}`);
   const go = async () => { await c.run(() => mat()); await add(1, ...at.hop.slice(0, 2)); return rise(); };
@@ -127,10 +128,10 @@ if (does('vr')) {
   fingers = false; size = [640, 400]; await open('vr&q=phone'); await c.run(() => mat()); await down('Space'); const n = await c.run(() => { pass(25, () => rows.length >= 10 || flying()); return rows; }); await up('Space'); check(n.length >= 10 && n.every(r => !r[1]) && !fetched().length, `vr: ${n.length} throws, nothing fetched, no rocket`);
 }
 if (does('pictures')) {
-  fingers = false; size = [1280, 720]; await open('q=full'); check(await flight(), 'pictures: it flies'); const TIMES = [0.03, 0.25, 0.7, 1.2, 1.7, 2.05, 2.3, 2.9, 3.9, 6.6, 9.4, 10.6, 11.2, 11.45, 11.62], all = []; let t = 0;
-  for (const to of TIMES) { t += await pass(to - t); await c.sleep(150); all.push([to, (await c.send('Page.captureScreenshot', { format: 'jpeg', quality: 85 })).result.data]); }
+  fingers = false; size = [1280, 720]; await open('q=full'); check(await flight(), 'pictures: it flies'); const own = process.env.TIMES?.split(',').map(Number), TIMES = own ?? [0.07, 0.2, 0.7, 1.2, 1.7, 2.05, 2.2, 2.9, 3.9, 6.6, 9.4, 10.6, 11.2, 11.4, 11.6], all = []; let t = 0;
+  for (const to of TIMES) { t += await c.run(s => pass(s, () => false, 1000 / 60), to - t); await c.sleep(150); all.push([to, (await c.send('Page.captureScreenshot', { format: 'jpeg', quality: 85 })).result.data]); }
   const src = await c.run(async all => { const o = document.createElement('canvas'), w = 640, h = 360; o.width = w * 3; o.height = h * Math.ceil(all.length / 3); const g = o.getContext('2d'); g.font = '18px sans-serif'; for (let i = 0; i < all.length; i++) { const p = new Image(); p.src = 'data:image/jpeg;base64,' + all[i][1]; await p.decode(); const x = i % 3 * w, y = Math.floor(i / 3) * h; g.drawImage(p, x, y, w, h); g.fillStyle = '#e00'; g.fillText(`${all[i][0]} s`, x + 10, y + 24); } return o.toDataURL('image/jpeg', .88).split(',')[1]; }, all);
-  writeFileSync(`${OUT}flight-sheet.jpg`, Buffer.from(src, 'base64'));
+  writeFileSync(`${OUT}flight-${own ? 'times' : 'sheet'}.jpg`, Buffer.from(src, 'base64'));
 }
 const faults = await c.run(() => JSON.parse(localStorage.getItem('velo-trace'))?.errors.join(' | ') ?? ''); check(!faults, 'no fault noted ' + faults);
 console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad || c.seen.errors.length ? 1 : 0);
