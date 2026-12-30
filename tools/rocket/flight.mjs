@@ -22,8 +22,9 @@ const clean = async () => { const l = await faults(); check(!l.length, 'no fault
 async function open(query) {
   if (scripted) await clean();
   await c.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: fingers }); await c.send('Emulation.setTouchEmulationEnabled', { enabled: fingers, maxTouchPoints: 5 });
+  console.log(`     ${Math.round(performance.now() / 1000)} s: opens ${query}`);
   c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (clocked) await c.go(url); else await c.go(url, CLOCK); clocked = scripted = true; await c.sleep(300);
-  await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
+  await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); console.log('     ready'); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
   await c.run(() => {
     const { me, renderer } = velo, gl = renderer.getContext(); velo.begin(); velo.land(); velo.game.switches.hour = 'Tag'; STEP(1, 16);
     /** Seconds of the game, until `stop` says so; gives back how many went by. Reads back now and then, or headless Chrome stalls. */
@@ -166,4 +167,4 @@ if (does('broken')) {
     const r = await c.run(() => ({ rocket: !!velo.rocket(), look: look(), speed: velo.me.speed })), noted = await faults(); check(!threw && !r.rocket && !r.look.rocket && lands === 1 && r.speed > .5 && noted.some(f => f.includes(`rocket ${name}`)), `broken at the ${name}: landed ${lands} times, rides on with ${r.speed.toFixed(2)} m/s, noted ${JSON.stringify(noted)} ${threw}`);
   }
 }
-console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad || c.seen.errors.length ? 1 : 0);
+console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); console.log(`     ${Math.round(performance.now() / 1000)} s in all`); process.exit(bad || c.seen.errors.length ? 1 : 0);
