@@ -1,0 +1,233 @@
+/**
+ * What is seen while the game loads: the map of the town lies on a table that turns slowly, and the town grows out of it in a wave, at every place
+ * first the houses, then the trees, then the beams over the hidden firs. A scene of its own, drawn by the renderer of the game and thrown away
+ * afterwards.
+ *
+ * Everything is as cheap as it can be. There are no lights: every corner gets its final colour in the vertex shader, and the shadows are the
+ * houses once more, pressed flat onto the paper and painted with a darker map. All colours are those of the screen (sRGB as they are, no tone
+ * mapping), so nothing the game sets on the renderer meanwhile, like the exposure of the hour, is seen here.
+ */
+import * as THREE from 'three';
+import { outlines } from './buildings';
+import { castleBox } from './castle';
+import { device, once, settle } from './device';
+import { shape } from './far-houses';
+import { houses, treesInPieces } from './far-list';
+import type { Post } from './post';
+import type { Tile } from './tile';
+import type { TownFile } from './tile-worker';
+
+/** Corner of map.webp with the smallest x and z, and metres a pixel of the picture in full size; as `box` in town.bin, which comes too late for this. */
+export const MAP = { x: -3816, z: -3976, step: 2 };
+/** Heights are drawn so many times as high: from up here a real house would look like a tile. */
+export const TALL = 6;
+/** Degrees a second. */
+export const TURN = 2;
+
+/** Metres above the sea: the point that the opening flight of the game circles (src/main.ts), so that both cameras can meet. */
+const LEVEL = 398;
+/** Sides of the picture in full size, pixels. */
+const WIDE = 2896, HIGH = 4242;
+/** The colour of the page behind the canvas (src/style.css): the table under the map. */
+const PAGE = 0xa9bcc4;
+/** Metres from the start after which everything belongs to the end of the wave. */
+const REACH = 3000;
+/** Shares of the wave: when the houses at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
+const LAST = 0.7, TREES = 0.08, BEAMS = 0.16, GROW = 0.14;
+/** The wave takes at most this share of itself a second. */
+const SPEED = 0.6;
+/** Where the camera stands at the beginning, in radians from south towards east; how far it looks down, radians; its opening angle, degrees. */
+const FROM = 0.5, DOWN = 0.87, OPEN = 32;
+/** Metres of the ground that fit into a square picture. */
+const VIEW = 1900;
+
+const COMMON = /* glsl */`
+  uniform float front, tall; uniform vec3 sun; varying vec3 tint;
+  // From 0 to 1, a little too far on the way.
+  float grown(float begin){ float t = clamp((front - begin) / ${GROW}, 0., 1.) - 1.; return 1. + t * t * (2.3 * t + 1.3); }
+  vec4 seen(vec3 p){ return projectionMatrix * viewMatrix * vec4(p.x, p.y + ${LEVEL}., p.z, 1.); }
+  const vec4 GONE = vec4(2., 2., 2., 1.);
+  // Sunlight is warm, shade is cool.
+  vec3 lit(vec3 c, vec3 n){ return c * mix(vec3(.64, .67, .76), vec3(1.08, 1.04, .97), clamp(dot(n, sun) * 1.2 + .08, 0., 1.)); }
+`;
+/** Shadows lie on the paper, a metre above it so that they win. */
+const CAST = /* glsl */`varying vec2 ground; vec4 cast(vec3 p){ p.xz -= sun.xz / sun.y * p.y; ground = p.xz; return seen(vec3(p.x, 1., p.z)); }`;
+const PAPER = /* glsl */`uniform sampler2D map; varying vec2 ground; const vec2 corner = vec2(${MAP.x}., ${MAP.z}.), side = vec2(${WIDE * MAP.step}., ${HIGH * MAP.step}.);`;
+
+const HOUSE = /* glsl */`
+  // corner: see shape(). place: middle, begin, turn; size: half length, half width, eaves, rise; wall.a: whether the roof is a hip.
+  attribute vec4 corner, place, size, wall, roof;
+  vec3 body(float g){
+    float top = step(1.5, corner.z), c = cos(place.w), s = sin(place.w); vec2 at = vec2(corner.x * (size.x - top * wall.a * size.y), corner.y * size.y);
+    return vec3(place.x + c * at.x + s * at.y, (min(corner.z, 1.) * size.z + top * size.w) * tall * g, place.y - s * at.x + c * at.y);
+  }`;
+
+type Uniforms = Record<string, THREE.IUniform>;
+type Name = 'house' | 'shade' | 'tree' | 'mark' | 'markShade' | 'beam';
+
+export class Table {
+  readonly camera = new THREE.PerspectiveCamera(OPEN, 1, 100, 20000);
+  /** Real progress, 0 to 1. The wave runs after it, never ahead. */
+  progress = 0;
+
+  private scene = new THREE.Scene();
+  /** Seconds since the first picture with the map in it, and the time of the picture before. */
+  private clock = 0; private last = Infinity;
+  private size = new THREE.Vector2();
+  private uniforms = { tall: { value: TALL }, sun: { value: new THREE.Vector3() }, map: { value: null as THREE.Texture | null }, fresh: { value: 0 }, page: { value: new THREE.Vector3() } } satisfies Uniforms;
+  /** The wave over houses and trees, and the one over what comes with the tiles: each begins when its things are there and then catches up. */
+  private town_ = { value: 0 }; private marks_ = { value: 0 };
+  private meshes: Record<Name, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>;
+  private paper: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+
+  constructor(private renderer: THREE.WebGLRenderer, private post: Post, private at: { x: number; z: number }, private calm: boolean) {
+    const { uniforms, scene } = this, page = new THREE.Color(PAGE), rgb = { r: 0, g: 0, b: 0 }; scene.background = page;
+    page.getRGB(rgb, THREE.SRGBColorSpace); uniforms.page.value.set(rgb.r, rgb.g, rgb.b);
+    const add = (front: { value: number }, vertexShader: string, fragmentShader = 'varying vec3 tint; void main(){ gl_FragColor = vec4(tint, 1.); }', more: THREE.ShaderMaterialParameters = {}) => {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: { ...uniforms, front }, vertexShader: COMMON + vertexShader, fragmentShader, toneMapped: false, ...more }));
+      mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; scene.add(mesh); return mesh;
+    };
+    const dark = PAPER + 'void main(){ gl_FragColor = vec4(texture2D(map, (ground - corner) / side).rgb * vec3(.66, .68, .76), 1.); }';
+    this.paper = add(this.town_, /* glsl */`varying vec2 ground; void main(){ ground = position.xz; gl_Position = seen(position); }`, PAPER + /* glsl */`
+      uniform vec3 page, sun; uniform float fresh; varying vec3 tint;
+      void main(){
+        // Metres beyond the edge of the map; it ends clean, with a narrow white border, and throws a soft shadow on the table.
+        vec2 far = abs(ground - corner - side * .5) - side * .5, under = abs(ground + sun.xz * 90. - corner - side * .5) - side * .5;
+        float out_ = max(far.x, far.y), e = fwidth(out_); vec3 c = texture2D(map, (ground - corner) / side).rgb;
+        c = mix(c, vec3(.97, .96, .92), clamp(.5 + (out_ + 50.) / e, 0., 1.));
+        c = mix(c, page * (1. - .32 * (1. - smoothstep(-40., 130., max(under.x, under.y)))), clamp(.5 + out_ / e, 0., 1.));
+        gl_FragColor = vec4(mix(page, c, fresh), 1.);
+      }`);
+    this.paper.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-4e4, 0, -4e4, -4e4, 0, 4e4, 4e4, 0, 4e4, 4e4, 0, -4e4], 3)); this.paper.geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    this.meshes = {
+      house: add(this.town_, HOUSE + /* glsl */`
+        void main(){
+          float g = grown(place.z), part = corner.w, c = cos(place.w), s = sin(place.w); if (g <= 0.) { gl_Position = GONE; return; }
+          vec3 n = part < .5 ? vec3(corner.x, 0., 0.) : part < 1.5 ? vec3(0., 0., corner.y) : part < 2.5 ? vec3(0., size.y, corner.y * size.w) : vec3(corner.x * max(size.w, .01), wall.a * size.y, 0.);
+          n = normalize(n); n.xz = vec2(c * n.x + s * n.z, c * n.z - s * n.x);
+          // The foot of the walls is a little darker, where the house comes out of the paper.
+          tint = lit(part < 1.5 || part > 2.5 && wall.a < .5 ? wall.rgb * (corner.z < .5 ? .8 : 1.) : roof.rgb, n);
+          gl_Position = seen(body(g));
+        }`, undefined, { side: THREE.DoubleSide }),
+      shade: add(this.town_, HOUSE + CAST + 'void main(){ float g = grown(place.z); gl_Position = g <= 0. ? GONE : cast(body(g)); }', dark, { side: THREE.DoubleSide }),
+      tree: add(this.town_, /* glsl */`
+        attribute vec4 place; // middle, height, begin
+        void main(){
+          float g = grown(place.w), some = fract(place.x * .377 + place.y * .713); if (g <= 0.) { gl_Position = GONE; return; }
+          vec3 n = normalize(vec3(position.x, .55, position.z));
+          tint = lit(mix(vec3(.47, .62, .36), vec3(.66, .76, .47), some) * (.72 + .4 * position.y), n);
+          gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(3.5 + place.z * .32, place.z * tall * .8, 3.5 + place.z * .32) * g);
+        }`),
+      mark: add(this.marks_, /* glsl */`
+        attribute vec4 paint; attribute float begin; // paint.a: 0 at the foot
+        void main(){ float g = grown(begin); if (g <= 0.) { gl_Position = GONE; return; } tint = lit(paint.rgb * (.8 + .2 * paint.a), normal); gl_Position = seen(position * vec3(1., tall * g, 1.)); }`, undefined, { side: THREE.DoubleSide }),
+      markShade: add(this.marks_, CAST + 'attribute float begin; void main(){ float g = grown(begin); gl_Position = g <= 0. ? GONE : cast(position * vec3(1., tall * g, 1.)); }', dark, { side: THREE.DoubleSide }),
+      beam: add(this.marks_, /* glsl */`
+        attribute vec3 place; varying float up;
+        void main(){ float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; } up = position.y; tint = vec3(1., .71, .18); gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(1., 420. * g, 1.)); }`,
+      'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .9 * (1. - up)); }', { transparent: true, depthWrite: false }),
+    };
+    this.meshes.beam.renderOrder = 1;
+    // All shaders at once and beside the page; what comes later is then drawn without a pause.
+    this.place(); const before = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); renderer.compile(scene, this.camera); renderer.setRenderTarget(before);
+  }
+
+  /** The picture of the town, north up, in any size. It is closed as soon as it is on the graphics card. */
+  map(picture: ImageBitmap) {
+    const t = once(new THREE.Texture(picture)); t.flipY = false; t.generateMipmaps = true; t.anisotropy = device.direct ? 4 : 8; t.needsUpdate = true;
+    this.uniforms.map.value = t; this.paper.visible = true;
+  }
+
+  /** When something at a place begins to grow, as a share of the wave. */
+  private begin(x: number, z: number) { return Math.min(1, Math.hypot(x - this.at.x, z - this.at.z) / REACH) * LAST; }
+
+  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; m.geometry = g; m.visible = true; }
+
+  /** Houses and trees of far.bin. Only those of the communes grow; the neighbours are not on the map either. */
+  *town(file: TownFile): Generator<void> {
+    const list = houses(file), some: number[] = []; for (let k = 0; k < list.n; k++) if (!list.beyond[k] || castleBox(list.x[k], list.z[k])) some.push(k);
+    yield;
+    const n = some.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), wall = new Uint8Array(n * 4), roof = new Uint8Array(n * 4);
+    const paint = (to: Uint8Array, o: number, v: number) => { to[o] = (v >> 11) * 255 / 31; to[o + 1] = (v >> 5 & 63) * 255 / 63; to[o + 2] = (v & 31) * 255 / 31; };
+    for (let i = 0; i < n; i++) {
+      const k = some[i], o = i * 4, x = list.x[k], z = list.z[k];
+      place.set([x, z, this.begin(x, z), list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
+      paint(wall, o, list.wall[k]); paint(roof, o, list.roof[k]); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
+      if (i % 2048 === 2047) yield;
+    }
+    const base = shape(), g = new THREE.InstancedBufferGeometry(); g.setIndex(base.index); g.setAttribute('position', base.getAttribute('position')); g.setAttribute('corner', base.getAttribute('corner')); g.instanceCount = n;
+    g.setAttribute('place', new THREE.InstancedBufferAttribute(place, 4)); g.setAttribute('size', new THREE.InstancedBufferAttribute(size, 4));
+    g.setAttribute('wall', new THREE.InstancedBufferAttribute(wall, 4, true)); g.setAttribute('roof', new THREE.InstancedBufferAttribute(roof, 4, true));
+    this.show('house', g); this.show('shade', g);
+    yield;
+    // Phones: half of the trees, with fewer sides.
+    const half = device.kind !== 'full', trees = yield* treesInPieces(file, 4), step = half ? 2 : 1, m = Math.floor(trees.x.length / step), rows = new Float32Array(m * 4);
+    yield;
+    for (let i = 0; i < m; i++) { const k = i * step, x = trees.x[k], z = trees.z[k]; rows.set([x, z, trees.high[k], this.begin(x, z) + TREES], i * 4); if (i % 8192 === 8191) yield; }
+    const cone = new THREE.InstancedBufferGeometry(), sides = half ? 5 : 8, ring = Array.from({ length: sides }, (_, i) => [Math.sin(i / sides * 2 * Math.PI), 0, Math.cos(i / sides * 2 * Math.PI)]);
+    cone.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0, ...ring.flat()], 3)); cone.setIndex(ring.flatMap((_, i) => [0, i + 1, (i + 1) % sides + 1])); cone.instanceCount = m;
+    cone.setAttribute('place', new THREE.InstancedBufferAttribute(rows, 4)); this.show('tree', cone);
+  }
+
+  /** What far.bin leaves out, as the surveyor measured it: town hall, churches, hospital, station and others with a name. And a beam over every place in `firs`. */
+  *marks(tiles: Iterable<Tile>, firs: [x: number, z: number][]): Generator<void> {
+    // Phones take the walls out of the tiles soon: hold on to them now.
+    const some = [...tiles].filter(t => t.buildings.some(b => b[5])).map(({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }) => ({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }));
+    const at: number[] = [], paint: number[] = [], begin: number[] = [];
+    yield;
+    for (const t of some) for (const name of new Set(t.buildings.flatMap(b => b[5] ?? []))) {
+      const { position: p, color } = outlines(t, n => n === name); if (!p.length) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); }
+      // Heights of the tile: every 2 m, centimetres, with a rim of one; the walls go down to the cellar.
+      const x = t.cx + (x0 + x1) / 40, z = t.cz + (z0 + z1) / 40, ground = t.height[(Math.round((z - t.z0) / 2) + 1) * 131 + Math.round((x - t.x0) / 2) + 1] / 100, b = this.begin(x, z);
+      for (let i = 0; i < p.length; i += 3) {
+        const h = Math.max(0, p[i + 1] / 20 - ground); at.push(t.cx + p[i] / 20, h, t.cz + p[i + 2] / 20); begin.push(b);
+        for (let k = 0; k < 3; k++) paint.push(Math.min(1, color[i + k] ** (1 / 2.2)) * 255); paint.push(h > 0 ? 255 : 0);
+      }
+      yield;
+    }
+    if (at.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
+      g.computeVertexNormals(); this.show('mark', g); this.show('markShade', g);
+    }
+    if (firs.length) {
+      const g = new THREE.InstancedBufferGeometry(), shaft = new THREE.CylinderGeometry(6, 10, 1, 8, 1, true).translate(0, 0.5, 0);
+      g.setIndex(shaft.index); g.setAttribute('position', shaft.getAttribute('position')); g.setAttribute('place', new THREE.InstancedBufferAttribute(Float32Array.from(firs.flatMap(([x, z]) => [x, z, this.begin(x, z) + BEAMS])), 3)); g.instanceCount = firs.length;
+      this.show('beam', g);
+    }
+  }
+
+  /** Puts the camera where it belongs after `clock` seconds: around the start, which stays at the same spot of the picture beside the title. */
+  private place() {
+    const { camera, clock, size, renderer, at } = this, s = renderer.getDrawingBufferSize(size), aspect = s.x / Math.max(1, s.y), wide = aspect > 1;
+    if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+    // Where the start is seen, from the middle, in halves of the picture; and what lies there under the ray, before anything is turned.
+    const t = Math.tan(OPEN * Math.PI / 360), u = wide ? 0.2 : 0, v = wide ? 0.08 : 0.2, sin = Math.sin(DOWN), cos = Math.cos(DOWN);
+    const far = VIEW / Math.sqrt(aspect) / 2 / t, ray = far * sin / (sin - v * t * cos), right = ray * u * t * aspect, back = far * cos - ray * (v * t * sin + cos);
+    const a = FROM + (this.calm ? 0 : clock * TURN * Math.PI / 180), sa = Math.sin(a), ca = Math.cos(a), x = at.x - right * ca - back * sa, z = at.z + right * sa - back * ca;
+    camera.position.set(x + sa * far * cos, LEVEL + far * sin, z + ca * far * cos); camera.lookAt(x, LEVEL, z); camera.updateMatrixWorld();
+    // The lamp stands still beside the table, to the left of whoever looks.
+    this.uniforms.sun.value.set(-0.62 * ca + 0.2 * sa, 0.72, 0.62 * sa + 0.2 * ca).normalize();
+  }
+
+  /** Draws one picture; `now` in milliseconds, as the loop of the renderer hands it over. Nothing is drawn before the map is there. */
+  tick = (now: number) => {
+    if (!this.paper.visible) return;
+    const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000), { uniforms, town_, marks_, meshes, calm } = this; this.last = now; this.clock += dt;
+    uniforms.fresh.value = Math.min(1, uniforms.fresh.value + dt / 0.5);
+    if (meshes.house.visible) this.follow(town_, dt, calm);
+    if (meshes.mark.visible || meshes.beam.visible) this.follow(marks_, dt, calm);
+    this.place();
+    this.post.render(this.scene, this.camera, 1);
+  };
+
+  private follow(front: { value: number }, dt: number, calm: boolean) {
+    const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min(SPEED * dt, left);
+  }
+
+  /** Gives everything back to the graphics card. */
+  dispose() {
+    for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
+    this.uniforms.map.value?.dispose(); this.scene.clear();
+  }
+}

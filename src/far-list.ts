@@ -57,10 +57,15 @@ const chance = (r: number, c: number, salt: number) => {
  * Trees of the communes: every single tree, and one of `every` cells of wood (each `every`th, row by row; `Infinity`: none). `x`, `z`: world metres;
  * `high`: metres from the ground to the top. The woods of the neighbours are left out.
  */
-export function trees({ head, arrays: a }: FarFile, every: number): { x: Float32Array; z: Float32Array; high: Float32Array } {
+export function trees(file: FarFile, every: number): Trees {
+  const work = treesInPieces(file, every); for (;;) { const { done, value } = work.next(); if (done) return value; }
+}
+export interface Trees { x: Float32Array; z: Float32Array; high: Float32Array }
+/** The same with a break after every 64 rows, for whoever has pictures to draw meanwhile. */
+export function* treesInPieces({ head, arrays: a }: FarFile, every: number): Generator<void, Trees> {
   const { x0, z0, cols, rows } = head as FarHead, wide = Math.ceil(cols / 8), x: number[] = [], z: number[] = [], high: number[] = [];
   const bit = (b: ArrayLike<number>, r: number, c: number) => b[r * wide + (c >> 3)] >> (c & 7) & 1;
-  for (let r = 0, single = 0, cell = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+  for (let r = 0, single = 0, cell = 0; r < rows; r++) { if (r && r % 64 === 0) yield; for (let c = 0; c < cols; c++) {
     if (bit(a.tree, r, c)) { // its place in the cell to 2 m, one of four heights
       const k = a.treeIs[single++];
       x.push(x0 + c * CELL + (k >> 2 & 3) * 2 + 1); z.push(z0 + r * CELL + (k >> 4 & 3) * 2 + 1); high.push(7 + (k & 3) * 4);
@@ -68,6 +73,6 @@ export function trees({ head, arrays: a }: FarFile, every: number): { x: Float32
       x.push(x0 + (c + chance(r, c, 1)) * CELL); z.push(z0 + (r + chance(r, c, 2)) * CELL);
       high.push((a.tall[(r >> 3) * wide + (c >> 3)] || 15) * (0.72 + chance(r, c, 3) * 0.45));
     }
-  }
+  } }
   return { x: Float32Array.from(x), z: Float32Array.from(z), high: Float32Array.from(high) };
 }

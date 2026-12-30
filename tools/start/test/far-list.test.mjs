@@ -42,6 +42,7 @@ test('the houses of the town keep their colours, the neighbours borrow from them
 });
 
 test('reading changes nothing in the file', () => {
+  trees(far, 1);
   assert.deepEqual(far.arrays, unpack('far.bin').arrays);
 });
 
