@@ -207,6 +207,8 @@ export const LIME_TREE = 0, PLANE_TREE = 1, STREET_TREE = 2, CONIFER = 3, SHRUB 
 export const shapes = () => [broad(3, LIME, BARK, 0.17, 340, 0.078), broad(8, PLANE, FLAKY, 0.2, 320, 0.086), slim(5), spruce(4), shrub(6)];
 
 /** Where the levels of detail are measured from, how early leaves are left out, and the wind. */
+/** Share of the distance up to which trees are drawn in detail; only the headset trial takes less than all. */
+export const scope = { share: 1 };
 export const plants = { eye: { value: new THREE.Vector3() }, centre: { value: new THREE.Vector3() }, thrift: { value: 1 }, wind: { value: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 }, clock: { value: 0 } };
 
 /** The season as the plants see it; `spring`: fresh leaves, some trees in blossom. */

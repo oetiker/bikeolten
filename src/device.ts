@@ -37,7 +37,8 @@ const PROFILES: Record<Kind, Profile> = {
   safe: { kind: 'safe', ratio: 1.25, shadow: 512, level: 0, direct: true, coarse: 2, near: 200, far: 300, shrink: 4, paint: 0.25, fronts: false, crowd: 0.35, workers: 1 },
 };
 
-const params = new URLSearchParams(location.search), TRACE = 'velo-trace', CRASH = 'velo-crash', KEEP = 'velo-level';
+/** `vr`: trial with a headset (src/headset.ts), the drawing path of the phone and a memory of its own, so that it cannot change the next normal start. */
+const params = new URLSearchParams(location.search), vr = params.has('vr'), own = vr ? 'velo-vr' : 'velo', TRACE = own + '-trace', CRASH = own + '-crash', KEEP = own + '-level';
 export const showInfo = params.has('info');
 /** `end`: how it stopped. `open` is still running, or was killed. */
 export interface Trace { kind: Kind; q: string; when: string; step: string; steps: [ms: number, what: string][]; riding: number; place: string; note: string; errors: string[]; end: 'open' | 'hidden' | 'closed' | 'lost'; agent: string; screen: string }
@@ -56,6 +57,7 @@ export const crash = read<Trace>(CRASH);
 
 function choose(): Kind {
   const q = params.get('q');
+  if (vr) return 'phone';
   if (q === 'phone' || q === 'safe' || q === 'full') { write(KEEP, null); return q; }
   if (q !== null) return handheld ? 'phone' : 'full'; // 0, 1 and 2 as always
   if (broken) { write(KEEP, handheld || broken.kind !== 'full' ? 'safe' : 'phone'); }

@@ -23,6 +23,7 @@ import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
 import { hammer } from './hammer-look';
+import type { Headset } from './headset';
 import { lowRoof } from './church-roofs';
 import { Landmarks } from './landmarks';
 import { Riverfront } from './riverfront';
@@ -75,7 +76,7 @@ async function main() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
   let ratio = Math.min(devicePixelRatio, device.ratio);
   const post = new Post(renderer);
-  const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
 
   const sky = new Sky(scene, renderer), ground = new Ground(world, renderer), buildings = new Buildings(world), street = new Street(world), kerbs = new Kerbs(world), tunnels = new Tunnels(world);
@@ -130,7 +131,7 @@ async function main() {
   };
   quality(device.level);
 
-  let snap = true, away = false;
+  let snap = true, away = false, headset: Headset | null = null; // trial, only with ?vr
   const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); me.place(r.x, r.y, r.z, r.heading); snap = true; };
   const put = (x: number, z: number, y?: number, note?: () => void) => {
     if (away) return; if (jet.auto) { ui.toast('Der Jetpack steuert', 'Gleich kannst du wieder selber bestimmen.', 2.5); return; }
@@ -250,7 +251,7 @@ async function main() {
     const open = document.querySelector('dialog[open]') !== null;
     if (open) input.release();
     if (playing && !open && !away) {
-      const wet = badi.under > 0; if (!wet) me.update(dt, input.read()); ui.offer(me.offer(), me.riding || me.state === 'fly' && !touching(), me.state === 'fly' ? jet.left < 60 ? 0 : me.speed : me.speed, dt); ui.flight(jet.worn ? jet.left : -1, jet.height, jet.auto);
+      const wet = badi.under > 0; if (!wet) me.update(dt, headset ? headset.controls(input.read()) : input.read()); ui.offer(me.offer(), me.riding || me.state === 'fly' && !touching(), me.state === 'fly' ? jet.left < 60 ? 0 : me.speed : me.speed, dt); ui.flight(jet.worn ? jet.left : -1, jet.height, jet.auto);
       const bath = badi.update(me.state === 'fly' ? 0 : dt, me.body, camera.position); if (bath === 'wade') sound.wade();
       if (bath === 'out') { const { season, snow } = current(); snap = true; ui.toast('Platsch!', season === 'winter' || snow ? 'Brrr, Winterschwimmen! Zurück am Beckenrand.' : 'Das Becken ist tief. Tropfnass zurück am Beckenrand.', 3); }
       if (me.body.isStuck) { ui.stuck(); me.speed = 0; }
@@ -275,6 +276,7 @@ async function main() {
     const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(me.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
+    headset?.head(camera, dt);
     // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
     const [gloom, lampLight] = world.bores.cave(me.position.x, me.position.z, me.position.y);
     matter.cave.value.set(gloom, lampLight); bike.light.intensity = !me.riding ? 0 : Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
@@ -291,13 +293,17 @@ async function main() {
     contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
     sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
-    post.render(scene, camera);
+    if (headset?.on) headset.draw(camera); else post.render(scene, camera);
   };
 
   bar.style.width = '90%'; step('shaders');
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
+  if (params.has('vr')) {
+    headset = new (await import('./headset')).Headset({ renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { begin(); flight = 0; if (!firstPerson) actions.view(); } }, camera.far);
+    await headset.prepare(camera);
+  }
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
   const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Veloständer', stands.group], ['Tunnel', tunnels.group]];
@@ -313,13 +319,14 @@ async function main() {
     frame(Math.min(0.05, real)); if (dead) return;
     frames++; since += real; if (playing) ridden += Math.min(1, real);
     if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${me.position.x.toFixed(0)},${me.position.z.toFixed(0)}`, line()); }
+    if (headset?.tick(real)) return;
     // Drop the expensive passes, then the resolution, when the graphics card cannot keep up.
     slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

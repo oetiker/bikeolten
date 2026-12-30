@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { Castle } from './castle';
 import { Pace } from './kit';
-import { CONIFER, LIME_TREE, SHRUB, plantDepth, plantMaterial, plants, shapes } from './plants';
+import { CONIFER, LIME_TREE, SHRUB, plantDepth, plantMaterial, plants, shapes, scope } from './plants';
 import type { Layer, Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
 
 /** Up to DETAIL metres trees come from a small set that follows the rider, up to CLOSE metres with all branches and leaves. */
-const DETAIL = 90, CLOSE = 28, FAR = 220, STEP = 3;
+export const DETAIL = 90; const CLOSE = 28, FAR = 220, STEP = 3;
 /** Widest crown, for a tree one metre high. */
 const REACH = 0.36;
 const hash = (x: number, z: number, k: number) => { const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
@@ -85,11 +85,11 @@ export class Nature implements Layer {
   private refill(at: THREE.Vector3) {
     const count = this.close.map(() => [0, 0]);
     for (const list of this.blocks.values()) for (const b of list) {
-      if (Math.hypot(b.x - at.x, b.z - at.z) > b.r + DETAIL) continue;
+      if (Math.hypot(b.x - at.x, b.z - at.z) > b.r + DETAIL * scope.share) continue;
       for (let i = 0; i < b.mesh.count; i++) {
         const m = b.matrix, k = i * 16, d = Math.hypot(m[k + 12] - at.x, m[k + 13] + m[k + 5] * 0.6 - at.y, m[k + 14] - at.z);
-        if (d >= DETAIL) continue;
-        const level = d < CLOSE ? 0 : 1, mesh = (level ? this.near : this.close)[b.kind], n = count[b.kind][level];
+        if (d >= DETAIL * scope.share) continue;
+        const level = d < CLOSE * scope.share ? 0 : 1, mesh = (level ? this.near : this.close)[b.kind], n = count[b.kind][level];
         if (n >= mesh.instanceMatrix.count) continue;
         mesh.instanceMatrix.array.set(m.subarray(k, k + 16), n * 16); mesh.instanceColor!.array.set(b.color.subarray(i * 3, i * 3 + 3), n * 3);
         count[b.kind][level]++;
