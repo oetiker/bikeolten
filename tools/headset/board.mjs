@@ -1,9 +1,9 @@
-// The small board of the new mode (?vr=neu): what stands on it, notes, lessons, controllers, stuck, how often it is drawn anew. Pictures board-*.jpg. Last line: ALL OK.
+// The small board of the new mode (?vr): what stands on it, notes, lessons, controllers, stuck, how often it is drawn anew. Pictures board-*.jpg. Last line: ALL OK.
 import { readFileSync } from 'node:fs'; import { BASE, chrome } from './chrome.mjs';
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, typeof more === 'string' ? more : JSON.stringify(more, (_, x) => typeof x === 'number' ? +x.toFixed(4) : x)); };
 const stand = readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8');
 const open = async (query, script) => {
-  await c.go(`${BASE}?vr=neu&season=summer${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
+  await c.go(`${BASE}?vr&level=2&season=summer${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
   await c.run(() => {
     const T = window.T = { dialogs: 0 }; new MutationObserver(() => { T.dialogs += document.querySelectorAll('dialog[open]').length; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
     T.text = () => velo.headset.board?.text ?? '';

@@ -23,11 +23,12 @@ It does not fire `inputsourceschange`, so `renderer.xr.getController()` of three
 Start a server of its own on port 5640 and leave it running. `--configLoader native` writes nothing into `node_modules`, and the cache is in `data/raw/work/vite-bench`.
 
     node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
-    node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
-    node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
+    node tools/headset/trial.mjs          # the first trial (?vr=alt) from start to end; last line: ALL OK
+    node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
     node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; five browsers side by side, under a minute; last line: ALL OK. menu.mjs ways: only this part
+    node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; pictures pace-*.jpg; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base

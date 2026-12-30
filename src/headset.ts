@@ -1,5 +1,5 @@
 /**
- * TRIAL, to be thrown away: the ride seen through a headset (WebXR, Meta Quest browser). Loaded only with ?vr in the address. It answers two questions: how many frames
+ * TRIAL, to be thrown away: the ride seen through a headset (WebXR, Meta Quest browser). Loaded only with ?vr=alt in the address. It answers two questions: how many frames
  * per second at which level of detail, and how the stomach feels. Riding and looking around, nothing else.
  * ?scale=0.8 sets the resolution, ?hz=90 the refresh rate, ?level=1 the first level, ?layers=0 draws through the older XRWebGLLayer.
  */

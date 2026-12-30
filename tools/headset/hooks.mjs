@@ -1,5 +1,5 @@
 // What the game offers to the headset mode: fewer cars and people, switches without a note, notes for others, shoes from the saddle, and the way the mode is called.
-// On the phone's town without a headset, then with ?vr=neu. The game is driven with velo.frame, so nothing depends on the speed of the computer. Last line: ALL OK.
+// On the phone's town without a headset, then with ?vr. The game is driven with velo.frame, so nothing depends on the speed of the computer. Last line: ALL OK.
 import { readFileSync } from 'node:fs'; import { BASE, chrome } from './chrome.mjs';
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, more); };
 /** The page, with all squares around the start loaded and its own clock stopped. */
@@ -65,7 +65,7 @@ await c.run(() => { const b = velo.bike, { x, y, z } = b.position, s = Math.sin(
 for (const shoes of [false, true]) await c.eyes(shoes ? 'hooks-feet' : 'hooks-no-feet', `velo.bike.firstPerson(true, ${shoes}); velo.frame(0.01)`); ok('page errors', !c.seen.errors.length, c.seen.errors.slice(0, 4).join(' | '));
 
 // ---------- The new mode in its place ----------
-await open('vr=neu', readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); const loaded = c.seen.requests.map(r => r.replace(BASE, '/')); ok('vr=neu loads the new mode, not the trial', loaded.some(r => /\/src\/vr\/mode/.test(r)) && !loaded.some(r => /\/src\/headset/.test(r)));
+await open('vr', readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); const loaded = c.seen.requests.map(r => r.replace(BASE, '/')); ok('vr loads the new mode, not the trial', loaded.some(r => /\/src\/vr\/mode/.test(r)) && !loaded.some(r => /\/src\/headset/.test(r)));
 const calls = await c.run(() => { const h = velo.headset, { sound } = velo, loud = []; sound.update = (_dt, speed) => loud.push(speed); const n = { poll: 0, controls: 0, mood: 0 }; for (const k of Object.keys(n)) { const own = h[k]; h[k] = function (...a) { n[k]++; return own.apply(this, a); }; } let paused = false; Object.defineProperty(h, 'paused', { configurable: true, get: () => paused });
   const run = (f, k = 20) => { n.poll = n.controls = n.mood = loud.length = 0; velo.bike.speed = 5; f(); const p = velo.life.cars.map(o => [o.x, o.z]).flat().join(); for (let i = 0; i < k; i++) velo.frame(0.05); return { ...n, noise: Math.max(...loud, 0) > 0, moved: p !== velo.life.cars.map(o => [o.x, o.z]).flat().join() }; };
   return { rides: run(() => {}), waits: run(() => { paused = true; }), again: run(() => { paused = false; }), mood: run(() => { velo.game.switches.hour = 'Abend'; velo.game.switches.mist = false; }, 0).mood, season: run(() => velo.setSeason('autumn', true), 0).mood }; });
@@ -76,5 +76,5 @@ const keys = await c.run(async () => { const { me, bike, headset: h } = velo, ke
   const { hour } = velo.game.switches; key('KeyT'); const turned = velo.game.switches.hour !== hour; dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' })); const pedals = velo.input.read().pedal; dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
   XR.session.end(); await new Promise(f => setTimeout(f, 200)); key('KeyE'); const off = me.state; key('KeyE'); return { worn: on, a, b, c, turned, pedals, off, on: me.state }; });
 ok('in the headset nobody gets off, jumps or opens a dialog from the page', keys.worn && keys.a === keys.b && keys.a === keys.c && keys.off === 'walk' && keys.on === 'ride', text(keys)); ok('but hour and pedals work', keys.turned && keys.pedals === 1);
-ok('told about hour, mist and season', calls.mood === 2 && calls.season >= 1); ok('page errors with vr=neu', !c.seen.errors.length, c.seen.errors.slice(0, 4).join(' | '));
+ok('told about hour, mist and season', calls.mood === 2 && calls.season >= 1); ok('page errors with vr', !c.seen.errors.length, c.seen.errors.slice(0, 4).join(' | '));
 console.log(bad ? bad + ' BAD' : 'ALL OK'); process.exit(bad ? 1 : 0);

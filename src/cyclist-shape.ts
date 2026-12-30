@@ -450,7 +450,7 @@ export function materials(): { show: THREE.MeshStandardMaterial; depth: THREE.Me
   const show = matterMaterial(), depth = new THREE.MeshDepthMaterial(), cloth = show.onBeforeCompile;
   // The colours come from the instance; a vertex only knows whose turn it is.
   show.onBeforeCompile = (s, r) => {
-    cloth.call(show, s, r); s.uniforms.glow = lit; s.uniforms.beat = beat; s.uniforms.chain = { value: 0 }; s.uniforms.cave = { value: new THREE.Vector2() };
+    cloth.call(show, s, r); s.uniforms.glow = lit; s.uniforms.gold = { value: 0 }; s.uniforms.beat = beat; s.uniforms.chain = { value: 0 }; s.uniforms.cave = { value: new THREE.Vector2() };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       ${POSE} attribute vec4 tint, inkA, inkB, inkC; flat varying ivec4 vWhat; varying vec3 vInk2, vInk3;
       vec3 ink_(float f){ int c = int(f); return pow(vec3(c >> 16, (c >> 8) & 255, c & 255) / 255., vec3(2.2)); }`)

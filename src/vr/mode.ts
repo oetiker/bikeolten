@@ -1,6 +1,6 @@
 /**
- * The headset mode (WebXR, Meta Quest browser), loaded only with ?vr=neu: riding. This file holds the session and the button on the page, and connects sticks, view, levels and the board with the game.
- * ?scale=0.8 sets the resolution, ?hz=90 the refresh rate, ?level=1 the first level, ?layers=0 draws through the older XRWebGLLayer.
+ * The headset mode (WebXR, Meta Quest browser), loaded with ?vr and on a Quest: riding. This file holds the session and the button on the page, and connects sticks, view, levels and the board with the game.
+ * ?scale=0.8 sets the resolution, ?hz=90 the refresh rate, ?level=1 holds one level, ?layers=0 draws through the older XRWebGLLayer.
  */
 import * as THREE from 'three';
 import type { Controls } from '../bike';
@@ -9,6 +9,7 @@ import { Board, Menu } from './board';
 import { DEFAULTS, parse, type Choices } from './choices';
 import { Levels, MOST, blocks } from './levels';
 import { Buttons, ride, type Hand, type Pads } from './sticks';
+import { Pace } from './pace';
 import type { Game, Mode, Switches } from './types';
 import { View } from './view';
 import { Lessons, lines } from './words';
@@ -33,6 +34,8 @@ export class HeadsetMode implements Mode {
   /** The headset draws. */
   on = false;
   private level = Math.floor(number('level', 1, MOST, 2)) - 1;
+  /** Finds the level this headset can afford; null: the address names one. */
+  private pace: Pace | null = null;
   private board = new Board(); private lessons = new Lessons(); private note: { title: string; text: string; left: number } | null = null; private stuck: THREE.Vector3 | null = null; private due = 0; private frames = 0; private measured: string | null = null;
   private view: View; private levels: Levels; private buttons = new Buttons(); private session: XRSession | null = null; private camera: THREE.PerspectiveCamera | null = null;
   /** Chosen in the headset, now or on an earlier visit; the rest is as the game or DEFAULTS have it. */
@@ -75,7 +78,7 @@ export class HeadsetMode implements Mode {
   async prepare(camera: THREE.PerspectiveCamera) {
     this.camera = camera; blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) this.button.disabled = false; else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+    if (able) this.button.disabled = false; else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
 
   private async enter() {
@@ -112,7 +115,7 @@ export class HeadsetMode implements Mode {
     this.note = this.stuck = this.measured = null; this.due = this.since = this.frames = 0; this.game.notes(this.hear); this.board.mesh.visible = true; // before the start, which may have something to say
     this.before = { switches: { hour, mist, muted }, near: camera!.near, far: camera!.far, end: this.game.start() }; bike.firstPerson(true, true);
     this.say(''); this.box.hidden = true; this.waited = this.sprint = false; this.next = null; this.buttons.hush(); this.view.reset();
-    this.on = this.ridden = true; this.crowd(); this.choose(this.level); this.apply(this.chosen);
+    this.on = this.ridden = true; this.crowd(); this.pace = params.has('level') ? null : new Pace(this.level); this.choose(this.level); this.apply(this.chosen);
   }
 
   /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on. */
@@ -178,7 +181,7 @@ export class HeadsetMode implements Mode {
     const cell = settings.choose(); if (!cell) return;
     // The glasses show the last picture until a new one is ready, and new shaders take their time: that picture has to be a dark one already.
     if (cell.set && !cell.on && DARK.includes(cell.group!)) { this.next = cell.set; view.dim(); } else if (cell.set) this.set(cell.set);
-    if (cell.deed === 'road') { this.shut(); this.back(); } else if (cell.deed === 'leave') void this.session?.end().catch(() => {});
+    if (cell.deed === 'close') this.shut(); else if (cell.deed === 'road') { this.shut(); this.back(); } else if (cell.deed === 'leave') void this.session?.end().catch(() => {});
   }
   private shut() { this.settings.close(); this.waited = true; }
   /** To the street. Where the way is near, the jump is too small to be taken for one: dark all the same. */
@@ -235,7 +238,9 @@ export class HeadsetMode implements Mode {
 
   tick(real: number): boolean {
     if (!this.on) { if (!this.ridden && !this.session && !document.body.classList.contains('intro')) this.box.hidden = true; return false; } // rides without glasses
+    if (this.paused) { this.since = this.frames = 0; return true; } // says nothing about the ride
     this.since += real; this.frames++; if (this.since < 1) return true;
+    const level = this.pace?.second(this.frames / this.since, this.choices.picture) ?? this.level; if (level !== this.level) this.choose(level);
     // Numbers of pictures only for whoever asks with ?info.
     if (params.has('info')) { const { calls, triangles } = this.info; this.measured = `${Math.round(this.frames / this.since)}/s, Stufe ${this.level + 1}, ${calls} Aufrufe, ${(triangles / 1e6).toFixed(2).replace('.', ',')} Mio.`; }
     this.since = this.frames = 0; this.levels.trim(); this.keep(); return true;

@@ -9,6 +9,7 @@ Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 - Off the bike with E: walk, run, and take any bike from the stands of the town.
 - A jetpack station on the north wall of the Zementi schoolhouse: five minutes over the town, then the pack flies home by itself and docks (`src/jetpack-flight.ts`; heights of the roofs in `src/roofs.ts`).
 - 43 golden firs to find, a map, and signs with the names of the streets.
+- Fireworks over the Aare, church bells and a golden bike for whoever finds the last fir (`src/finale.ts`, loaded only then).
 
     pnpm install
     pnpm dev        # development server
@@ -178,9 +179,9 @@ In the console of the development server:
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
 - Invented: the inside of the road tunnels, all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
 
-## Headset (trial)
+## Headset
 
-`src/headset.ts` rides through the town in a headset (WebXR) and measures frames per second. The browser of the Meta Quest gets it by itself, `?flat` switches it off there. Elsewhere the start page offers it when glasses are connected, `?vr` asks for it. Nobody else loads it.
+`src/vr/` rides through the town in a headset (WebXR): sticks to ride and look around, B for the settings, detail by the speed of the headset. Getting off and flying are still to come. The browser of the Meta Quest gets it by itself, `?flat` switches it off there. Elsewhere the start page offers it when glasses are connected, `?vr` asks for it. Nobody else loads it. `?vr=alt` is the first trial (`src/headset.ts`), kept to compare. Tests: `tools/headset/`.
 
 ## Licence
 

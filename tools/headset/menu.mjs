@@ -1,4 +1,4 @@
-// The settings of the new mode (?vr=neu): the board that B opens, worked with the ray of a controller. Pictures menu-*.jpg. Last line: ALL OK.
+// The settings of the new mode (?vr): the board that B opens, worked with the ray of a controller. Pictures menu-*.jpg. Last line: ALL OK.
 // menu.mjs runs every part side by side, each in a browser of its own; menu.mjs choices memory only the named ones.
 import { spawn } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, chrome } from './chrome.mjs'; import { DEFAULTS, PAPER, layout } from '../../src/vr/choices.ts';
 const PARTS = ['choices', 'ways', 'ride', 'memory', 'look'], wanted = process.argv.slice(2);
@@ -12,7 +12,7 @@ const c = await chrome(5740 + PARTS.indexOf(part), `chrome-profile-menu-${part}`
 const stand = readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8');
 
 const load = async (query = '', script = undefined) => {
-  await c.go(`${BASE}?vr=neu${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
+  await c.go(`${BASE}?vr&level=2${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
   await c.run(async () => {
     const T = window.T = {}, h = velo.headset; T.season = await import('/src/season.ts');
     T.hold = (side, i, down) => { XR[side].buttons[i] = { pressed: down, value: down ? 1 : 0 }; };

@@ -46,7 +46,7 @@ test('every row of the settings is there with its words, and sets its value', ()
     assert.deepEqual(row.map(c => c.set), values.map(v => ({ [key]: v })), key);
     assert.ok(cells.some(c => !c.set && !c.deed && c.text === label && c.y <= row[0].y && c.y + c.h >= row[0].y + row[0].h), label);
   }
-  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['3D-Brille verlassen', 'leave']]);
+  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Weiterfahren', 'close'], ['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['3D-Brille verlassen', 'leave']]);
   assert.ok(cells.filter(c => c.deed).every(c => !c.group && !c.set));
 });
 

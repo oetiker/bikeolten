@@ -1,4 +1,4 @@
-// The ride of the new mode (?vr=neu) in the stand-in: session, sticks, eye, view, jumps, pause, levels, tunnel, end. Last line: ALL OK.
+// The ride of the new mode (?vr) in the stand-in: session, sticks, eye, view, jumps, pause, levels, tunnel, end. Last line: ALL OK.
 // ride.mjs runs every part, one after the other, each in a browser of its own; ride.mjs view levels only the named ones.
 import { spawnSync } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, chrome } from './chrome.mjs';
 const PARTS = ['view', 'stick', 'eye', 'follow', 'jump', 'pause', 'levels', 'tunnel', 'end'], wanted = process.argv.slice(2);
@@ -9,7 +9,7 @@ if (wanted.length !== 1) {
 const part = wanted[0]; if (!PARTS.includes(part)) { console.log('parts:', PARTS.join(' ')); process.exit(1); }
 console.log(`---------- ${part}`);
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, typeof more === 'string' ? more : JSON.stringify(more, (_, x) => typeof x === 'number' ? +x.toFixed(4) : x)); };
-await c.go(`${BASE}?vr=neu&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.sleep(300); await c.until(() => document.body.classList.contains('ready'), 80);
+await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.sleep(300); await c.until(() => document.body.classList.contains('ready'), 80);
 await c.run(() => {
   const T = window.T = {}, { bike, camera, life } = velo, n = () => velo.headset.numbers, wrap = T.wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   /** How far the view points away from the bike, and where the eye is, measured from the place it belongs to: 40 cm behind the middle of the bike and 1.6 m above. */

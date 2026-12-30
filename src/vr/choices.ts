@@ -34,7 +34,7 @@ export function parse(text: string | null): Partial<Choices> {
   return out;
 }
 
-export type Deed = 'road' | 'help' | 'leave' | 'back';
+export type Deed = 'close' | 'road' | 'help' | 'leave' | 'back';
 export interface Cell { x: number; y: number; w: number; h: number; text: string; group?: string; on?: boolean; set?: Partial<Choices>; deed?: Deed }
 /** The size of the menu in its own units; the board draws it at any size. */
 export const PAPER = { w: 1280, h: 960 } as const;
@@ -59,7 +59,9 @@ export function layout(now: Choices, page: 'choices' | 'help'): Cell[] {
     if (label) plain(147, 366, row, 1, label);
     cells.push(...across(row, 520, options.map(([text, value]) => ({ text, group: key, on: now[key] === value, set: { [key]: value } }))));
   });
-  cells.push(...across(ROWS.length, EDGE, [{ text: 'Zurück auf die Strasse', deed: 'road' }, { text: 'Hilfe', deed: 'help' }, { text: '3D-Brille verlassen', deed: 'leave' }]));
+  // The last row: as wide as the words need.
+  let x: number = EDGE; const last: [text: string, deed: Deed, share: number][] = [['Weiterfahren', 'close', 0.23], ['Zurück auf die Strasse', 'road', 0.35], ['Hilfe', 'help', 0.11], ['3D-Brille verlassen', 'leave', 0.31]];
+  for (const [text, deed, share] of last) { const w = (PAPER.w - 2 * EDGE - (last.length - 1) * GAP) * share; cells.push({ x, y: top(ROWS.length), w, h: HIGH, text, deed }); x += w + GAP; }
   return cells;
 }
 

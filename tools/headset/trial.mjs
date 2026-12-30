@@ -1,6 +1,6 @@
-// The trial (?vr) from start to end in the stand-in. Last line: ALL OK.
+// The trial (?vr=alt) from start to end in the stand-in. Last line: ALL OK.
 import { readFileSync } from 'node:fs'; import { BASE, chrome } from './chrome.mjs';
-const c = await chrome(); await c.go(`${BASE}?vr&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, more); };
+const c = await chrome(); await c.go(`${BASE}?vr=alt&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, more); };
 const start = () => c.run(async () => { document.querySelector('#headset button').click(); await new Promise(r => setTimeout(r, 400)); return velo.headset.on; });
 await c.until(() => document.body.classList.contains('ready'), 80);
 const kept = await c.run(() => JSON.stringify(['velo-trace', 'velo-crash', 'velo-level'].map(k => localStorage.getItem(k)))); await c.run(() => { XR.fail = true; document.querySelector('#headset button').click(); }); await c.sleep(300); ok('refused session', await c.run(() => !velo.headset.on && !document.querySelector('#headset button').disabled && /nicht starten/.test(document.querySelector('#headset pre').textContent))); await c.run(() => { XR.fail = false; XR.lost = true; });

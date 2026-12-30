@@ -20,7 +20,7 @@ export interface Town {
   wallPos: Int32Array; wallInfo: Uint16Array; wallId: Uint16Array; roofPos: Int32Array; roofId: Uint16Array;
 }
 
-export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof, Rubble, Patchy, Brick }
+export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof, Rubble, Patchy, Brick, Boards, Sedum }
 export type V3 = [number, number, number];
 
 /** Local directions of a front: s to the right as seen from the street, v up, d out of the wall. */
@@ -928,6 +928,15 @@ function makeSolid(): THREE.Material {
           vec2 b = m / vec2(.29, .096); b.x += .5 * mod(floor(b.y), 2.); vec2 id = floor(b), f = fract(b), e = min(f, 1. - f) * vec2(.29, .096); vec2 w = max(fwidth(m), vec2(1e-4)), clear = 1. - smoothstep(vec2(.05, .025), vec2(.13, .07), w);
           float tone = fract(sin(dot(mod(id, 91.), vec2(12.7, 31.1))) * 4375.5), jy = clear.y * (1. - smoothstep(.006 - w.y * .5, .0095 + w.y * .5, e.y)), jx = clear.x * clear.y * (1. - smoothstep(.006 - w.x * .5, .0095 + w.x * .5, e.x));
           col *= (.9 + .16 * tex.b) * (.95 + .1 * texture2D(grainMap, m / 6.1).b) * (1. + (tone - .5) * .16 * clear.y); col *= mix(.89, 1., clear.y) * (1. - .6 * max(jx, jy)); bend = (tex.rg - .5) * .25 * near; rough = .82;
+        } else if (skin == ${Skin.Boards}) {
+          // Weathered upright boards of changing tone with thin dark seams, long fibres and a few knots; from afar their mean.
+          float at = m.x / .118, id = floor(at), e = abs(fract(at) - .5), tone = fract(sin(mod(id, 97.) * 12.7) * 4375.5), clear = 1. - smoothstep(.02, .09, px), w = px / .118; vec4 fibre = texture2D(grainMap, vec2(m.x / .16 + id * .37, m.y / 3.1 + tone)), knot = texture2D(grainMap, vec2(m.x / .3 + id * .61, m.y / .55 + tone * 7.));
+          col *= 1. + (tone - .5) * .16 * clear + (fibre.b - .5) * .24 * clear + (texture2D(grainMap, m / 5.3).b - .5) * .18; col = mix(col, col * vec3(1.03, .99, .95), step(.7, fract(tone * 7.3)) * clear);
+          col *= 1. - .3 * clear * smoothstep(.5 - .035 - w, .5 - .01, e) - .22 * near * smoothstep(.8, .88, knot.b); bend = vec2(fibre.r - .5, 0.) * .3 * near; rough = .85;
+        } else if (skin == ${Skin.Sedum}) {
+          // Low plants on a flat roof: brownish green with fresher patches and bare spots.
+          float a = texture2D(grainMap, m / 31.).b, b = texture2D(grainMap, mat2(.8, .6, -.6, .8) * m / 13.7 + .3).b, c = texture2D(grainMap, m / 1.7 + .6).b, clear = 1. - smoothstep(.05, .5, px); col *= .78 + .3 * a + .5 * (c - .5) * clear + .11;
+          col = mix(col, vec3(.10, .16, .028), smoothstep(.56, .72, a * .5 + b * .5) * .75); col = mix(col, vec3(.17, .13, .095), smoothstep(.62, .78, b) * .45); bend = (tex.rg - .5) * 1.1 * near; rough = .95;
         } else if (skin == ${Skin.Paint} || skin == ${Skin.Smooth}) { col *= .94 + .12 * tex.b; rough = skin == ${Skin.Paint} ? .55 : .4; }
         else if (skin == ${Skin.Metal}) { col *= .85 + .3 * texture2D(grainMap, m / 2.3).b; rough = .42; metal = .55; }
         else if (skin == ${Skin.Shutter} && vCell.z > .001 && vCell.w > .1) {

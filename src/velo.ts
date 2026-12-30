@@ -12,7 +12,8 @@ export const PAINT = 0xb8141d;
 /** The stand below the bottom bracket: its hinge, and the end of the leg folded up and folded out. */
 export const STAND = { hinge: [0.03, 0.3, -0.13] as Vec, up: [0.07, 0.235, -0.41] as Vec, down: [0.125, 0.018, -0.17] as Vec };
 
-const RED: Look = { color: PAINT, rough: 0.24 }, ALLOY: Look = { color: 0xb6babd, rough: 0.3, metal: 0.95 }, STEEL: Look = { color: 0x8f9498, rough: 0.35, metal: 0.9 };
+/** `amount` 2: what turns golden (src/matter.ts). */
+const RED: Look = { color: PAINT, rough: 0.24, amount: 2 }, ALLOY: Look = { color: 0xb6babd, rough: 0.3, metal: 0.95 }, STEEL: Look = { color: 0x8f9498, rough: 0.35, metal: 0.9 };
 const BLACK: Look = { color: 0x141516, rough: 0.45 }, CABLE: Look = { color: 0x101112, rough: 0.55 }, LEATHER: Look = { color: 0x6d3b1e, rough: 0.5 };
 const on = (y: number): Vec => [0, y, HEAD[2] - (y - HEAD[1]) * Math.tan(RAKE)];
 const across = (r: number, half: number, look: Look, p: Vec, sides = 14) => sweep([[p[0] - half, p[1], p[2]], [p[0] + half, p[1], p[2]]], r, look, { sides });
@@ -130,7 +131,7 @@ export function buildWheel(rear: boolean): THREE.BufferGeometry {
   const rubber = lay(turned(tyre, { color: 0x1c1b1a, rough: 0.88 }, 72)), color = rubber.getAttribute('color'), p = rubber.getAttribute('position');
   // Reflecting stripe on the side of the tyre.
   for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getY(i), p.getZ(i)); if (Math.abs(p.getX(i)) > 0.0165 && r < mid + 0.004 && r > mid - 0.012) color.setXYZ(i, 0.42, 0.42, 0.4); }
-  const rim = lay(turned([[0.312, 0.012], [0.3105, 0.0135], [0.298, 0.0125], [0.291, 0.0065], [0.2895, 0], [0.291, -0.0065], [0.298, -0.0125], [0.3105, -0.0135], [0.312, -0.012]].reverse() as [number, number][], ALLOY, 72));
+  const rim = lay(turned([[0.312, 0.012], [0.3105, 0.0135], [0.298, 0.0125], [0.291, 0.0065], [0.2895, 0], [0.291, -0.0065], [0.298, -0.0125], [0.3105, -0.0135], [0.312, -0.012]].reverse() as [number, number][], { ...ALLOY, amount: 2 }, 72));
   const w = rear ? 0.03 : 0.027, r = rear ? 0.029 : 0.019;
   const hub = lay(turned([[0.007, -w - 0.018], [0.011, -w - 0.016], [0.011, -w - 0.003], [r + 0.005, -w - 0.002], [r + 0.005, -w + 0.002], [r * 0.72, -w + 0.006], [r * 0.66, 0], [r * 0.72, w - 0.006], [r + 0.005, w - 0.002], [r + 0.005, w + 0.002], [0.011, w + 0.003], [0.011, w + 0.016], [0.007, w + 0.018]], ALLOY, 24));
   const spokes = Array.from({ length: 36 }, (_, i) => {
