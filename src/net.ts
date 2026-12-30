@@ -152,7 +152,7 @@ export class Stock {
 export const kept = (seg: number, part: number) => hash(seg + 4e6) < part;
 /** Who has to go when only `keep` may stay: as many of those near a place as of those further away, so that it shows at once. */
 export function surplus<T>(list: T[], keep: number, from: { x: number; z: number }, at: (one: T) => { x: number; z: number }): T[] {
-  const away = (one: T) => { const { x, z } = at(one); return hypot(x - from.x, z - from.z); }; const { length } = list, step = (i: number) => Math.floor(i * keep / length);
+  const away = (one: T) => { const { x, z } = at(one); return hypot(x - from.x, z - from.z); }; const { length } = list, step = (i: number) => Math.floor(i * keep / length + 0.5); // half a step in, or the nearest one would always go
   return keep < length ? list.sort((a, b) => away(a) - away(b)).filter((_, i) => step(i) === step(i + 1)) : [];
 }
 

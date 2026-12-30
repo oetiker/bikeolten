@@ -164,16 +164,17 @@ async function main() {
     bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
   const map = () => ui.openMap(me.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
-  for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; actions[b.dataset.do!](); b.blur(); });
-  press($('mini'), map); press($('count'), () => ui.openHelp());
+  // In the headset nobody walks yet, and a dialog would stay unseen: keys and buttons for that wait until it is off.
+  const act = (name: string) => { if (!(headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
+  for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; act(b.dataset.do!); b.blur(); });
+  press($('mini'), () => act('map')); press($('count'), () => act('help'));
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
     if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
-    ({ KeyB: actions.bell, KeyT: actions.hour, KeyJ: actions.season, KeyF: actions.snow, KeyN: actions.mist, KeyV: actions.view, Escape: actions.help, KeyM: map, KeyR: actions.road, KeyE: actions.act,
-      // Development: a link to exactly this spot, to point out faults.
-      KeyI: () => { if (!import.meta.env.DEV) return; const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); },
-      KeyH: actions.bare, KeyX: actions.sound } as Record<string, () => void>)[code]?.();
+    const name = ({ KeyB: 'bell', KeyT: 'hour', KeyJ: 'season', KeyF: 'snow', KeyN: 'mist', KeyV: 'view', Escape: 'help', KeyM: 'map', KeyR: 'road', KeyE: 'act', KeyH: 'bare', KeyX: 'sound' } as Record<string, string>)[code]; if (name) act(name);
+    // Development: a link to exactly this spot, to point out faults.
+    if (import.meta.env.DEV && code === 'KeyI') { const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); }
   };
   const begin = () => {
     if (playing) return;
@@ -252,6 +253,7 @@ async function main() {
     if (!firstPerson) world.bores.keep(eye, 0.4);
   };
 
+  const quiet = () => sound.update(0, 0, false, Infinity);
   const frame = (dt: number) => {
     headset?.poll(dt); // first, as it may let the game wait
     t += dt; edge -= dt; bumped -= dt;
@@ -298,7 +300,7 @@ async function main() {
     if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
     ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
     contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
-    sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
+    if (headset?.paused) quiet(); else sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
     if (headset?.on) headset.draw(camera); else post.render(scene, camera);
   };
@@ -309,7 +311,7 @@ async function main() {
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
   const switches: Switches = { get hour() { return hour; }, set hour(h) { hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
   const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { begin(); flight = 0; if (!firstPerson) actions.view(); },
-    switches, road: actions.road, bell: actions.bell, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; } };
+    switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; } };
   if (vr) {
     headset = vrNew ? new (await import('./vr/mode')).HeadsetMode(game, camera.far) : new (await import('./headset')).Headset(game, camera.far);
     await headset.prepare(camera);
@@ -336,7 +338,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, game, jet, badi, sound, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

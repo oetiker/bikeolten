@@ -117,7 +117,7 @@ export class Ui {
   }
 
   /** Takes a message away before its time. */
-  hush() { clearTimeout(this.toastTimer); $('toast').classList.remove('on'); }
+  hush() { this.onToast?.('', '', 0); clearTimeout(this.toastTimer); $('toast').classList.remove('on'); }
 
   /** The large map: drag, wheel or two fingers move it, a click jumps there. */
   openMap(p: THREE.Vector3, jump: (x: number, z: number) => void) {

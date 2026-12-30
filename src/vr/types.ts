@@ -43,9 +43,11 @@ export interface Game {
   /** Back to the street, as with the key R. */
   road(): void;
   bell(): void;
+  /** The noise of riding falls silent, for a pause in which no picture is drawn. */
+  quiet(): void;
   /** Name of the street where the player is. */
   street(): string;
   firs(): [found: number, all: number];
-  /** Hears the notes of the page as well; null: no more. */
+  /** Hears the notes of the page as well; null: no more. A note without words and with 0 seconds: the last one is over before its time. */
   notes(f: ((title: string, text: string, seconds: number) => void) | null): void;
 }
