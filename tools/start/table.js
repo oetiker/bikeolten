@@ -64,7 +64,8 @@ const begin = () => { const c = new THREE.PerspectiveCamera(62, innerWidth / inn
 let cloud = null, much = 0, near = 1, changes = 0, there = false, goal = null, seam = null;
 const dive = () => {
   cloud ??= new Cloud(); goal = game?.camera ?? begin(); changes = 0; there = false; seam = null; const { camera } = table;
-  table.dive(goal, (m, n) => { cloud.set(much = m, near = n); }, () => {
+  const t0 = performance.now(), way = window.bench.way = [];
+  table.dive(goal, (m, n) => { cloud.set(much = m, near = n); way.push([performance.now() - t0, m, there]); }, () => {
     const way = c => { c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements; return [c.position.x, c.position.y, c.position.z, e[4], e[5], e[6], e[8], e[9], e[10], p[0], p[5]]; }, b = way(goal);
     changes++; there = true; seam = { much, apart: Math.max(...way(camera).map((v, i) => Math.abs(v - b[i]))) };
     table.dispose(); if (game) { canvas.style.visibility = 'hidden'; if (params.has('play')) game.go(); }

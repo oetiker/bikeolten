@@ -69,7 +69,7 @@ if (what === 'fall') for (const [name, size] of Object.entries(SIZES)) {
     if (!calm) check(way.at(-1).wave.every(v => v === 1), `${what}: everything has grown`);
     return { at, way, rise };
   };
-  { const { at, way, rise } = whole(await fall([1000 / 60]), 'even'); check(at >= 54 && at <= 57, `even: falls for ${(at / 60).toFixed(2)} s`); const seen = Math.max(...rise.filter((_, i) => i && way[i].much < 0.9)); check(seen < 0.1, `even: before the white no step above ${(seen * 100).toFixed(1)} % of the height`); }
+  { const { at, way, rise } = whole(await fall([1000 / 60]), 'even'); check(at >= 54 && at <= 57, `even: falls for ${(at / 60).toFixed(2)} s`); const steps = way.map((_, i) => rise[i]).slice(1, way.findIndex(s => s.much === 1)); check(steps.every((v, i) => !i || v < steps[i - 1] * 1.3 + 0.004), `even: every step a little longer than the one before, the longest ${(Math.max(...steps) * 100).toFixed(0)} % of the height`); }
   whole(await fall([1000 / 120]), '120 pictures a second'); whole(await fall([90]), '11 pictures a second');
   whole(await fall([16, 16, 40, 16, 90, 16, 16, 500, 16, 16, 30, 16, 16, 500, 16]), 'uneven');
   for (const i of [10, 40, 52, 55, 56, 58]) whole(await fall([...Array(i).fill(16.7), 60000, 16.7]), `hidden for a minute at ${i}`);
@@ -79,6 +79,9 @@ if (what === 'fall') for (const [name, size] of Object.entries(SIZES)) {
   whole(await fall([16.7], { map: false }), 'no map', true);
   { const turned = h => () => c.send('Emulation.setDeviceMetricsOverride', { width: h[0], height: h[1], deviceScaleFactor: h[2], mobile: false }).then(() => c.sleep(150)); whole(await fall([16.7], { extra: { 30: turned([size[1], size[0], size[2]]), 45: turned(size) } }), 'turned round on the way'); }
   for (const i of [0, 35, 52]) { const list = await fall([16.7], { extra: { [i]: () => c.run(() => window.bench.end()) } }), s = list.at(-1); check(s.changes === 0 && s.much === 0 && s.zoom === 1, `ended at ${i}: no cloud, no change, no zoom`); }
+  // Once by the clock of the browser, into the real game.
+  await open(query('bridge', size) + '&town&play=2', size); await c.until(() => { const s = window.bench.state(); return s.changes === 1 && s.much === 0 && s.zoom === 1; }, 20);
+  { const s = await c.run(() => ({ ...window.bench.state(), way: window.bench.way })), last = f => s.way.findLast(f)?.[0] ?? 0, first = f => s.way.find(f)?.[0] ?? 0; check(s.changes === 1 && s.seam.much === 1 && s.seam.apart < 1e-3, `by the clock: change after ${(last(w => !w[2]) / 1000).toFixed(2)} s, no cloud after ${(first(w => w[2] && w[1] === 0) / 1000).toFixed(2)} s, ${s.way.length} pictures of the cloud, longest break ${Math.max(...s.way.map((w, i) => i ? w[0] - s.way[i - 1][0] : 0)).toFixed(0)} ms`); }
 }
 if (what === 'memory') for (const [name, size] of Object.entries(SIZES)) {
   await open(query('bridge', size), size);
