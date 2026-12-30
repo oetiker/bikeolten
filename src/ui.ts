@@ -23,7 +23,7 @@ const DOES: Record<string, string> = { Absteigen: '🚶', 'Velo nehmen': '🚲',
 
 export class Ui {
   readonly found = new Set<string>();
-  private atlas: Atlas; private heading = 0;
+  readonly atlas: Atlas; private heading = 0;
   private toastTimer = 0; private freeTimer = 0;
   private bubbles: { el: HTMLElement; at: THREE.Vector3; left: number }[] = [];
   private mini = $<HTMLCanvasElement>('mini').getContext('2d')!;
@@ -122,6 +122,17 @@ export class Ui {
   /** Takes a message away before its time. */
   hush() { this.onToast?.('', '', 0); clearTimeout(this.toastTimer); $('toast').classList.remove('on'); }
 
+  /** The map with golden firs, bike, names and the player at `p`, for the page and the headset. `keep`: more rectangles that names leave free, in pixels. */
+  drawMap(g: CanvasRenderingContext2D, v: View, p: THREE.Vector3, keep: Box[] = []) {
+    this.atlas.draw(g, v);
+    const { x, z, width: W, height: H, ratio } = v, at = (a: number, b: number): [number, number] => [(a - x) * v.scale + W / 2, (b - z) * v.scale + H / 2], size = (v.scale / ratio < 0.25 ? 5 : 7) * ratio, taken: Box[] = [...keep];
+    for (const [, , a, , b] of this.world.data.finds) { const [u, q] = at(a, b); taken.push([u - size, q - size, u + size, q + size]); }
+    const [u, q] = at(p.x, p.z), r = 15 * ratio; taken.push([u - r, q - r, u + r, q + r]);
+    g.setTransform(v.scale, 0, 0, v.scale, W / 2 - x * v.scale, H / 2 - z * v.scale); this.marks(g, size / v.scale); this.wheels(g, size * 1.1 / v.scale);
+    this.atlas.label(g, v, taken);
+    g.setTransform(ratio * 0.8, 0, 0, ratio * 0.8, u, q); g.rotate(Math.PI - this.heading); this.pointer(g);
+  }
+
   /** The large map: drag, wheel or two fingers move it, a click jumps there. */
   openMap(p: THREE.Vector3, jump: (x: number, z: number) => void) {
     const c = $<HTMLCanvasElement>('big'), g = c.getContext('2d')!, w = this.world, d = $<HTMLDialogElement>('map'), touch = touching(); c.setAttribute('aria-label', touch ? 'Karte: Tippen bringt dich hin' : 'Karte: Pfeiltasten verschieben, Plus und Minus vergrössern und verkleinern, Enter bringt dich zum Kreuz in der Mitte');
@@ -134,14 +145,8 @@ export class Ui {
       waiting = false; if (!d.open) return;
       const ratio = Math.min(devicePixelRatio, 2), W = Math.round(wide() * ratio), H = Math.round(high() * ratio); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
       const v: View = { x, z, scale: scale * ratio, width: W, height: H, ratio };
-      this.atlas.draw(g, v);
-      const at = (a: number, b: number): [number, number] => [(a - x) * v.scale + W / 2, (b - z) * v.scale + H / 2], size = (scale < 0.25 ? 5 : 7) * ratio, taken: Box[] = [];
-      for (const [, , a, , b] of w.data.finds) { const [u, q] = at(a, b); taken.push([u - size, q - size, u + size, q + size]); }
-      const [u, q] = at(p.x, p.z), r = 15 * ratio; taken.push([u - r, q - r, u + r, q + r]);
-      const bar = [2000, 1000, 500, 200, 100, 50].find(m => m * scale < 110) ?? 50, foot = H - 14 * ratio; taken.push([0, H - 40 * ratio, bar * v.scale + 28 * ratio, H]);
-      g.setTransform(v.scale, 0, 0, v.scale, W / 2 - x * v.scale, H / 2 - z * v.scale); this.marks(g, size / v.scale); this.wheels(g, size * 1.1 / v.scale);
-      this.atlas.label(g, v, taken);
-      g.setTransform(ratio * 0.8, 0, 0, ratio * 0.8, u, q); g.rotate(Math.PI - this.heading); this.pointer(g);
+      const bar = [2000, 1000, 500, 200, 100, 50].find(m => m * scale < 110) ?? 50, foot = H - 14 * ratio;
+      this.drawMap(g, v, p, [[0, H - 40 * ratio, bar * v.scale + 28 * ratio, H]]); // the scale bar stays free
       g.setTransform(ratio, 0, 0, ratio, 0, 0); g.lineCap = 'butt'; g.lineWidth = 2; g.strokeStyle = g.fillStyle = '#1d292d'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.font = '600 12px "Avenir Next", "Segoe UI", system-ui, sans-serif';
       const y = foot / ratio; g.beginPath(); g.moveTo(14, y - 5); g.lineTo(14, y); g.lineTo(14 + bar * scale, y); g.lineTo(14 + bar * scale, y - 5); g.stroke(); g.fillText(bar >= 1000 ? `${bar / 1000} km` : `${bar} m`, 18, y - 6);
       if (cross) { g.lineWidth = 2.5; g.strokeStyle = '#c4252d'; g.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(wide() / 2 + a * 5, high() / 2 + b * 5); g.lineTo(wide() / 2 + a * 17, high() / 2 + b * 17); } g.stroke(); }

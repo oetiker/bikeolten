@@ -173,7 +173,9 @@ async function main() {
     map: () => map(), road: () => put(me.position.x, me.position.z, me.position.y),
     bare: () => { document.body.classList.toggle('bare'); }, sound: () => { sound.muted = !sound.muted; ui.toast(sound.muted ? 'Ton aus' : 'Ton ein', '', 1.2); },
   };
-  const map = () => ui.openMap(me.position, (x, z) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); });
+  /** A click on the large map, of the page or of the headset. */
+  const jump = (x: number, z: number) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); };
+  const map = () => ui.openMap(me.position, jump);
   // In the headset (the new mode, not the trial) nobody walks yet, and a dialog would stay unseen: keys and buttons for that wait until it is off.
   const act = (name: string) => { if (!(vrNew && headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; act(b.dataset.do!); b.blur(); });
@@ -324,7 +326,8 @@ async function main() {
   // The night of a show is not the hour that somebody chose.
     const switches: Switches = { get hour() { return show?.own ?? hour; }, set hour(h) { hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
   const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
-    switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; } };
+    switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; },
+    map: { box: [world.minX, world.minZ, world.maxX, world.maxZ], draw: (g, v) => ui.drawMap(g, v, me.position), show: done => ui.atlas.show(done), hide: () => ui.atlas.hide(), jump } };
   if (vr) {
     headset = vrNew ? new (await import('./vr/mode')).HeadsetMode(game, camera.far) : new (await import('./headset')).Headset(game, camera.far);
     await headset.prepare(camera);
