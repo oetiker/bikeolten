@@ -47,7 +47,11 @@ export class HeadsetMode implements Mode {
   private async shaders() {
     const { game: { renderer, scene, bike }, levels, camera } = this;
     // Seen from the saddle, as in the headset. Pictures of the page may come while this waits: they find everything as it was.
-    const build = (rich: boolean) => { const first = bike['first'], target = renderer.getRenderTarget(); bike.firstPerson(true, true); levels.lights(rich); renderer.setRenderTarget(null); const ready = renderer.compileAsync(scene, camera!); levels.lights(true); if (!rich) levels.casters(); renderer.setRenderTarget(target); bike.firstPerson(first); return ready; };
+    const build = (rich: boolean) => {
+      const first = bike['first'], target = renderer.getRenderTarget(); bike.firstPerson(true, true); levels.lights(rich); renderer.setRenderTarget(null);
+      try { const ready = renderer.compileAsync(scene, camera!); levels.lights(true); if (!rich) levels.casters(); return ready; }
+      finally { levels.lights(true); renderer.setRenderTarget(target); bike.firstPerson(first); }
+    };
     await build(false); await build(true);
   }
 
@@ -61,23 +65,27 @@ export class HeadsetMode implements Mode {
     if (this.session || this.button.disabled) return;
     const { bike } = this.game, walks = () => { if (bike.parked) this.say('Bitte zuerst aufs Velo steigen.'); return bike.parked; }; if (walks()) return; // whoever got off after a ride
     this.button.disabled = true; const { xr } = this.game.renderer;
+    // The session may end while something here is waited for, and another one may be asked for at once: then this start has nothing left to do.
+    let session: XRSession | null = null;
     try {
-      const session = this.session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['layers'] });
-      session.addEventListener('end', () => this.leave(), { once: true });
+      const mine = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['layers'] }); session = this.session = mine;
+      mine.addEventListener('end', () => this.leave(), { once: true });
       // Without pictures nobody asks `paused`: the noise has to stop here.
-      session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
+      mine.addEventListener('visibilitychange', () => { if (mine.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
       if (params.get('layers') === '0' && typeof XRWebGLBinding !== 'undefined') delete (XRWebGLBinding.prototype as unknown as Record<string, unknown>).createProjectionLayer;
-      await this.shaders(); if (!this.session) return; // for what has come since the page was loaded
+      await this.shaders(); if (this.session !== session) return; // for what has come since the page was loaded
+      if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // got off while the headset was asking: nothing is drawn into it
       xr.enabled = true; xr.cameraAutoUpdate = false; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(number('scale', 0.5, 1.5, 1));
       const wish = number('hz', 60, 120, 72), rates = (session as { supportedFrameRates?: Float32Array }).supportedFrameRates;
-      await xr.setSession(session); if (!this.session) return; // taken off already
+      await xr.setSession(session); if (this.session !== session) return; // taken off already
       // Not waited for: the answer may come only after the first pictures.
       if (rates && Array.from(rates).includes(wish)) void (session as unknown as { updateTargetFrameRate(hz: number): Promise<void> }).updateTargetFrameRate(wish).catch(() => {});
       xr.getReferenceSpace()?.addEventListener('reset', () => this.view.ahead(2));
-      if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // got off while the headset was asking
+      if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // and here, got off while the session was handed over
       this.begin();
     } catch (e) {
-      const open = this.session; this.session = null; void open?.end().catch(() => {}); this.button.disabled = false;
+      if (this.session !== session) return;
+      this.session = null; void session?.end().catch(() => {}); this.button.disabled = false;
       this.say(`Die 3D-Brille liess sich nicht starten. Bitte nochmals versuchen oder die Seite neu laden.\n(${String(e)})`);
     }
   }

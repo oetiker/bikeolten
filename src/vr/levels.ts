@@ -105,9 +105,11 @@ export class Levels {
       twin.onBeforeShadow = (_renderer, _object, _camera, _light, _geometry, material) => { material.needsUpdate = true; }; // many share one material, and three.js looks for the right shader only when it has changed
     });
     const small = new THREE.WebGLRenderTarget(1, 1), eye = new THREE.PerspectiveCamera(), before = renderer.getRenderTarget(); eye.layers.set(LIGHTS); for (const l of lights) l.layers.enable(LIGHTS); shadow.camera.layers.set(CASTERS); scene.add(stage);
-    renderer.setRenderTarget(small); renderer.render(scene, eye); renderer.render(scene, eye);
-    renderer.setRenderTarget(before); scene.remove(stage); shadow.camera.layers.set(0); for (const l of lights) l.layers.disable(LIGHTS);
-    small.dispose(); for (const t of twins.values()) { t.geometry.dispose(); if (t instanceof THREE.InstancedMesh) t.dispose(); }
+    try { renderer.setRenderTarget(small); renderer.render(scene, eye); renderer.render(scene, eye); }
+    finally {
+      renderer.setRenderTarget(before); scene.remove(stage); shadow.camera.layers.set(0); for (const l of lights) l.layers.disable(LIGHTS);
+      small.dispose(); for (const t of twins.values()) { t.geometry.dispose(); if (t instanceof THREE.InstancedMesh) t.dispose(); }
+    }
   }
   /** The trees near by are chosen anew, and the others leave out exactly those. */
   private trees(share: number) { const { nature } = this.game; scope.share = share; for (const m of [nature['material'], nature['depth']]) m.uniforms.inner.value = DETAIL * share; nature['stale'] = true; }
