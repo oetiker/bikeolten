@@ -23,9 +23,16 @@ await c.run(async () => {
   T.sun = (azimuth, elevation, least) => { const a = azimuth * Math.PI / 180, e = elevation * Math.PI / 180, v = camera.position.clone().set(Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)); T.space.sun(v, least); };
 });
 const before = await c.run(() => T.count());
-await c.run(async () => { T.space = await T.Space.make(T.renderer); });
+// Without the picture there is no Space, and nothing stays behind.
+const refused = await c.run(async () => { const f = window.fetch; window.fetch = async () => new Response('', { status: 404 }); try { await T.Space.make(T.renderer); return ''; } catch (e) { return String(e); } finally { window.fetch = f; } });
+check(/404/.test(refused) && JSON.stringify(await c.run(() => T.count())) === JSON.stringify(before), `make rejects without the picture (${refused})`);
+const times = await c.run(async () => {
+  const r = T.renderer, init = r.initTexture, up = [], ms = f => { const t = performance.now(); f(); return +(performance.now() - t).toFixed(1); }; r.initTexture = t => { up.push(ms(() => init.call(r, t))); };
+  const t = performance.now(); T.space = await T.Space.make(r); const all = Math.round(performance.now() - t); r.initTexture = init; T.sun(165, 48, .3); return { all, up, draws: [1, 2, 3].map(() => ms(() => T.look(400e3))) };
+});
+console.log(`     make ${times.all} ms, the textures ${times.up.join(' ')} ms; the first pictures with reading back ${times.draws.join(' ')} ms`);
 const made = await c.run(() => T.count());
-check(made.textures === before.textures + 4 && made.programs === before.programs + 1, `make: four textures and one program more (${JSON.stringify(before)} ${JSON.stringify(made)})`);
+check(made.textures === before.textures + 4 && made.programs === before.programs + 1 && made.geometries === before.geometries + 1, `make and draw: four textures, one program and one geometry more (${JSON.stringify(before)} ${JSON.stringify(made)})`);
 
 for (const [w, h] of [[1280, 800], [393, 852]]) {
   const r = await c.run((w, h) => {

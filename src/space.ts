@@ -7,17 +7,23 @@ import { device, once } from './device';
 const SIDE = 1024;
 
 const FRAGMENT = /* glsl */`
+precision highp sampler2D; // dark colours on phones; the rest is highp by the material
 uniform sampler2D maps[4]; uniform vec2 lens; uniform float high, least; uniform vec3 sun; varying vec2 at_;
 const float R = 6371.; // km, as all lengths here
 const vec3 AIR = vec3(.27, .49, .92);
 
-vec3 look(sampler2D map, float side, vec2 at, vec2 dx, vec2 dy){ vec2 s = vec2(.5, -.5) / side; return textureGrad(map, at * s + .5, dx * s, dy * s).rgb; }
-// The finest square that holds the place, over the outer 15 % of its half side going over into the next. Its last pixels do not count: the packing of the file has mixed them with the neighbour.
-#define SQUARE(k, side) if (e < side) { vec3 c = look(maps[k], side, at, dx, dy); float w = 1. - smoothstep(.85, .985, e / side); return w < 1. ? mix(look(maps[k + 1], side * 4., at, dx, dy), c, w) : c; }
+// soft: how many mip levels coarser than the finest it may be at best.
+vec3 look(sampler2D map, float side, float soft, vec2 at, vec2 dx, vec2 dy){
+  float wide = max(1., 2. * side / float(textureSize(map, 0).x) * exp2(soft) / max(length(dx), length(dy))); if (soft > 0.) { dx *= wide; dy *= wide; }
+  vec2 s = vec2(.5, -.5) / side; return textureGrad(map, at * s + .5, dx * s, dy * s).rgb;
+}
+// The finest square that holds the place, over the outer 15 % of its half side going over into the next, which is four times as coarse: from half way
+// on it loses its sharpness little by little, or one would see the square. Its last pixels do not count: the packing of the file has mixed them with the neighbour.
+#define SQUARE(k, side) if (e < side) { float w = 1. - smoothstep(.85, .985, e / side); vec3 c = look(maps[k], side, 2. * smoothstep(.45, .92, e / side), at, dx, dy); return w < 1. ? mix(look(maps[k + 1], side * 4., 0., at, dx, dy), c, w) : c; }
 vec3 ground(vec2 at){
-  vec2 dx = dFdx(at), dy = dFdy(at); float e = max(abs(at.x), abs(at.y)); // the slopes before any branch, or lines show where the squares meet
+  vec2 dx = dFdx(at), dy = dFdy(at), f = at * at; float e = sqrt(length(f)); // a square with round corners; the slopes before any branch, or lines show where the squares meet
   SQUARE(0, 256.) SQUARE(1, 1024.) SQUARE(2, 4096.)
-  return look(maps[3], 16384., at, dx, dy);
+  return look(maps[3], 16384., 0., at, dx, dy);
 }
 
 uvec3 mixed(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
@@ -32,21 +38,22 @@ float stars(vec3 d, float pixel){
 }
 
 void main(){
-  vec3 d = normalize(vec3(at_ * lens, -1.));
+  vec3 d = normalize(vec3(at_ * lens, -1.)); float pixel = fwidth(at_.y) * lens.y;
   // m: how close to the middle of the Earth the ray passes. b * b - high * (2 R + high) is the same as (R - m) (R + m), and that keeps its digits from far away too.
   float m = (R + high) * length(d.xy), b = -(R + high) * d.z, t = m < R ? high * (2. * R + high) / (b + sqrt((R - m) * (R + m))) : b;
   vec3 p = normalize(vec3(t * d.xy, R + high + t * d.z)); // beside the globe: the place of its rim that is nearest
   vec3 c = ground(2. * R * p.xy / (1. + p.z));
   float day = smoothstep(-.1, .35, dot(p, sun)), light = max(least, day), slant = 1. - max(0., dot(p, -d));
   // The sea of the picture is a chart of its depths; seen from up there it is dark, and the sun shines back from it.
-  float sea = smoothstep(1.5, 2.6, c.b / (c.g + .002)); c = mix(c, c * vec3(.7, .5, .42) + vec3(.001, .004, .012), sea);
+  float sea = smoothstep(1.3, 1.9, (c.b + .001) / (c.g + .0005)); // almost black is sea too
+  c = mix(c, c * vec3(.4, .36, .3) + vec3(.002, .009, .026), sea);
   c = 1. - exp(-c * 1.9);
-  c = mix(dot(c, vec3(.3, .6, .1)) * vec3(.45, .7, 1.3), c, .3 + .7 * day) * light;
-  c += sea * day * vec3(1., .9, .72) * .28 * pow(max(0., dot(p, normalize(sun - d))), 90.);
+  c = mix(dot(c, vec3(.3, .6, .1)) * vec3(.4, .7, 1.4), c, .15 + .85 * day) * light;
+  float back = max(0., dot(p, normalize(sun - d))); c += sea * day * vec3(.88, .96, 1.) * (.07 * pow(back, 50.) + .16 * pow(back, 500.));
   c = mix(c, AIR * light, .25 * exp(-high / 400.) + .6 * pow(slant, 3.));
   float out_ = max(0., m - R) / (.015 * R); // 1 where the air ends
   vec3 sky = AIR * light * .7 * exp(-3. * out_) * (1. - smoothstep(.5, 1., out_));
-  if (m > R) sky += stars(d, fwidth(at_.y) * lens.y) * vec3(.95, .97, 1.);
+  if (m > R) sky += stars(d, pixel) * vec3(.95, .97, 1.);
   gl_FragColor = vec4(mix(sky, c, clamp((R - m) / fwidth(m) + .5, 0., 1.)), 1.);
   #include <colorspace_fragment>
 }`;
