@@ -1,7 +1,7 @@
 // The normal game from three fixed cameras, driven by hand so that two versions show the same moment. Usage: normal.mjs base | new
 // `base` stores pictures, numbers, requests and the commit of the game; `new` does the same, says what differs from `base` and exits with 1 if anything does.
 import { execFileSync } from 'node:child_process'; import { existsSync, readFileSync, writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, OUT, chrome } from './chrome.mjs';
-// Share of differing pixels that still counts as the same picture. The same code against itself gave 0.
+// Share of differing pixels that still counts as the same picture. The same code against itself gave 0, once 0.00001.
 const LIMIT_SHARE = 0.0001;
 // The commit the game was taken from, with a + if its files have been changed since.
 const git = (...a) => execFileSync('git', a, { cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8' }).trim(), game = ['--', 'src', 'public', 'index.html'];
