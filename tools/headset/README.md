@@ -1,0 +1,47 @@
+# Test bench for the headset mode
+
+The headset mode is checked in a headless Chrome with a stand-in for the headset. It proves that the program does what it should: what is drawn where, what the buttons do, what is loaded. **How fast it runs and how the stomach feels can only be judged on a real headset.** The frame rates it prints are made up by the steps of the script.
+
+## The stand-in
+
+`stand-in.js` is put into the page before the game loads. It answers as `navigator.xr`, draws the two views side by side on the canvas of the page (840 x 880 each, the angles of a Quest 3, about) and draws a picture only when told to. The scripts steer it through `window.XR`, in metres and degrees, forward is -z:
+
+| | |
+| --- | --- |
+| `XR.step(n, dt)` | draws n pictures, dt seconds apart (1/72) |
+| `XR.head` | `{ x, y, z, yaw, pitch, roll }` |
+| `XR.left`, `XR.right` | the gamepads: `buttons`, `axes` |
+| `XR.left.pose`, `XR.right.pose` | `{ x, y, z, yaw, pitch }` of the controller in the space of the session, as `frame.getPose(source.targetRaySpace, …)` gives it |
+| `XR.sources('left', 'right', 'hands')` | only the named ones remain; `'hands'` are two sources without gamepad; `XR.sources()` leaves none |
+| `XR.hide(state)` | sets `visibilityState` and fires `visibilitychange`; `'hidden'` draws no pictures, `'visible-blurred'` does |
+| `XR.fail`, `XR.lost`, `XR.supported` | a refused session, no pose of the head, a browser without headset |
+
+It does not fire `inputsourceschange`, so `renderer.xr.getController()` of three.js learns of no controller.
+
+## Running
+
+Start a server of its own on port 5640 and leave it running. `--configLoader native` writes nothing into `node_modules`, and the cache is in `data/raw/work/vite-bench`.
+
+    pnpm exec vite --config tools/headset/vite.config.mjs --configLoader native
+    export BASE=http://127.0.0.1:5640/
+    node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
+    node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
+    node tools/headset/normal.mjs base    # the game without headset, before a change
+    node tools/headset/normal.mjs new     # after it: compares with base
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `BASE` | address of the game, a development server (the scripts use `window.velo`) | `http://127.0.0.1:5188/` |
+| `OUT` | folder for pictures (`shots/`), stored results and the profile of the browser | `data/raw/work/headset/`, ignored by git |
+| `CHROME` | the program | Google Chrome on macOS |
+| `LIMIT` | seconds after which a script gives up | 110 |
+
+Run one script at a time: they share the profile and the debugging port. `localStorage` of `BASE` is cleared at the start of every run.
+
+`chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page).
+
+## The normal game must stay as it is
+
+`normal.mjs` seeds `Math.random`, drives the animation frames by hand and takes pictures from three fixed cameras. `new` prints the requests that only one of the two made, the differences in `velo.info()` and the share of pixels of which one colour differs by more than 8 of 255.
+
+Noise, measured by comparing the same code with itself, several runs on one computer: no request differs, `velo.info()` is the same, 0.000 % of the pixels differ. So any difference deserves a look. `base` and `new` have to come from the same computer and browser.

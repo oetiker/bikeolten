@@ -1,0 +1,24 @@
+// One headless Chrome of its own over its debugging port; every wait has a limit.
+import { spawn } from 'node:child_process'; import { mkdirSync, writeFileSync } from 'node:fs'; import { join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** The server of the game, and the folder for pictures and the profile of the browser. */
+export const BASE = (process.env.BASE ?? 'http://127.0.0.1:5188/').replace(/\/?$/, '/');
+export const OUT = join(resolve(process.env.OUT ?? fileURLToPath(new URL('../../data/raw/work/headset', import.meta.url))), '/');
+export async function chrome(port = 5729) {
+  mkdirSync(`${OUT}shots`, { recursive: true });
+  const p = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${OUT}chrome-profile`, '--no-first-run', '--use-angle=metal', '--window-size=1680,900', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+  const stop = () => { try { p.kill(); } catch {} }; process.on('exit', stop); setTimeout(() => { console.log('TIME LIMIT'); process.exit(2); }, Number(process.env.LIMIT ?? 110) * 1000).unref();
+  let page; for (let i = 0; i < 50 && !page; i++) { await sleep(200); page = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).then(l => l.find(t => t.type === 'page'), () => null); }
+  const ws = new WebSocket(page.webSocketDebuggerUrl), open = new Map(), seen = { requests: [], errors: [] }; let id = 0; await new Promise(r => ws.onopen = r);
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { open.get(m.id)?.(m); open.delete(m.id); } else if (m.method === 'Network.requestWillBeSent') seen.requests.push(m.params.request.url); else if (m.method === 'Runtime.exceptionThrown') seen.errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); else if (m.method === 'Runtime.consoleAPICalled' && /error|warn/.test(m.params.type)) seen.errors.push(m.params.args.map(a => a.value ?? a.description).join(' ').slice(0, 300)); };
+  const send = (method, params = {}) => new Promise(r => { open.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  for (const d of ['Page', 'Runtime', 'Network']) await send(d + '.enable');
+  // The profile is kept from run to run, what the game has stored in it must not be.
+  await send('Storage.clearDataForOrigin', { origin: new URL(BASE).origin, storageTypes: 'local_storage' });
+  const run = async (f, ...a) => { const r = await send('Runtime.evaluate', { expression: typeof f === 'string' ? f : `(${f})(...${JSON.stringify(a)})`, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'failed'); return r.result?.result?.value; };
+  const until = async (f, s = 60) => { for (let i = 0; i < s * 5; i++) { if (await run(f).catch(() => false)) return true; await sleep(200); } throw new Error('waited in vain: ' + f); };
+  return { send, run, until, sleep, seen, stop, go: async (url, script) => { if (script) await send('Page.addScriptToEvaluateOnNewDocument', { source: script }); await send('Page.navigate', { url }); },
+    shot: async name => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${OUT}shots/${name}.png`, Buffer.from(r.result.data, 'base64')); },
+    /** The canvas itself, right after a picture was drawn in the same task. */
+    eyes: async (name, prepare = 'XR.step(1)') => { const d = await run(`(() => { ${prepare}; const c = document.getElementById('view'), o = document.createElement('canvas'); o.width = 1260; o.height = Math.round(1260 * c.height / c.width); o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o.toDataURL('image/jpeg', .85); })()`); writeFileSync(`${OUT}shots/${name}.jpg`, Buffer.from(d.split(',')[1], 'base64')); } };
+}
