@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { device } from './device';
 import { light } from './glass';
+import { random } from './kit';
 import { SEASON } from './season';
 import type { World } from './world';
 
@@ -93,7 +94,7 @@ export class Snow {
   constructor(private world: World) {
     const count = device.kind === 'safe' ? 0 : device.kind === 'phone' ? 700 : 2600;
     if (count) {
-      const g = new THREE.InstancedBufferGeometry(), seed = new Uint16Array(count * 4); for (let i = 0; i < seed.length; i++) seed[i] = Math.random() * 65535;
+      const g = new THREE.InstancedBufferGeometry(), seed = new Uint16Array(count * 4), r = random(96); for (let i = 0; i < seed.length; i++) seed[i] = r() * 65535;
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
       g.setAttribute('seed', new THREE.InstancedBufferAttribute(seed, 4, true)); g.instanceCount = count;
       this.flakes = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
