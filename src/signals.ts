@@ -8,7 +8,7 @@ import { device, once } from './device';
 import type { GiveWay, Mover } from './giveway';
 import { approaches, middle, turning } from './lanes';
 import DATA from './signals.json';
-import type { World } from './world';
+import type { Road, World } from './world';
 
 const { abs, floor, hypot, max, min, sqrt } = Math;
 /** Red, amber, green, and red with amber just before green. */
@@ -53,7 +53,7 @@ export class Signals {
 
   constructor(private world: World, private cars: (Mover & { on: boolean })[], private giveway: GiveWay, sizes: number[], isCar: (kind: string) => boolean) {
     for (const d of DATA) {
-      const at: Place = { x: d.x, z: d.z, r: 0, look: d.look, cycle: d.cycle, shift: d.shift, stops: [], walks: [], lights: [], done: false }, snap = (x: number, z: number, dx: number, dz: number) => this.snap(x, z, dx, dz, isCar);
+      const at: Place = { x: d.x, z: d.z, r: 0, look: d.look, cycle: d.cycle, shift: d.shift, stops: [], walks: [], lights: [], done: false }, near = this.around([...d.stops, ...d.walks] as unknown as [number, number][], isCar), snap = (x: number, z: number, dx: number, dz: number) => this.snap(x, z, dx, dz, near);
       for (const [x, z, dx, dz, from, to, turns, own] of d.stops as [number, number, number, number, number, number, string, [number, number][]?][]) {
         const q = snap(x, z, dx, dz); if (!q) continue; const s: Stop = { ...q, turns: turns.split('|'), lanes: [], heads: [], at, from, to, now: RED, key: [x, z] }; at.stops.push(s); at.lights.push(s);
         s.turns.forEach((t, i) => {
@@ -70,11 +70,19 @@ export class Signals {
   }
   private sizes: number[];
 
-  /** The nearest street for cars in that direction; null where there is none. */
-  private snap(x: number, z: number, dx: number, dz: number, isCar: (kind: string) => boolean) {
+  /** The pieces of the streets for cars that pass within 5 m of the box around some points, in their order: `snap` would go through the whole town for each point. */
+  private around(points: [x: number, z: number, ...unknown[]][], isCar: (kind: string) => boolean): [r: Road, i: number][] {
+    const xs = points.map(p => p[0]), zs = points.map(p => p[1]), x0 = min(...xs) - 5, x1 = max(...xs) + 5, z0 = min(...zs) - 5, z1 = max(...zs) + 5, out: [Road, number][] = [];
+    for (const r of this.world.data.roads) if (isCar(r.k) || r.k === 'service' || r.k === 'living_street') for (let i = 0, { p } = r; i + 5 < p.length; i += 3)
+      if (min(p[i], p[i + 3]) <= x1 && max(p[i], p[i + 3]) >= x0 && min(p[i + 2], p[i + 5]) <= z1 && max(p[i + 2], p[i + 5]) >= z0) out.push([r, i]);
+    return out;
+  }
+
+  /** The nearest street for cars in that direction, of the pieces `near`; null where there is none. */
+  private snap(x: number, z: number, dx: number, dz: number, near: [r: Road, i: number][]) {
     let best = 5, out: { x: number; y: number; z: number; dx: number; dz: number; half: number } | null = null;
-    for (const r of this.world.data.roads) if (isCar(r.k) || r.k === 'service' || r.k === 'living_street') for (let i = 0, { p } = r; i + 5 < p.length; i += 3) {
-      if (abs(p[i] - x) > 80 && abs(p[i + 3] - x) > 80) continue; const ex = p[i + 3] - p[i], ez = p[i + 5] - p[i + 2], l = hypot(ex, ez); if (l < 0.01) continue; const dot = (ex * dx + ez * dz) / l; if (abs(dot) < 0.8) continue;
+    for (const [r, i] of near) {
+      const { p } = r; if (abs(p[i] - x) > 80 && abs(p[i + 3] - x) > 80) continue; const ex = p[i + 3] - p[i], ez = p[i + 5] - p[i + 2], l = hypot(ex, ez); if (l < 0.01) continue; const dot = (ex * dx + ez * dz) / l; if (abs(dot) < 0.8) continue;
       const t = max(0, min(1, ((x - p[i]) * ex + (z - p[i + 2]) * ez) / (l * l))), d = hypot(p[i] + ex * t - x, p[i + 2] + ez * t - z); if (d >= best) continue; best = d; const s = dot < 0 ? -1 : 1;
       out = { x: p[i] + ex * t, y: p[i + 1] + (p[i + 4] - p[i + 1]) * t, z: p[i + 2] + ez * t, dx: ex / l * s, dz: ez / l * s, half: (r.wide[i / 3] * (1 - t) + r.wide[i / 3 + 1] * t) / 2 };
     }
