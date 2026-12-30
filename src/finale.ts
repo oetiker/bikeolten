@@ -121,7 +121,7 @@ export class Show {
     sky.sun.intensity = of.numbers[of.numbers.length - 1] * much; const d = light.skyDir.value.copy(of.sun); if (sun) { d.y *= 1 - 0.7 * smoothstep(n, 0, 0.62); d.normalize(); } sky.sun.position.copy(d);
   }
   /** Sets an hour whose light is there already, or comes slowly: nobody has to hide a jump. */
-  private gently(hour: Hour) { const { sky } = this.stage; sky.gently = true; this.stage.hour(hour); sky.gently = false; }
+  private gently(hour: Hour) { const { sky } = this.stage; sky.gently = true; try { this.stage.hour(hour); } finally { sky.gently = false; } }
   private turn(hour: Hour, way: number) { this.from = this.air(); this.gently(hour); this.to = this.air(); this.seen = this.stage.sky.turns; this.way = way; this.far = this.probe = 0; this.mix(0); }
   private sky(dt: number) {
     const { stage } = this, { sky } = stage;

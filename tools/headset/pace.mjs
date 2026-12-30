@@ -14,13 +14,13 @@ await ride(1.5, 72); await press(5); ok('B opens the menu', await c.run(() => ve
 await c.run(() => { const s = velo.headset.settings, find = s.cells.find(o => o.deed === 'close'), own = s.choose.bind(s); s.choose = () => { s.choose = own; return find; }; }); await press(0); ok('Weiterfahren closes it', await c.run(() => !velo.headset.menu));
 await ride(16, 72); ok('enough pictures: up', await level() === 2, await level());
 await c.run(() => { velo.headset.set({ picture: 'fluent' }); }); await ride(8, 55); ok('flüssiger: 55 pictures are too few', await level() === 1, await level());
-// The show of the last fir: its night is nobody's choice. Its light changes slowly, so nothing has to be hidden: at most a dark moment at its begin and one at its end.
+// The show of the last fir: its night is nobody's choice. Its light changes slowly, so nothing has to be hidden, from its begin to its end.
 const hour = await c.run(() => velo.game.switches.hour); await c.run(() => { velo.party(true); }); await c.sleep(1500);
 await c.run(() => { const T = window.T = { t: 0, dark: [], was: false }, { headset } = velo, tick = headset.tick; headset.tick = function (real) { T.t += real; const d = headset.numbers.view.dark === 1; if (d && !T.was) T.dark.push(+T.t.toFixed(1)); T.was = d; return tick.call(this, real); }; });
 for (const s of [6, 12, 20]) { await ride(s === 6 ? 6 : 7, 30); await c.eyes(`pace-show-${s}`); }
 ok('night during the show', await c.run(() => !!velo.show() && velo.game.sky.night > 0.9)); ok('not stored as chosen', await c.run(() => !('hour' in JSON.parse(localStorage.getItem('velo-headset-wahl') ?? '{}'))));
 for (let i = 0; i < 6; i++) await ride(8, 30); ok('and the hour is back', await c.run(h => !velo.show() && velo.game.switches.hour === h && velo.game.sky.night < 0.5, hour), hour);
-const dark = await c.run(() => T.dark); ok('no black between its begin and its end', dark.every(t => t < 0.5 || t > 46) && dark.length <= 2, dark);
+const dark = await c.run(() => T.dark); ok('no black picture during the whole show', !dark.length, dark);
 // Whoever chooses Nacht during it keeps the night.
 await c.run(() => { velo.party(true); }); await c.sleep(1500); await ride(8, 30); await c.run(() => { velo.headset.set({ hour: 'Nacht' }); }); await ride(1, 30); ok('Nacht chosen during the show is shown as chosen', await c.run(() => velo.headset.choices.hour === 'Nacht'));
 for (let i = 0; i < 6; i++) await ride(7, 30); ok('and holds after it', await c.run(() => !velo.show() && velo.game.switches.hour === 'Nacht' && velo.game.sky.night > 0.9 && JSON.parse(localStorage.getItem('velo-headset-wahl')).hour === 'Nacht'), await c.run(() => velo.game.switches.hour));

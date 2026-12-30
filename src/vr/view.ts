@@ -65,10 +65,10 @@ export class View {
   /** Hides what lies over the picture, after the end. */
   uncover() { this.veil.visible = this.black.visible = false; }
 
-  /** A new session: everything from the bike anew, out of the dark. three.js keeps the eyes of the last one, and they would pass for a pose; it makes its list anew with the first real one. */
-  reset() { this.eyes.length = 0; this.was = null; this.tight = 0; this.steps = false; this.centre.identity(); this.ahead(4); }
-  /** Straight ahead is where the head looks some pictures from now, when its pose is certain; dark until then. */
-  ahead(pictures = 1) { this.turn = 0; this.wait = pictures; if (this.was) this.heading = this.was.h; this.dim(this.was ? BLINK : ARRIVE); }
+  /** A new session: everything from the bike anew, out of the dark. */
+  reset() { this.was = null; this.tight = 0; this.steps = false; this.centre.identity(); this.ahead(4); }
+  /** Straight ahead is where the head looks some pictures from now, when its pose is certain; dark until then. three.js keeps the eyes of an earlier pose, of the last session too, and they would pass for a new one: where later pictures count, it makes its list anew with the next real one. */
+  ahead(pictures = 1) { if (pictures > 1) this.eyes.length = 0; this.turn = 0; this.wait = pictures; if (this.was) this.heading = this.was.h; this.dim(this.was ? BLINK : ARRIVE); }
   /** The next picture is dark, and it gets light again. */
   dim(back = BLINK) { this.back = this.held ? max(this.back, back) : back; this.held = true; this.steps = false; this.dark = 1; }
 
