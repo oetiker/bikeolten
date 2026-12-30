@@ -49,7 +49,7 @@ if (what === 'film') {
   const film = pipe(30, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'slow', '-movflags', '+faststart', `${OUT}${grow ? 'wachsen' : 'sturzflug'}.mp4`);
   const shoot = async (seconds, from, to) => { const n = Math.round(seconds * 30); for (let i = 1; i <= n; i++) { await c.run((p, ms) => { window.bench.to(p, 0); window.bench.step(ms); }, from + (to - from) * i / n, ms); await film.add(); } };
   if (grow) { await shoot(0.4, 0, 0); await shoot(6.6, 0, 1); await shoot(1, 1, 1); }
-  else { await c.run(s => window.bench.to(0.6, s), LONG * 0.7); await shoot(2, 0.6, 1); await shoot(0.4, 1, 1); await c.run(() => window.bench.dive()); for (let i = 0; i < 108; i++) { await step(ms); await film.add(); } }
+  else { await c.run(s => window.bench.to(0.6, s), LONG * 0.7); await shoot(2, 0.6, 1); await shoot(0.4, 1, 1); await c.run(() => window.bench.dive()); for (let i = 0; i < 108; i++) { await step(ms / 2, 2); await film.add(); } }
   await film.end();
 }
 if (what === 'fall') for (const [name, size] of Object.entries(SIZES)) {

@@ -33,6 +33,8 @@ const PAGE = 0xa9bcc4;
 const NEAR = 1700, REACH = 4000;
 /** Shares of the wave: when the houses at `NEAR` and at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
 const MOST = 0.7, LAST = 0.76, TREES = 0.07, BEAMS = 0.13, GROW = 0.11;
+/** Neighbours do not begin all at once, or the wave is a ring drawn with compasses: they are late by up to this, houses and trees. */
+const LATE = 0.025, LATER = 0.035;
 /** The wave takes at most this share of itself a second. */
 const SPEED = 0.6;
 /** Where the camera stands at the beginning, in radians from south towards east; how far it looks down, radians; its opening angle, degrees. */
@@ -160,8 +162,8 @@ export class Table {
           float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; }
           bool fir = position.y < 0.; up = fir ? 0. : position.y; tint = fir ? lit(vec3(1., .74, .16), normal) : vec3(1., .76, .18);
           // In the game a beam is 40 m high and a metre wide, and a fir about as high as a person.
-          float b = big(), size = fir ? mix(.05, 1., b) : mix(.12, 1., b);
-          gl_Position = seen(vec3(place.x, 0., place.y) + vec3(position.x * size, (fir ? (position.y + 100.) * size : position.y * mix(40., 380., b)) * g + place.w * tall, position.z * size));
+          float b = big(), size = fir ? mix(.05, 1., b) * min(g, 1.) : mix(.12, 1., b);
+          gl_Position = seen(vec3(place.x, 0., place.y) + vec3(position.x * size, (fir ? (position.y + 100.) * mix(.05, 1., b) : position.y * mix(40., 380., b)) * g + place.w * tall, position.z * size));
         }`,
       'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .92 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
@@ -197,7 +199,7 @@ export class Table {
     };
     for (let i = 0; i < n; i++) {
       const k = some[i], o = i * 4, x = list.x[k], z = list.z[k];
-      place.set([x, z, this.begin(x, z), list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
+      place.set([x, z, this.begin(x, z) + i * 0.618 % 1 * LATE, list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
       paint(wall, o, list.wall[k], 0); if (list.kind[k]) paint(roof, o, list.roof[k], 0.45 + k * 0.618 % 1 * 0.5); else paint(roof, o, list.roof[k], 0.12, 1.4); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
       if (i % 2048 === 2047) { yield; if (this.over) return; }
     }
@@ -210,7 +212,7 @@ export class Table {
     const half = device.kind !== 'full', work = treesInPieces(file, 4); let part = work.next(); while (!part.done) { yield; if (this.over) return; part = work.next(); }
     const trees = part.value, step = half ? 2 : 1, m = Math.floor(trees.x.length / step), rows = new Float32Array(m * 4);
     yield; if (this.over) return;
-    for (let i = 0; i < m; i++) { const k = i * step, x = trees.x[k], z = trees.z[k]; rows.set([x, z, trees.high[k], this.begin(x, z) + TREES], i * 4); if (i % 8192 === 8191) { yield; if (this.over) return; } }
+    for (let i = 0; i < m; i++) { const k = i * step, x = trees.x[k], z = trees.z[k]; rows.set([x, z, trees.high[k], this.begin(x, z) + TREES + i * 0.618 % 1 * LATER], i * 4); if (i % 8192 === 8191) { yield; if (this.over) return; } }
     const cone = new THREE.InstancedBufferGeometry(), sides = half ? 5 : 8, ring = Array.from({ length: sides }, (_, i) => [Math.sin(i / sides * 2 * Math.PI), 0, Math.cos(i / sides * 2 * Math.PI)]);
     cone.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0, ...ring.flat()], 3)); cone.setIndex(ring.flatMap((_, i) => [0, i + 1, (i + 1) % sides + 1])); cone.instanceCount = m;
     cone.setAttribute('place', new THREE.InstancedBufferAttribute(rows, 4)); this.show('tree', cone);
