@@ -14,11 +14,11 @@ import { device, once, settle } from './device';
 import { shape } from './far-houses';
 import { houses, treesInPieces } from './far-list';
 import type { Post } from './post';
+import { BRIDGES, CHURCHES, HIGH, MAP, WIDE } from './prologue-plan';
 import type { Tile } from './tile';
 import type { TownFile } from './tile-worker';
 
-/** Corner of map.webp with the smallest x and z, and metres a pixel of the picture in full size; as `box` in town.bin, which comes too late for this. */
-export const MAP = { x: -3816, z: -3976, step: 2 };
+export { MAP };
 /** Heights are drawn so many times as high: from up here a real house would look like a tile. */
 export const TALL = 3;
 /** Degrees a second. */
@@ -26,14 +26,12 @@ export const TURN = 2;
 
 /** Metres above the sea: the point that the opening flight of the game circles (src/main.ts), so that both cameras can meet. */
 const LEVEL = 398;
-/** Sides of the picture in full size, pixels. */
-const WIDE = 2896, HIGH = 4242;
 /** The colour of the page behind the canvas (src/style.css): the table under the map. */
 const PAGE = 0xa9bcc4;
-/** Metres from the start after which everything belongs to the end of the wave. */
-const REACH = 2300;
-/** Shares of the wave: when the houses at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
-const LAST = 0.7, TREES = 0.08, BEAMS = 0.16, GROW = 0.14;
+/** Metres from the start: about as far as the picture reaches, and as far as the town does. */
+const NEAR = 1700, REACH = 4000;
+/** Shares of the wave: when the houses at `NEAR` and at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
+const MOST = 0.62, LAST = 0.7, TREES = 0.08, BEAMS = 0.16, GROW = 0.14;
 /** The wave takes at most this share of itself a second. */
 const SPEED = 0.6;
 /** Where the camera stands at the beginning, in radians from south towards east; how far it looks down, radians; its opening angle, degrees. */
@@ -61,6 +59,14 @@ const HOUSE = /* glsl */`
     float top = step(1.5, corner.z), c = cos(place.w), s = sin(place.w); vec2 at = vec2(corner.x * (size.x - top * wall.a * size.y), corner.y * size.y);
     return vec3(place.x + c * at.x + s * at.y, (min(corner.z, 1.) * size.z + top * size.w) * tall * g, place.y - s * at.x + c * at.y);
   }`;
+
+/** A beam of the height 1 and a golden fir that is stored 100 m too low, which tells them apart. The fir comes last and so covers the beam. */
+function beacon(): THREE.BufferGeometry {
+  const parts = [new THREE.CylinderGeometry(5, 8, 1, 8, 1, true).translate(0, 0.5, 0), ...[[18, 24, 14], [14, 22, 30], [9, 22, 46]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 8, 1, true).translate(0, y - 100, 0))];
+  const g = new THREE.BufferGeometry(), index: number[] = []; let n = 0; for (const p of parts) { index.push(...Array.from(p.index!.array, i => i + n)); n += p.getAttribute('position').count; }
+  for (const name of ['position', 'normal']) g.setAttribute(name, new THREE.Float32BufferAttribute(parts.flatMap(p => [...p.getAttribute(name).array]), 3));
+  g.setIndex(index); return g;
+}
 
 type Uniforms = Record<string, THREE.IUniform>;
 type Name = 'house' | 'shade' | 'tree' | 'mark' | 'markShade' | 'beam';
@@ -93,7 +99,7 @@ export class Table {
       void main(){
         // Metres beyond the edge of the map; it ends clean, with a narrow white border, and throws a soft shadow on the table.
         vec2 far = abs(ground - corner - side * .5) - side * .5, under = abs(ground + sun.xz * 90. - corner - side * .5) - side * .5;
-        float out_ = max(far.x, far.y), e = fwidth(out_); vec3 c = texture2D(map, (ground - corner) / side).rgb;
+        float out_ = max(far.x, far.y), e = fwidth(out_); vec3 c = texture2D(map, (ground - corner) / side).rgb * vec3(1.05, 1.04, 1.02);
         c = mix(c, vec3(.97, .96, .92), clamp(.5 + (out_ + 50.) / e, 0., 1.));
         c = mix(c, page * (1. - .32 * (1. - smoothstep(-40., 130., max(under.x, under.y)))), clamp(.5 + out_ / e, 0., 1.));
         gl_FragColor = vec4(mix(page, c, fresh), 1.);
@@ -123,9 +129,13 @@ export class Table {
         void main(){ float g = grown(begin); if (g <= 0.) { gl_Position = GONE; return; } vec3 n = dot(normal, cameraPosition - position) < 0. ? -normal : normal; tint = lit(paint.rgb * (.8 + .2 * paint.a), n); gl_Position = seen(position * vec3(1., tall * g, 1.)); }`, undefined, { side: THREE.DoubleSide }),
       markShade: add(this.marks_, CAST + 'attribute float begin; void main(){ float g = grown(begin); gl_Position = g <= 0. ? GONE : laid(position * vec3(1., tall * g, 1.)); }', dark, { side: THREE.DoubleSide }),
       beam: add(this.marks_, /* glsl */`
-        attribute vec3 place; varying float up;
-        void main(){ float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; } up = position.y; tint = vec3(1., .74, .16); gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(1., 360. * g, 1.)); }`,
-      'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .9 * (1. - up)); }', { transparent: true, depthWrite: false }),
+        attribute vec4 place; varying float up; // middle, begin, metres above the paper; position: the beam, 1 high, and below it, in metres, the fir
+        void main(){
+          float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; }
+          bool fir = position.y < 0.; up = fir ? 0. : position.y; tint = fir ? lit(vec3(1., .74, .16), normal) : vec3(1., .76, .18);
+          gl_Position = seen(vec3(place.x, 0., place.y) + vec3(position.x, (fir ? position.y + 100. : position.y * 380.) * g + place.w * tall, position.z));
+        }`,
+      'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .92 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
     this.meshes.beam.renderOrder = 1;
     // All shaders at once and beside the page; what comes later is then drawn without a pause.
@@ -139,7 +149,7 @@ export class Table {
   }
 
   /** When something at a place begins to grow, as a share of the wave. */
-  private begin(x: number, z: number) { return Math.min(1, Math.hypot(x - this.at.x, z - this.at.z) / REACH) * LAST; }
+  private begin(x: number, z: number) { const far = Math.hypot(x - this.at.x, z - this.at.z); return far < NEAR ? far / NEAR * MOST : MOST + Math.min(1, (far - NEAR) / (REACH - NEAR)) * (LAST - MOST); }
 
   private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; m.geometry = g; m.visible = true; }
 
@@ -149,14 +159,14 @@ export class Table {
     yield;
     const n = some.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), wall = new Uint8Array(n * 4), roof = new Uint8Array(n * 4);
     // The roofs of the aerial picture are grey from haze. On paper they get back the red of their tiles, each as much as chance will have it.
-    const paint = (to: Uint8Array, o: number, v: number, red: number) => {
-      const r = (v >> 11) * 255 / 31, g = (v >> 5 & 63) * 255 / 63, b = (v & 31) * 255 / 31, l = r * 0.3 + g * 0.6 + b * 0.1;
+    const paint = (to: Uint8Array, o: number, v: number, red: number, bright = 1) => {
+      const r = (v >> 11) * 255 / 31 * bright, g = (v >> 5 & 63) * 255 / 63 * bright, b = (v & 31) * 255 / 31 * bright, l = r * 0.3 + g * 0.6 + b * 0.1;
       to[o] = Math.min(255, r + (l * 1.75 - r) * red); to[o + 1] = Math.min(255, g + (l * 1.12 - g) * red); to[o + 2] = Math.min(255, b + (l * 0.86 - b) * red);
     };
     for (let i = 0; i < n; i++) {
       const k = some[i], o = i * 4, x = list.x[k], z = list.z[k];
       place.set([x, z, this.begin(x, z), list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
-      paint(wall, o, list.wall[k], 0); paint(roof, o, list.roof[k], list.kind[k] ? 0.45 + k * 0.618 % 1 * 0.5 : 0.2); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
+      paint(wall, o, list.wall[k], 0); if (list.kind[k]) paint(roof, o, list.roof[k], 0.45 + k * 0.618 % 1 * 0.5); else paint(roof, o, list.roof[k], 0.12, 1.4); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
       if (i % 2048 === 2047) yield;
     }
     const base = shape(), g = new THREE.InstancedBufferGeometry(); g.setIndex(base.index); g.setAttribute('position', base.getAttribute('position')); g.setAttribute('corner', base.getAttribute('corner')); g.instanceCount = n;
@@ -173,7 +183,7 @@ export class Table {
     cone.setAttribute('place', new THREE.InstancedBufferAttribute(rows, 4)); this.show('tree', cone);
   }
 
-  /** What far.bin leaves out, as the surveyor measured it: town hall, churches, hospital, station and others with a name. And a beam over every place in `firs`. */
+  /** What far.bin leaves out: town hall, churches, hospital, station and others with a name, as the surveyor measured them, and the bridges. And a beam over every place in `firs`. */
   *marks(tiles: Iterable<Tile>, firs: [x: number, z: number][]): Generator<void> {
     // Phones take the walls out of the tiles soon: hold on to them now.
     const some = [...tiles].filter(t => t.buildings.some(b => b[5])).map(({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }) => ({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }));
@@ -190,13 +200,24 @@ export class Table {
       }
       yield;
     }
+    const box = shape(), index = box.index!, corner = box.getAttribute('corner'), known = new Set(some.flatMap(t => t.buildings.map(b => b[5])));
+    for (const [x, z, long, wide, turn, foot, eaves, rise, wall, roof] of [...BRIDGES, ...Object.keys(CHURCHES).flatMap(name => known.has(name) ? [] : CHURCHES[name])]) {
+      const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), b = this.begin(x, z);
+      for (let i = 0; i < index.count; i++) {
+        const k = index.getX(i), u = corner.getX(k) * long, v = corner.getY(k) * wide, level = corner.getZ(k), color = corner.getW(k) === 2 ? roof : wall;
+        at.push(x + c * u + s * v, [foot, eaves, eaves + rise][level], z - s * u + c * v); paint.push(color >> 16, color >> 8 & 255, color & 255, level ? 255 : 0); begin.push(b);
+      }
+    }
+    yield;
     if (at.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
       g.computeVertexNormals(); this.show('mark', g); this.show('markShade', g);
     }
     if (firs.length) {
-      const g = new THREE.InstancedBufferGeometry(), shaft = new THREE.CylinderGeometry(6, 10, 1, 8, 1, true).translate(0, 0.5, 0);
-      g.setIndex(shaft.index); g.setAttribute('position', shaft.getAttribute('position')); g.setAttribute('place', new THREE.InstancedBufferAttribute(Float32Array.from(firs.flatMap(([x, z]) => [x, z, this.begin(x, z) + BEAMS])), 3)); g.instanceCount = firs.length;
+      /** A fir on a bridge stands on top of it. */
+      const deck = (x: number, z: number) => Math.max(0, ...BRIDGES.map(([bx, bz, long, wide, turn, , eaves, rise]) => { const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), dx = x - bx, dz = z - bz; return Math.abs(c * dx - s * dz) < long && Math.abs(s * dx + c * dz) < wide ? eaves + rise : 0; }));
+      const g = new THREE.InstancedBufferGeometry(), shaft = beacon();
+      g.setIndex(shaft.index); g.setAttribute('position', shaft.getAttribute('position')); g.setAttribute('normal', shaft.getAttribute('normal')); g.setAttribute('place', new THREE.InstancedBufferAttribute(Float32Array.from(firs.flatMap(([x, z]) => [x, z, this.begin(x, z) + BEAMS, deck(x, z)])), 4)); g.instanceCount = firs.length;
       this.show('beam', g);
     }
   }

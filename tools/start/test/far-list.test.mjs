@@ -2,11 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { houses, trees } from '../../../src/far-list.ts';
+import { MAP } from '../../../src/prologue-plan.ts';
 import { file, unpack } from './world.mjs';
 
 const far = unpack('far.bin'), list = houses(far);
-/** The corner of the picture of the town with the smallest x and z, and metres a pixel. */
-const MAP = { x: -3816, z: -3976, step: 2 };
 const bits = a => { let n = 0; for (let v of a) for (; v; v &= v - 1) n++; return n; };
 
 test('houses: all of them, 7,017 in the communes', () => {
