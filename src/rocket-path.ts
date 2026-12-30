@@ -92,7 +92,7 @@ export class Path {
     const since = h ? END : t, near = min(since, left);
     return {
       above, high, over,
-      cloud: smooth(550, 1300, high) * (1 - smooth(log(16e3), log(900e3), log(high + 1))),
+      cloud: smooth(550, 1300, high) * (1 - smooth(log(12e3), log(1500e3), log(high + 1))),
       down: smooth(0.3, 0.9, since) * smooth(0, 0.6, left),
       lift: near < 0.3 ? 90 * near * near : Infinity,
       wind: above ? 12 * (1 - smooth(160e3, 1500e3, high)) : 12 * smooth(0, 200, high),

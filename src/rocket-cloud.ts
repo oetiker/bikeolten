@@ -21,19 +21,21 @@ float heaps(vec2 p, int n, int seed){
   return 1. - near;
 }
 float waves(vec2 p, int n, int seed){
-  p *= float(n); ivec2 c = ivec2(floor(p)); vec2 f = p - floor(p); f = f * f * f * (f * (f * 6. - 15.) + 10.);
-  #define V(i, j) dice(wrap(c + ivec2(i, j), n), seed).x
-  return mix(mix(V(0, 0), V(1, 0), f.x), mix(V(0, 1), V(1, 1), f.x), f.y);
+  p *= float(n); ivec2 c = ivec2(floor(p)); vec2 f = p - floor(p), w = f * f * f * (f * (f * 6. - 15.) + 10.);
+  #define V(i, j) dot(dice(wrap(c + ivec2(i, j), n), seed).xy - .5, f - vec2(i, j))
+  return .5 + 1.5 * mix(mix(V(0, 0), V(1, 0), w.x), mix(V(0, 1), V(1, 1), w.x), w.y);
 }
 float cloud(vec2 p, int seed){
-  p += .03 * vec2(waves(p, 6, seed + 20), waves(p, 6, seed + 21)); // no round stays a round
-  float wide = .5 * waves(p, 3, seed) + .3 * waves(p, 6, seed + 1) + .2 * waves(p, 12, seed + 2);
-  float lumps = .45 * heaps(p, 7, seed + 3) + .27 * heaps(p, 15, seed + 4) + .17 * heaps(p, 31, seed + 5) + .11 * heaps(p, 63, seed + 6);
+  // Every finer grid is turned against the one before, by a turn that still repeats without a seam (whole numbers), or one would see lines; each is 2.2 times as fine.
+  const mat2 T = mat2(2., 1., -1., 2.); mat2 F = T * T, E = F * T;
+  p += .05 * vec2(waves(T * p, 2, seed + 20), waves(T * p, 2, seed + 21)); // no round stays a round
+  float wide = .5 * waves(p, 3, seed) + .3 * waves(T * p, 3, seed + 1) + .2 * waves(F * p, 3, seed + 2);
+  float lumps = .45 * heaps(p, 7, seed + 3) + .27 * heaps(T * p, 7, seed + 4) + .17 * heaps(F * p, 7, seed + 5) + .11 * heaps(E * p, 7, seed + 6);
   return clamp((.62 * wide + .38 * lumps - .3) * 2.1, 0., 1.);
 }
 void main(){
   vec2 p = at_ * .5 + .5; float d = cloud(p, 1);
-  gl_FragColor = vec4(d, clamp(.5 + 1.6 * (d - cloud(p + vec2(-.012, .014), 1)), 0., 1.), cloud(p, 40), 1.);
+  gl_FragColor = vec4(d, clamp(.5 + 2.6 * (d - cloud(p + vec2(-.012, .014), 1)), 0., 1.), cloud(p, 40), 1.);
 }`;
 
 const n = SLICES.length, float = (x: number) => x.toFixed(3);
@@ -49,19 +51,25 @@ vec3 look(vec2 at, float far, float tile, vec2 by){
 }
 vec2 place(int k){ return dice(ivec2(k + 64, 7), 3).xy; }
 // Fields of cloud as large as the view needs them, fixed to the ground. Every doubling of the distance the next size takes over, little by little.
-vec3 fields(vec2 at, float far, int k){ float tile = 2.6 * exp2(float(k)); vec2 by = place(k); return .7 * look(at, far, tile, by) + .3 * look(at.yx * vec2(1., -1.), far, tile * .19, by.yx).rrr * vec3(1., 0., 1.) + vec3(0., .3 * look(at, far, tile * .19, by.yx).g, 0.); }
+vec3 fields(vec2 at, float far, int k){
+  float tile = 2.6 * exp2(float(k)); vec2 by = place(k); vec3 fine = look(mat2(.86, .51, -.51, .86) * at, far, tile * .19, by.yx); // turned, so that nothing repeats
+  return .7 * look(at, far, tile, by) + .3 * fine;
+}
+
+// How light it is: heaps lit from the side, dark in the hollows between them.
+float body(vec3 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
 
 void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
-  vec3 light = mix(tint, vec3(1.), .1 + .5 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .34), sum = vec3(0.); float left = 1.; // left: what still shines through
+  vec3 light = mix(tint, vec3(1.), .1 + .5 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
   float deck = smoothstep(2.4, 5., high); // the slices grow into one deck
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
-    vec3 c = look(ray * far, far, 1.9, place(i));
-    float edge = mix(-.35, .5, smoothstep(1.05, .55, z)); // torn below, whole further up
-    a *= (1. - deck) * smoothstep(edge, edge + .4, c.r) * .85;
-    sum += left * a * mix(shade, light, c.g * .75 + .25 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
+    vec3 c = look(ray * far, far, 1.1, place(i));
+    float edge = mix(-.3, .56, smoothstep(1.2, .6, z)); // torn below, whole further up
+    a *= (1. - deck) * smoothstep(edge, edge + .3, c.r) * .85;
+    sum += left * a * mix(shade, light, body(c) * .8 + .2 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
   }
   if (deck > 0.) {
     float far = high - ${float(SLICES[n - 1])}; vec3 d = normalize(vec3(ray, -1.));
@@ -70,8 +78,8 @@ void main(){
     if (m < R) {
       float t = far * (2. * R + far) / (b + sqrt((R - m) * (R + m))); vec3 p = normalize(vec3(t * d.xy, R + far + t * d.z)); vec2 at = 2. * R * p.xy / (1. + p.z);
       float size = log2(far), k = floor(size); vec3 c = mix(fields(at, far, int(k)), fields(at, far, int(k) + 1), size - k);
-      float edge = mix(1.05, -.35, cover), a = deck * smoothstep(edge, edge + .35, c.r) * smoothstep(0., .25, cover);
-      sum += left * a * mix(shade, light, clamp((c.g - .5) * 1.5 + .62, 0., 1.)); left *= 1. - a;
+      float edge = .85 - 1.2 * pow(cover, 1.6), a = deck * smoothstep(edge, edge + .35, c.r) * smoothstep(0., .25, cover);
+      sum += left * a * mix(shade, light, body(c)); left *= 1. - a;
     }
   }
   // Haze closes what the slices leave open: at 1 nothing at all is seen of what lies below.
