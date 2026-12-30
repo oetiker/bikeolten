@@ -96,6 +96,10 @@ if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
       if (!await flight()) { check(false, `skip by ${code}: no flight`); continue; } const was = await c.run(() => ({ ...look(), flying: false, rocket: false, cloud: false })); await pass(4); await down(code); const s = await pass(3, '() => !flying()'); const most = await c.run(() => { let most = 0; const y = at.y; pass(2, () => { most = Math.max(most, velo.me.position.y - y); return false; }); return most; }); await up(code);
       await pass(.1); const now = await look(); check(s <= 1.84 && JSON.stringify(was) === JSON.stringify(now) && most < .5, `skip by ${code}: down after ${s.toFixed(2)} s, nothing else happens (${JSON.stringify(now)}, ${most.toFixed(2)} m high)`);
     }
+    // A gamepad: a button that was down before the start means nothing, letting go of it neither, another one skips.
+    await c.run(() => { window.pad = { connected: true, index: 0, axes: [0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; mat(); pad.buttons[0].pressed = true; });
+    const off = await rise(); await pass(4); const still = await c.run(() => { const on = flying(); pad.buttons[0].pressed = false; pass(1); return on && flying(); }); await c.run(() => { pad.buttons[2].pressed = true; }); const after = await pass(3, '() => !flying()'); await c.run(() => { navigator.getGamepads = () => []; });
+    check(off && still && after <= 1.84, `skip by a gamepad: down after ${after.toFixed(2)} s, not by the button it started with`);
     // With the mouse, on places where there are buttons.
     const spots = await c.run(() => ['#mini', '#buttons [data-do=hour]', '#count'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left + r.width / 2, r.top + r.height / 2]; }));
     for (const [name, x, y] of spots) {
