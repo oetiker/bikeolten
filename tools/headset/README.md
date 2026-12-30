@@ -22,7 +22,7 @@ It does not fire `inputsourceschange`, so `renderer.xr.getController()` of three
 
 Start a server of its own on port 5640 and leave it running. `--configLoader native` writes nothing into `node_modules`, and the cache is in `data/raw/work/vite-bench`.
 
-    pnpm exec vite --config tools/headset/vite.config.mjs --configLoader native
+    node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
     export BASE=http://127.0.0.1:5640/
     node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
@@ -42,6 +42,6 @@ Run one script at a time: they share the profile and the debugging port. `localS
 
 ## The normal game must stay as it is
 
-`normal.mjs` seeds `Math.random`, drives the animation frames by hand and takes pictures from three fixed cameras. `new` prints the requests that only one of the two made, the differences in `velo.info()` and the share of pixels of which one colour differs by more than 8 of 255.
+`normal.mjs` seeds `Math.random`, drives the animation frames by hand and takes pictures from three fixed cameras. `new` prints the requests that only one of the two made, the differences in `velo.info()` and the share of pixels of which one colour differs by more than 8 of 255. Its last line is `SAME`, or `DIFFERS` with exit code 1: a request more or less, another number, more than 0.01 % of the pixels of a picture, or an error on the page. `base` notes the commit of the game it was taken from.
 
 Noise, measured by comparing the same code with itself, several runs on one computer: no request differs, `velo.info()` is the same, 0.000 % of the pixels differ. So any difference deserves a look. `base` and `new` have to come from the same computer and browser.

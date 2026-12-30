@@ -6,6 +6,9 @@
   const ry = a => { const s = Math.sin(a), c = Math.cos(a); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); };
   const rx = a => { const s = Math.sin(a), c = Math.cos(a); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); };
   const rz = a => { const s = Math.sin(a), c = Math.cos(a); return new Float32Array([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]); };
+  // A transform as WebXR gives it: the matrix, and the same as a place and a turn (yaw, then pitch, then roll, in degrees).
+  const turn = (yaw, pitch = 0, roll = 0) => { const h = a => [Math.sin(a * rad / 2), Math.cos(a * rad / 2)], [sy, cy] = h(yaw), [sx, cx] = h(pitch), [sz, cz] = h(roll), x = cy * sx, y = sy * cx, z = -sy * sx, w = cy * cx; return { x: x * cz + y * sz, y: y * cz - x * sz, z: z * cz + w * sz, w: w * cz - z * sz }; };
+  const transform = (matrix, orientation) => ({ matrix, orientation, position: { x: matrix[12], y: matrix[13], z: matrix[14], w: 1 } });
   const pad = () => ({ mapping: 'xr-standard', connected: true, buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0] });
   const xr = window.XR = { head: { x: 0.3, y: 0.1, z: -0.2, yaw: 40, pitch: 0, roll: 0 }, left: pad(), right: pad(), session: null, time: 0, near: 0.1, far: 1000, supported: true, fail: false, lost: false };
   // The hands: where the controller points from, in the space of the session like the head (metres, degrees, forward is -z). At the start below and ahead of the head.
@@ -16,7 +19,7 @@
   let sources; (xr.sources = (...names) => { sources = names.flatMap(n => all[n]); })('left', 'right');
   /** 'visible', 'visible-blurred' (a menu lies over the picture) or 'hidden' (no pictures at all). */
   xr.hide = state => { const s = xr.session; if (!s) return; s.visibilityState = state; s.dispatchEvent(new Event('visibilitychange')); };
-  const aim = space => { const s = sources.find(o => o.targetRaySpace === space); if (!s) return null; const p = xr[s.handedness].pose; return { transform: { matrix: mul(mul(move(p.x, p.y, p.z), ry(p.yaw * rad)), rx(p.pitch * rad)) } }; };
+  const aim = space => { const s = sources.find(o => o.targetRaySpace === space); if (!s) return null; const p = xr[s.handedness].pose; return { transform: transform(mul(mul(move(p.x, p.y, p.z), ry(p.yaw * rad)), rx(p.pitch * rad)), turn(p.yaw, p.pitch)) }; };
   // Quest 3, about: 54 degrees outwards, 40 inwards, 44 up, 55 down.
   const lens = eye => { const l = -T(eye ? 40 : 54), r = T(eye ? 54 : 40), t = T(44), b = -T(55), n = xr.near, f = xr.far; return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, (r + l) / (r - l), (t + b) / (t - b), -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0]); };
   class Session extends EventTarget {
@@ -31,7 +34,7 @@
   /** Draws n pictures, dt seconds apart. While the session is hidden time passes but nothing is drawn. */
   xr.step = (n = 1, dt = 1 / 72) => { for (let i = 0; i < n; i++) { const s = xr.session, f = s?.next; if (!f) return false; xr.time = Math.max(xr.time + dt * 1000, 0); if (s.visibilityState === 'hidden') continue; s.next = null; f(xr.time, { session: s, getPose: aim, getViewerPose: () => {
     if (xr.lost) return null; const h = xr.head, m = mul(mul(mul(mul(move(h.x, h.y, h.z), ry(h.yaw * rad)), rx(h.pitch * rad)), rz(h.roll * rad)), move(0, 0, 0));
-    return { transform: { matrix: m }, views: [0, 1].map(e => ({ eye: e ? 'right' : 'left', projectionMatrix: lens(e), transform: { matrix: mul(m, move(e ? 0.032 : -0.032, 0, 0)) } })) }; } }); } return xr.session?.visibilityState !== 'hidden'; };
+    const q = turn(h.yaw, h.pitch, h.roll); return { transform: transform(m, q), views: [0, 1].map(e => ({ eye: e ? 'right' : 'left', projectionMatrix: lens(e), transform: transform(mul(m, move(e ? 0.032 : -0.032, 0, 0)), q) })) }; } }); } return xr.session?.visibilityState !== 'hidden'; };
   window.XRWebGLLayer = class { constructor() { this.framebuffer = null; this.framebufferWidth = 2 * W; this.framebufferHeight = H; this.fixedFoveation = 0; } getViewport(v) { return { x: v.eye === 'right' ? W : 0, y: 0, width: W, height: H }; } };
   delete window.XRWebGLBinding; WebGL2RenderingContext.prototype.makeXRCompatible = async () => {};
   Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: async () => xr.supported, requestSession: async () => { if (xr.fail) throw new DOMException('refused', 'NotAllowedError'); xr.time = performance.now(); return xr.session = new Session(); } } });
