@@ -61,7 +61,7 @@ float body(vec3 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
 
 void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
-  vec3 light = mix(tint, vec3(1.), .1 + .5 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
+  vec3 light = mix(tint, mix(vec3(.55, .72, 1.), vec3(1.), tint.b), .13 + .47 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
   float deck = smoothstep(1.5, 3.2, high); // the slices grow into one deck
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
