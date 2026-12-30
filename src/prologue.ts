@@ -20,7 +20,7 @@ import type { TownFile } from './tile-worker';
 /** Corner of map.webp with the smallest x and z, and metres a pixel of the picture in full size; as `box` in town.bin, which comes too late for this. */
 export const MAP = { x: -3816, z: -3976, step: 2 };
 /** Heights are drawn so many times as high: from up here a real house would look like a tile. */
-export const TALL = 6;
+export const TALL = 3;
 /** Degrees a second. */
 export const TURN = 2;
 
@@ -31,7 +31,7 @@ const WIDE = 2896, HIGH = 4242;
 /** The colour of the page behind the canvas (src/style.css): the table under the map. */
 const PAGE = 0xa9bcc4;
 /** Metres from the start after which everything belongs to the end of the wave. */
-const REACH = 3000;
+const REACH = 2300;
 /** Shares of the wave: when the houses at `REACH` begin, how much later the trees and the beams of a place follow, how long one thing grows. LAST + BEAMS + GROW = 1. */
 const LAST = 0.7, TREES = 0.08, BEAMS = 0.16, GROW = 0.14;
 /** The wave takes at most this share of itself a second. */
@@ -48,10 +48,10 @@ const COMMON = /* glsl */`
   vec4 seen(vec3 p){ return projectionMatrix * viewMatrix * vec4(p.x, p.y + ${LEVEL}., p.z, 1.); }
   const vec4 GONE = vec4(2., 2., 2., 1.);
   // Sunlight is warm, shade is cool.
-  vec3 lit(vec3 c, vec3 n){ return c * mix(vec3(.64, .67, .76), vec3(1.08, 1.04, .97), clamp(dot(n, sun) * 1.2 + .08, 0., 1.)); }
+  vec3 lit(vec3 c, vec3 n){ return c * mix(vec3(.76, .70, .70), vec3(1.16, 1.10, 1.), clamp(dot(n, sun) * 1.2 + .08, 0., 1.)); }
 `;
 /** Shadows lie on the paper, a metre above it so that they win. */
-const CAST = /* glsl */`varying vec2 ground; vec4 cast(vec3 p){ p.xz -= sun.xz / sun.y * p.y; ground = p.xz; return seen(vec3(p.x, 1., p.z)); }`;
+const CAST = /* glsl */`varying vec2 ground; vec4 laid(vec3 p){ p.xz -= sun.xz / sun.y * p.y; ground = p.xz; return seen(vec3(p.x, 1., p.z)); }`;
 const PAPER = /* glsl */`uniform sampler2D map; varying vec2 ground; const vec2 corner = vec2(${MAP.x}., ${MAP.z}.), side = vec2(${WIDE * MAP.step}., ${HIGH * MAP.step}.);`;
 
 const HOUSE = /* glsl */`
@@ -87,7 +87,7 @@ export class Table {
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: { ...uniforms, front }, vertexShader: COMMON + vertexShader, fragmentShader, toneMapped: false, ...more }));
       mesh.visible = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; scene.add(mesh); return mesh;
     };
-    const dark = PAPER + 'void main(){ gl_FragColor = vec4(texture2D(map, (ground - corner) / side).rgb * vec3(.66, .68, .76), 1.); }';
+    const dark = PAPER + 'void main(){ gl_FragColor = vec4(texture2D(map, (ground - corner) / side).rgb * vec3(.68, .67, .74), 1.); }';
     this.paper = add(this.town_, /* glsl */`varying vec2 ground; void main(){ ground = position.xz; gl_Position = seen(position); }`, PAPER + /* glsl */`
       uniform vec3 page, sun; uniform float fresh; varying vec3 tint;
       void main(){
@@ -109,22 +109,22 @@ export class Table {
           tint = lit(part < 1.5 || part > 2.5 && wall.a < .5 ? wall.rgb * (corner.z < .5 ? .8 : 1.) : roof.rgb, n);
           gl_Position = seen(body(g));
         }`, undefined, { side: THREE.DoubleSide }),
-      shade: add(this.town_, HOUSE + CAST + 'void main(){ float g = grown(place.z); gl_Position = g <= 0. ? GONE : cast(body(g)); }', dark, { side: THREE.DoubleSide }),
+      shade: add(this.town_, HOUSE + CAST + 'void main(){ float g = grown(place.z); gl_Position = g <= 0. ? GONE : laid(body(g)); }', dark, { side: THREE.DoubleSide }),
       tree: add(this.town_, /* glsl */`
         attribute vec4 place; // middle, height, begin
         void main(){
           float g = grown(place.w), some = fract(place.x * .377 + place.y * .713); if (g <= 0.) { gl_Position = GONE; return; }
-          vec3 n = normalize(vec3(position.x, .55, position.z));
-          tint = lit(mix(vec3(.47, .62, .36), vec3(.66, .76, .47), some) * (.72 + .4 * position.y), n);
-          gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(3.5 + place.z * .32, place.z * tall * .8, 3.5 + place.z * .32) * g);
+          vec3 n = normalize(vec3(position.x, .7, position.z)); float wide = 4.5 + place.z * .3;
+          tint = lit(mix(vec3(.50, .64, .38), vec3(.66, .76, .48), some) * (.74 + .3 * position.y), n);
+          gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(wide, place.z * tall * .75, wide) * g);
         }`),
       mark: add(this.marks_, /* glsl */`
         attribute vec4 paint; attribute float begin; // paint.a: 0 at the foot
-        void main(){ float g = grown(begin); if (g <= 0.) { gl_Position = GONE; return; } tint = lit(paint.rgb * (.8 + .2 * paint.a), normal); gl_Position = seen(position * vec3(1., tall * g, 1.)); }`, undefined, { side: THREE.DoubleSide }),
-      markShade: add(this.marks_, CAST + 'attribute float begin; void main(){ float g = grown(begin); gl_Position = g <= 0. ? GONE : cast(position * vec3(1., tall * g, 1.)); }', dark, { side: THREE.DoubleSide }),
+        void main(){ float g = grown(begin); if (g <= 0.) { gl_Position = GONE; return; } vec3 n = dot(normal, cameraPosition - position) < 0. ? -normal : normal; tint = lit(paint.rgb * (.8 + .2 * paint.a), n); gl_Position = seen(position * vec3(1., tall * g, 1.)); }`, undefined, { side: THREE.DoubleSide }),
+      markShade: add(this.marks_, CAST + 'attribute float begin; void main(){ float g = grown(begin); gl_Position = g <= 0. ? GONE : laid(position * vec3(1., tall * g, 1.)); }', dark, { side: THREE.DoubleSide }),
       beam: add(this.marks_, /* glsl */`
         attribute vec3 place; varying float up;
-        void main(){ float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; } up = position.y; tint = vec3(1., .71, .18); gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(1., 420. * g, 1.)); }`,
+        void main(){ float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; } up = position.y; tint = vec3(1., .74, .16); gl_Position = seen(vec3(place.x, 0., place.y) + position * vec3(1., 360. * g, 1.)); }`,
       'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .9 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
     this.meshes.beam.renderOrder = 1;
@@ -148,11 +148,15 @@ export class Table {
     const list = houses(file), some: number[] = []; for (let k = 0; k < list.n; k++) if (!list.beyond[k] || castleBox(list.x[k], list.z[k])) some.push(k);
     yield;
     const n = some.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), wall = new Uint8Array(n * 4), roof = new Uint8Array(n * 4);
-    const paint = (to: Uint8Array, o: number, v: number) => { to[o] = (v >> 11) * 255 / 31; to[o + 1] = (v >> 5 & 63) * 255 / 63; to[o + 2] = (v & 31) * 255 / 31; };
+    // The roofs of the aerial picture are grey from haze. On paper they get back the red of their tiles, each as much as chance will have it.
+    const paint = (to: Uint8Array, o: number, v: number, red: number) => {
+      const r = (v >> 11) * 255 / 31, g = (v >> 5 & 63) * 255 / 63, b = (v & 31) * 255 / 31, l = r * 0.3 + g * 0.6 + b * 0.1;
+      to[o] = Math.min(255, r + (l * 1.75 - r) * red); to[o + 1] = Math.min(255, g + (l * 1.12 - g) * red); to[o + 2] = Math.min(255, b + (l * 0.86 - b) * red);
+    };
     for (let i = 0; i < n; i++) {
       const k = some[i], o = i * 4, x = list.x[k], z = list.z[k];
       place.set([x, z, this.begin(x, z), list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
-      paint(wall, o, list.wall[k]); paint(roof, o, list.roof[k]); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
+      paint(wall, o, list.wall[k], 0); paint(roof, o, list.roof[k], list.kind[k] ? 0.45 + k * 0.618 % 1 * 0.5 : 0.2); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
       if (i % 2048 === 2047) yield;
     }
     const base = shape(), g = new THREE.InstancedBufferGeometry(); g.setIndex(base.index); g.setAttribute('position', base.getAttribute('position')); g.setAttribute('corner', base.getAttribute('corner')); g.instanceCount = n;

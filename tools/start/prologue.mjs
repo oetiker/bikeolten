@@ -6,14 +6,13 @@
 import { BASE, chrome } from '../headset/chrome.mjs';
 
 const [, , what = 'look', wanted = ''] = process.argv, PAGE = process.env.PAGE ?? 'tools/start/table.html';
-const SIZES = { wide: [1280, 800, 1], upright: [393, 852, 2, 'phone'] }, PLACES = { bridge: '', trimbach: 'x=-60&z=-1700' }, STAGES = [0, 0.25, 0.5, 0.75, 1];
+const SIZES = { wide: [1280, 800, Number(process.env.RATIO ?? 1)], upright: [393, 852, 2, 'phone'] }, PLACES = { bridge: '', trimbach: 'x=-60&z=-1700' }, STAGES = [0, 0.25, 0.5, 0.75, 1];
 /** Seconds that a whole start takes in these pictures; the table turns meanwhile. */
 const LONG = Number(process.env.LONG ?? 8);
 const c = await chrome(Number(process.env.DEBUG ?? 5770), 'table-profile'); let bad = 0;
 const open = async (query, [w, h, ratio]) => {
   await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: ratio, mobile: false });
   await c.go(BASE + PAGE + '?' + query); await c.until(() => document.body?.dataset.bench === 'ready', 60);
-  const faults = await c.run(() => window.bench.faults); if (faults.length) { bad++; console.log('SHADER', faults); }
 };
 const query = (place, size) => [PLACES[place], size[3] && 'q=' + size[3], process.env.QUERY].filter(Boolean).join('&');
 const show = list => { const s = [...list].sort((a, b) => a - b); return `${s.length} times, median ${s[s.length >> 1].toFixed(2)}, 95 % ${s[Math.floor(s.length * 0.95)].toFixed(2)}, longest ${s.at(-1).toFixed(2)} ms`; };
@@ -39,4 +38,5 @@ if (what === 'time') for (const [name, size] of Object.entries(SIZES)) {
   await c.run(() => window.bench.to(0.5, 2)); console.log(name, 'picture', show(await c.run(() => window.bench.time(300))));
 }
 if (c.seen.errors.length) { bad++; console.log(c.seen.errors); }
+{ const faults = await c.run(() => window.bench.faults); if (faults.length) { bad++; console.log('SHADER', faults); } }
 console.log(bad ? 'FAILED' : 'ALL OK'); c.stop(); process.exit(bad ? 1 : 0);
