@@ -1,16 +1,152 @@
-/** The headset mode (WebXR, Meta Quest browser). Loaded only with ?vr=neu. Still a stub: the page works, the headset shows nothing. */
-import type * as THREE from 'three';
+/**
+ * The headset mode (WebXR, Meta Quest browser), loaded only with ?vr=neu: riding. This file holds the session and the button on the page, and connects sticks, view and levels with the game.
+ * ?scale=0.8 sets the resolution, ?hz=90 the refresh rate, ?level=1 the first level, ?layers=0 draws through the older XRWebGLLayer.
+ */
+import * as THREE from 'three';
 import type { Controls } from '../bike';
-import type { Game, Mode } from './types';
+import { current, setSeason } from '../season';
+import { DEFAULTS, type Choices } from './choices';
+import { Levels, MOST, blocks } from './levels';
+import { Buttons, ride, type Hand, type Pads } from './sticks';
+import type { Game, Mode, Switches } from './types';
+import { View } from './view';
+
+const params = new URLSearchParams(location.search), number = (key: string, low: number, high: number, or: number) => { const v = parseFloat(params.get(key) ?? ''); return Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : or; };
+/** What the choices of traffic and people mean for src/life.ts. */
+const CARS = [0, 0.4, 1], PEOPLE = { 1: 0.35, 2: 1 };
 
 export class HeadsetMode implements Mode {
-  on = false; readonly paused = false;
-  constructor(readonly game: Game, readonly far: number) {}
-  poll(_dt: number) {}
-  controls(c: Controls) { return c; }
-  head(_camera: THREE.PerspectiveCamera, _dt: number) {}
-  draw(_camera: THREE.PerspectiveCamera) {}
-  tick(_real: number) { return false; }
-  async prepare(_camera: THREE.PerspectiveCamera) {}
-  mood() {}
+  /** The headset draws. */
+  on = false;
+  /** An own menu is open: the game waits. */
+  menu = false;
+  private level = Math.floor(number('level', 1, MOST, 2)) - 1;
+  private view: View; private levels: Levels; private buttons = new Buttons(); private session: XRSession | null = null; private camera: THREE.PerspectiveCamera | null = null;
+  /** Chosen in the headset, for this visit; the rest is as the game or DEFAULTS have it. */
+  private chosen: Partial<Choices> = {};
+  private before: { switches: Switches; near: number; far: number; end: () => void } | null = null;
+  private pads: Pads = { left: null, right: null }; private hop = false; private turn = 0; private sprint = false; private waited = false; private since = 0;
+  private info = { calls: 0, triangles: 0, shadow: 0, shadowTriangles: 0 }; private shade = { calls: 0, triangles: 0 };
+  private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
+
+  constructor(readonly game: Game, private far: number) {
+    this.view = new View(game.renderer, game.scene, game.snow, far); this.levels = new Levels(game, this.view.camera);
+    // Calls of the shadow maps are counted apart from those of the eyes.
+    const { shadowMap, info } = game.renderer as THREE.WebGLRenderer & { shadowMap: { render: (...a: unknown[]) => void } }, render = shadowMap.render;
+    shadowMap.render = (...a: unknown[]) => { render.apply(shadowMap, a); this.shade = { calls: info.render.calls, triangles: info.render.triangles }; };
+    game.renderer.domElement.addEventListener('webglcontextlost', () => { void this.session?.end().catch(() => {}); });
+    const { box, button, text } = this; box.id = 'headset'; box.style.cssText = 'position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);z-index:50;max-width:min(92vw,46rem);padding:1rem 1.4rem;border-radius:14px;background:#14242bf2;color:#fff;text-align:center';
+    button.textContent = '3D-Brille starten'; button.style.cssText = 'font:700 24px system-ui;padding:.7em 1.4em;border:0;border-radius:12px;background:#c4252d;color:#fff;cursor:pointer'; button.disabled = true; button.onclick = () => void this.enter();
+    text.style.cssText = 'white-space:pre-wrap;text-align:left;font:16px/1.45 system-ui,sans-serif;margin:0 0 1em'; text.hidden = true; box.append(text, button); document.body.append(box);
+  }
+
+  // ---------- The page and the session ----------
+  private say(words: string) { this.text.hidden = !words; this.text.textContent = words; }
+
+  /** Both sets of shaders before the start: with shadow and street lights, and without. Otherwise a change of level would stop the picture. */
+  async prepare(camera: THREE.PerspectiveCamera) {
+    const { game: { renderer, scene, fronts }, levels, view } = this; this.camera = camera; blocks(fronts); view.covers(true);
+    levels.lights(false); const lean = renderer.compileAsync(scene, camera); levels.lights(true); await lean; await renderer.compileAsync(scene, camera); view.covers(false);
+    let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
+    if (able) this.button.disabled = false; else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+  }
+
+  private async enter() {
+    if (this.session || this.button.disabled) return;
+    if (this.game.bike.parked) { this.say('Bitte zuerst aufs Velo steigen.'); return; } // whoever got off after a ride
+    this.button.disabled = true; const { xr } = this.game.renderer;
+    try {
+      const session = this.session = await navigator.xr!.requestSession('immersive-vr', { optionalFeatures: ['layers'] });
+      session.addEventListener('end', () => this.leave(), { once: true });
+      // Without pictures nobody asks `paused`: the noise has to stop here.
+      session.addEventListener('visibilitychange', () => { if (session.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
+      if (params.get('layers') === '0' && typeof XRWebGLBinding !== 'undefined') delete (XRWebGLBinding.prototype as unknown as Record<string, unknown>).createProjectionLayer;
+      xr.enabled = true; xr.cameraAutoUpdate = false; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(number('scale', 0.5, 1.5, 1));
+      const wish = number('hz', 60, 120, 72), rates = (session as { supportedFrameRates?: Float32Array }).supportedFrameRates;
+      await xr.setSession(session); if (!this.session) return; // taken off already
+      // Not waited for: the answer may come only after the first pictures.
+      if (rates && Array.from(rates).includes(wish)) void (session as unknown as { updateTargetFrameRate(hz: number): Promise<void> }).updateTargetFrameRate(wish).catch(() => {});
+      xr.getReferenceSpace()?.addEventListener('reset', () => this.view.ahead(2));
+      this.begin();
+    } catch (e) {
+      const open = this.session; this.session = null; void open?.end().catch(() => {}); this.button.disabled = false;
+      this.say(`Die 3D-Brille liess sich nicht starten. Bitte nochmals versuchen oder die Seite neu laden.\n(${String(e)})`);
+    }
+  }
+
+  private begin() {
+    const { game: { switches: { hour, mist, muted }, bike }, camera } = this;
+    this.before = { switches: { hour, mist, muted }, near: camera!.near, far: camera!.far, end: this.game.start() }; bike.firstPerson(true, true);
+    this.say(''); this.box.hidden = true; this.menu = this.waited = this.sprint = false; this.buttons.hush(); this.since = 0; this.view.reset();
+    this.on = this.ridden = true; this.crowd(); this.choose(this.level); this.apply(this.chosen);
+  }
+
+  /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them. */
+  private leave() {
+    this.session = null; this.button.disabled = false; this.box.hidden = false; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
+    const { before, game, camera } = this; if (!this.on || !before) return; this.on = this.menu = false;
+    this.levels.undo(); this.view.covers(false); Object.assign(game.switches, before.switches); before.end();
+    Object.assign(camera!, { near: before.near, far: before.far }); setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size
+  }
+
+  // ---------- Choices and levels ----------
+  /** All settings as they are now. */
+  get choices(): Choices { const { hour, mist, muted } = this.game.switches; return { ...DEFAULTS, ...this.chosen, ...current(), hour, mist, sound: !muted }; }
+  /** Shows at once in the game, and is kept for the next start. */
+  set(change: Partial<Choices>) { Object.assign(this.chosen, change); if (this.on) this.apply(change); }
+  /** Only what is different: setting the sky anew takes time and a dark picture. */
+  private apply(change: Partial<Choices>) {
+    const { switches } = this.game, now = current(), { season = now.season, snow = now.snow, hour = switches.hour, mist = switches.mist, sound = !switches.muted } = change;
+    if (season !== now.season || snow !== now.snow) setSeason(season, snow);
+    if (hour !== switches.hour) switches.hour = hour; if (mist !== switches.mist) switches.mist = mist; if (sound === switches.muted) switches.muted = !sound;
+    if ('traffic' in change || 'people' in change) this.crowd();
+  }
+  private crowd() { const { traffic, people } = this.choices; this.levels.chosen(CARS[traffic], PEOPLE[people]); }
+
+  /** From 0. People, trees and shadows change at once: in a dark picture nobody sees them jump. */
+  choose(level: number) { this.level = level; if (!this.on) return; this.levels.apply(level); this.view.far = this.levels.sight || this.far; this.view.dim(); }
+  /** The same for light and leaves, whoever changed them. */
+  mood() { this.levels.mood(); if (this.on) this.view.dim(); }
+
+  // ---------- Every picture ----------
+  get paused() { return this.on && (this.menu || this.session?.visibilityState !== 'visible'); }
+
+  poll(dt: number) {
+    this.hop = false; this.turn = 0; if (!this.on) return;
+    const hand = (side: XRHandedness): Hand | null => {
+      for (const { handedness, gamepad: g } of this.session?.inputSources ?? []) if (handedness === side && g?.mapping === 'xr-standard') { const down = (i: number) => g.buttons[i]?.pressed ?? false; return { x: g.axes[2] ?? 0, y: g.axes[3] ?? 0, trigger: down(0), low: down(4), high: down(5) }; }
+      return null;
+    };
+    this.pads = { left: hand('left'), right: hand('right') };
+    if (this.paused) { this.waited = true; return; }
+    if (this.waited) { this.waited = this.sprint = false; this.buttons.hush(); } // what is held on the way back was not meant for the ride
+    const w = this.buttons.read(this.pads, dt, this.choices.look === 'smooth'); this.hop = w.hop; this.turn = w.turn;
+    if (w.bell) this.game.bell(); if (w.ahead) this.view.ahead();
+  }
+
+  /** Adds the left stick to keyboard and thumbs. */
+  controls(c: Controls): Controls {
+    if (!this.on) return c; const r = ride(this.pads.left, this.sprint); this.sprint = r.sprint;
+    return { ...c, pedal: Math.max(c.pedal, r.pedal), brake: Math.max(c.brake, r.brake), steer: THREE.MathUtils.clamp(c.steer + r.steer, -1, 1), sprint: c.sprint || r.sprint, hop: c.hop || this.hop };
+  }
+
+  head(camera: THREE.PerspectiveCamera, dt: number) {
+    const { view, game: { bike }, choices } = this; if (!this.on) { view.camera.position.copy(camera.position); return; } // the snow asks for it, without glasses as well
+    bike.shake = bike.swing = 0; bike.showArms(true); // whatever the eyes of the page have just done
+    view.place(bike, this.turn, this.paused ? { ...choices, edge: 0 } : choices, dt); view.frame(camera);
+  }
+
+  draw(camera: THREE.PerspectiveCamera) {
+    const { renderer, scene } = this.game, { render } = renderer.info, eyes = (renderer.xr.getCamera() as THREE.ArrayCamera).cameras.length; if (!eyes) return;
+    this.levels.frame(camera.position); this.shade = { calls: 0, triangles: 0 }; renderer.render(scene, camera); // into the target that three.js chose for the headset
+    const { calls, triangles } = this.shade; this.info = { calls: Math.round((render.calls - calls) / eyes), triangles: Math.round((render.triangles - triangles) / eyes), shadow: calls, shadowTriangles: triangles };
+  }
+
+  tick(real: number): boolean {
+    if (!this.on) { if (!this.ridden && !this.session && !document.body.classList.contains('intro')) this.box.hidden = true; return false; } // rides without glasses
+    this.since += real; if (this.since >= 1) { this.since = 0; this.levels.trim(); } return true;
+  }
+
+  /** Numbers of the last picture, for tests. */
+  get numbers() { const { view } = this; return { ...this.info, level: this.level + 1, turn: view.turn, rig: view.rig.matrixWorld.elements.slice(), view: view.numbers }; }
 }

@@ -1,0 +1,108 @@
+/** How much of the town the headset draws: four levels, applied to the game while it runs and taken back at the end. */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { device } from '../device';
+import { light } from '../glass';
+import { DETAIL } from '../nature';
+import { plants, scope } from '../plants';
+import type { Game } from './types';
+
+interface Level {
+  /** Metres to the end of the world; fog hides it. 0: the real one, with the hills. */
+  sight: number;
+  /** Metres within which tiles are drawn, and beyond which they are taken away. */
+  near: number; drop: number;
+  /** Leaves: the higher, the sooner trees become simple. Share of the far trees and houses. */
+  thrift: number; far: number;
+  /** Metres of shadow, 0 for none, and the street lights: both cost in every pixel. The lamp of the bike is always there, for the tunnels. */
+  shadow: number; lamps: boolean;
+  rich: number; foveation: number;
+  /** Metres of detailed ground, 0 for the usual, and by how much small parts of buildings vanish earlier. */
+  soil: number; parts: number;
+  /** Share of the people, and whether crows fly. */
+  folk: number; crows: boolean;
+}
+const LEVELS: Level[] = [
+  { sight: 450, near: 110, drop: 240, thrift: 3.2, far: 0.2, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 45, parts: 0.25, folk: 0.5, crows: false },
+  { sight: 450, near: 200, drop: 310, thrift: 2.4, far: 0.45, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 130, parts: 0.5, folk: 1, crows: false },
+  { sight: 0, near: 330, drop: 400, thrift: 1.4, far: 1, shadow: 130, lamps: true, rich: 1, foveation: 0.67, soil: 0, parts: 1, folk: 1, crows: true },
+  { sight: 0, near: 450, drop: 540, thrift: 1.1, far: 1.6, shadow: 220, lamps: true, rich: 1, foveation: 0.33, soil: 0, parts: 1.3, folk: 1, crows: true },
+];
+export const MOST = LEVELS.length;
+
+/** The detailed fronts are a mesh for each house, 700 calls for a look over the old town. Here they become one for each square of 60 m, before anything reaches the graphics card. */
+export function blocks(root: THREE.Object3D | undefined) {
+  if (!root) return; const cells = new Map<string, THREE.Mesh[]>();
+  for (const o of root.children) {
+    const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material) || !m.castShadow || !m.geometry.getAttribute('position')?.array.length) continue;
+    m.geometry.computeBoundingSphere(); const { x, z } = m.geometry.boundingSphere!.center, key = `${m.material.uuid},${Math.floor(x / 60)},${Math.floor(z / 60)}`; cells.set(key, [...cells.get(key) ?? [], m]);
+  }
+  for (const list of cells.values()) if (list.length > 1) { const g = mergeGeometries(list.map(m => m.geometry)); if (!g) continue; list[0].geometry = g; for (const first of list[0].children) (first as THREE.Mesh).geometry = g; for (const m of list.slice(1)) root.remove(m); }
+}
+
+export class Levels {
+  /** From 0; below that the game is as it always is. */
+  now = -1;
+  /** The fog as the sky has it, and what a level changes, as it was before. */
+  private fog = { density: 0, color: new THREE.Color() }; private before: { near: number; drop: number; thrift: number; rich: number } | null = null;
+  private crowd = { cars: 1, people: 1 }; private wrapped = new WeakSet<THREE.Object3D>();
+
+  /** `head`: the camera around both eyes. */
+  constructor(private game: Game, private head: THREE.PerspectiveCamera) { this.note(); }
+
+  /** Metres to the end of the world, 0 for the real one. */
+  get sight() { return LEVELS[this.now]?.sight ?? 0; }
+  private note() { const { fog } = this.game.sky; this.fog.density = fog.density; this.fog.color.copy(fog.color); }
+
+  apply(level: number) {
+    const l = LEVELS[level], { game } = this, { sky, renderer, bike } = game; this.now = level;
+    this.before ??= { near: device.near, drop: device.far, thrift: plants.thrift.value, rich: light.rich.value };
+    device.near = l.near; device.far = l.drop; plants.thrift.value = l.thrift; light.rich.value = l.rich; this.trees(Math.min(1, 1.4 / l.thrift)); this.lights(l.lamps); renderer.xr.setFoveation(l.foveation);
+    sky['dome'].scale.setScalar(l.sight ? l.sight * 0.96 / 9000 : 1); this.haze();
+    // Without shadows the unseen body of the rider is drawn for nothing.
+    bike['trunk'].visible = l.shadow > 0; for (const o of game.folk) o.visible = l.crows;
+    this.share(); this.trim();
+  }
+
+  /** Hour, mist or season changed: the sky has set its fog anew. */
+  mood() { this.note(); if (this.now >= 0) this.haze(); }
+  /** The thicker of the two fogs counts, or mist would not show where a level ends the world early. */
+  private haze() {
+    const { fog } = this.game.sky, own = this.sight ? 1.9 / this.sight : 0; fog.density = Math.max(this.fog.density, own);
+    fog.color.copy(own > this.fog.density ? light.skyLow.value : this.fog.color);
+  }
+
+  /** Traffic and people as chosen, 0 to 1. */
+  chosen(cars: number, people: number) { this.crowd = { cars, people }; if (this.now >= 0) this.share(); }
+  private share() { const { cars, people } = this.crowd; this.game.life.share(cars, people * LEVELS[this.now].folk); }
+
+  /** Everything as it was before the first level. */
+  undo() {
+    const { game, before } = this; if (!before) return; this.now = -1; this.before = null;
+    game.sky.fog.density = this.fog.density; game.sky.fog.color.copy(this.fog.color); device.near = before.near; device.far = before.drop; plants.thrift.value = before.thrift; light.rich.value = before.rich; this.trees(1); this.lights(true);
+    game.sky['dome'].scale.setScalar(1); game.bike['trunk'].visible = true; for (const o of game.folk) o.visible = true; game.life.share(1, 1); this.walls(true);
+  }
+
+  lights(on: boolean) { this.game.sky.sun.castShadow = on; for (const l of this.game.lamps) l.visible = on; }
+  /** The trees near by are chosen anew, and the others leave out exactly those. */
+  private trees(share: number) { const { nature } = this.game; scope.share = share; for (const m of [nature['material'], nature['depth']]) m.uniforms.inner.value = DETAIL * share; nature['stale'] = true; }
+  /** Walls are drawn twice elsewhere, first for their depth alone. The chip of the headset sorts that out by itself, and every corner counts twice here because of the two eyes. */
+  private walls(depth: boolean) { this.game.buildings.traverse(o => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (o.renderOrder === -1 && m?.colorWrite === false) o.visible = depth; }); }
+
+  /** For what came with new tiles, about once a second. */
+  trim() {
+    this.walls(false); const { life, ground } = this.game;
+    // Some objects note where the camera is while they are drawn, to choose their detail. They get the head and what both eyes see, not the last eye.
+    for (const root of [life.group, ground.far.group]) root.traverse(o => {
+      if (!Object.hasOwn(o, 'onBeforeRender') || this.wrapped.has(o)) return; this.wrapped.add(o); const own = o.onBeforeRender;
+      o.onBeforeRender = (r, s, c, ...rest) => own.call(o, r, s, this.now >= 0 && (c as THREE.PerspectiveCamera).viewport ? this.head : c, ...rest);
+    });
+  }
+
+  /** Before every picture: what the game has just set for its own way of drawing. */
+  frame({ x, z }: THREE.Vector3) {
+    const l = LEVELS[this.now], { ground, sky, renderer } = this.game; ground.far['covered'].full.value *= l.far; if (l.shadow) sky.sun.shadow.camera.far = l.shadow;
+    if (l.soil) for (const q of ground['squares'].values()) if (!q.all?.visible) for (const c of q.patches) if (c.near.visible && Math.hypot(c.x - x, c.z - z) > l.soil) { c.near.visible = false; c.far.visible = true; }
+    (renderer.xr.getCamera() as unknown as THREE.PerspectiveCamera).zoom = l.parts; // an LOD divides the distance by it
+  }
+}

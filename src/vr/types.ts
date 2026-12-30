@@ -37,8 +37,8 @@ export interface Game {
   lamps: THREE.Light[]; snow: THREE.Group; buildings: THREE.Group; fronts: THREE.Object3D | undefined;
   /** Gardens, and the crows: the first to be left out when the headset cannot keep up. */
   extras: THREE.Object3D[]; folk: THREE.Object3D[];
-  /** Ends the opening flight and goes to the saddle. */
-  start(): void;
+  /** Ends the opening flight and goes to the saddle. Returns how to go back to the view from before. */
+  start(): () => void;
   switches: Switches;
   /** Back to the street, as with the key R. */
   road(): void;
