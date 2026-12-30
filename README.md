@@ -178,6 +178,10 @@ In the console of the development server:
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
 - Invented: the inside of the road tunnels, all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
 
+## Headset (trial)
+
+`src/headset.ts` rides through the town in a headset (WebXR) and measures frames per second. The browser of the Meta Quest gets it by itself, `?flat` switches it off there. Elsewhere the start page offers it when glasses are connected, `?vr` asks for it. Nobody else loads it.
+
 ## Licence
 
 The code is under the [MIT licence](LICENSE). It does not cover the geodata and textures in `public/`, nor the façade

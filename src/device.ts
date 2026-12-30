@@ -37,8 +37,14 @@ const PROFILES: Record<Kind, Profile> = {
   safe: { kind: 'safe', ratio: 1.25, shadow: 512, level: 0, direct: true, coarse: 2, near: 200, far: 300, shrink: 4, paint: 0.25, fronts: false, crowd: 0.35, workers: 1 },
 };
 
-/** `vr`: trial with a headset (src/headset.ts), the drawing path of the phone and a memory of its own, so that it cannot change the next normal start. */
-const params = new URLSearchParams(location.search), vr = params.has('vr'), own = vr ? 'velo-vr' : 'velo', TRACE = own + '-trace', CRASH = own + '-crash', KEEP = own + '-level';
+const params = new URLSearchParams(location.search);
+/** The browser of the Meta Quest. */
+const quest = /OculusBrowser/.test(navigator.userAgent);
+/** Trial with a headset (src/headset.ts), the drawing path of the phone and a memory of its own, so that it cannot change the next normal start. By itself on a Quest, unless the address says `flat`; elsewhere with `vr`. */
+export const vr = params.has('vr') || quest && !params.has('flat');
+/** Whether glasses are at hand that this start is not made for. Phones say yes for a cardboard box, but have nothing to steer with. */
+export const glasses = async () => { if (vr || /Android/.test(navigator.userAgent) && !quest) return false; try { return await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { return false; } };
+const own = vr ? 'velo-vr' : 'velo', TRACE = own + '-trace', CRASH = own + '-crash', KEEP = own + '-level';
 export const showInfo = params.has('info');
 /** `end`: how it stopped. `open` is still running, or was killed. */
 export interface Trace { kind: Kind; q: string; when: string; step: string; steps: [ms: number, what: string][]; riding: number; place: string; note: string; errors: string[]; end: 'open' | 'hidden' | 'closed' | 'lost'; agent: string; screen: string }

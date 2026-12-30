@@ -8,7 +8,7 @@ import { Bike } from './bike';
 import { Character } from './character';
 import { Contact } from './contact';
 import { Crows } from './crows';
-import { device, fault, finish, mark, restart, showInfo, step } from './device';
+import { device, fault, finish, glasses, mark, restart, showInfo, step, vr } from './device';
 import { Eyes } from './eyes';
 import { FineParts } from './fine';
 import { Buildings } from './buildings';
@@ -181,6 +181,8 @@ async function main() {
     else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen macht alles: nach vorne fahren, zur Seite lenken, nach hinten bremsen. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
   };
   const go = $<HTMLButtonElement>('go'); go.onclick = begin;
+  // Glasses at this computer: the same place again, made for them.
+  void glasses().then(yes => { if (!yes) return; const a = document.createElement('a'), to = new URL(location.href); to.searchParams.delete('flat'); to.searchParams.set('vr', ''); a.id = 'glasses'; a.href = to.href; a.textContent = 'Mit 3D-Brille fahren'; go.after(a); });
 
   me.onChange = state => {
     ui.state(state); bike.light.intensity = state === 'ride' ? headlamp * 60 : 0; eyes.leave(bike); if (!jet.worn) { bumped = 1; sound.bump(1.2); }
@@ -302,7 +304,7 @@ async function main() {
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
-  if (params.has('vr')) {
+  if (vr) {
     headset = new (await import('./headset')).Headset({ renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { begin(); flight = 0; if (!firstPerson) actions.view(); } }, camera.far);
     await headset.prepare(camera);
   }

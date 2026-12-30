@@ -87,7 +87,7 @@ export class Headset {
     text.style.cssText = 'white-space:pre-wrap;text-align:left;font:15px/1.5 ui-monospace,monospace;margin:0 0 1em'; text.hidden = true;
     button.onclick = () => void this.enter(); copy.onclick = () => { void navigator.clipboard?.writeText(text.textContent ?? '').then(() => { copy.textContent = 'Kopiert'; }, () => { copy.textContent = 'Bitte abfotografieren'; }); };
     box.append(text, button, copy); document.body.append(box); button.disabled = true;
-    try { const old = localStorage.getItem(STORE); if (old) this.show(old); } catch { /* private window */ }
+    if (params.has('vr')) try { const old = localStorage.getItem(STORE); if (old) this.show(old); } catch { /* private window */ }
   }
   private say(words: string) { this.text.hidden = false; this.text.textContent = words; }
   private show(words: string) { this.say(words); this.copy.hidden = false; this.copy.textContent = 'Zusammenfassung kopieren'; }
@@ -107,6 +107,7 @@ export class Headset {
     this.board.visible = this.veil.visible = this.black.visible = false;
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
     if (able) this.button.disabled = false;
+    else if (!params.has('vr')) this.box.hidden = true; // nobody asked for it
     else { this.button.hidden = this.copy.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
   private lights(on: boolean) { const { sky, lamps, bike } = this.game; sky.sun.castShadow = on; bike.light.visible = on; for (const l of lamps) l.visible = on; }
@@ -236,7 +237,7 @@ export class Headset {
   // ---------- Measuring ----------
   /** After every frame, with the real time since the one before. True while the headset draws. */
   tick(real: number): boolean {
-    if (!this.on) return false;
+    if (!this.on) { if (this.copy.hidden && !this.session && !document.body.classList.contains('intro')) this.box.hidden = true; return false; } // rides without glasses
     if (this.session?.visibilityState !== 'visible' || real > 1) { this.second = { time: 0, frames: 0 }; return true; } // the menu of the headset lies over the picture
     const t = this.tally[this.level], s = this.second; this.help -= real;
     if (this.settle > 0) { this.settle -= real; if (this.settle <= 0) { this.close(); this.write(); } return true; }

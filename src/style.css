@@ -31,6 +31,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 #cover h1 { margin: 0; font-size: clamp(54px, 12vmin, 132px); line-height: .95; letter-spacing: -.035em; }
 #cover p { margin: 0; max-width: 26em; font-size: clamp(17px, 2.5vmin, 23px); }
 #go { font-size: 22px; padding: .6em 1.5em; background: var(--red); color: #fff; } #go:disabled { background: #5b6669; cursor: default; }
+#glasses { display: inline-block; margin-left: 1.2em; color: #fff; font-size: 18px; }
 #bar { width: 240px; height: 4px; border-radius: 2px; background: #fff4; } #bar i { display: block; width: 0; height: 100%; border-radius: 2px; background: #fff; transition: width .3s; }
 body:not(.intro) #cover { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; } .ready #bar { visibility: hidden; }
 dialog { border: 0; border-radius: 16px; padding: 20px 26px; color: var(--ink); background: var(--paper); max-width: min(720px, 94vw); max-height: 92vh; box-shadow: 0 12px 50px #0008; }
