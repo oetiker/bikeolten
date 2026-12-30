@@ -19,7 +19,7 @@
   let sources; (xr.sources = (...names) => { sources = names.flatMap(n => all[n]); })('left', 'right');
   /** 'visible', 'visible-blurred' (a menu lies over the picture) or 'hidden' (no pictures at all). */
   xr.hide = state => { const s = xr.session; if (!s) return; s.visibilityState = state; s.dispatchEvent(new Event('visibilitychange')); };
-  const aim = space => { const s = sources.find(o => o.targetRaySpace === space); if (!s) return null; const p = xr[s.handedness].pose; return { transform: transform(mul(mul(move(p.x, p.y, p.z), ry(p.yaw * rad)), rx(p.pitch * rad)), turn(p.yaw, p.pitch)) }; };
+  const aim = space => { const s = sources.find(o => o.targetRaySpace === space); if (!s) return null; const p = xr[s.handedness].pose; if (!p) return null; return { transform: transform(mul(mul(move(p.x, p.y, p.z), ry(p.yaw * rad)), rx(p.pitch * rad)), turn(p.yaw, p.pitch)) }; };
   // Quest 3, about: 54 degrees outwards, 40 inwards, 44 up, 55 down.
   const lens = eye => { const l = -T(eye ? 40 : 54), r = T(eye ? 54 : 40), t = T(44), b = -T(55), n = xr.near, f = xr.far; return new Float32Array([2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, (r + l) / (r - l), (t + b) / (t - b), -(f + n) / (f - n), -1, 0, 0, -2 * f * n / (f - n), 0]); };
   class Session extends EventTarget {

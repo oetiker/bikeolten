@@ -4,9 +4,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** The server of the game, by default that of vite.config.mjs, and the folder for pictures and the profile of the browser. */
 export const BASE = (process.env.BASE ?? 'http://127.0.0.1:5640/').replace(/\/?$/, '/');
 export const OUT = join(resolve(process.env.OUT ?? fileURLToPath(new URL('../../data/raw/work/headset', import.meta.url))), '/');
-export async function chrome(port = 5729) {
+/** Scripts that run side by side need a port and a profile each. */
+export async function chrome(port = 5729, profile = 'chrome-profile') {
   mkdirSync(`${OUT}shots`, { recursive: true });
-  const p = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${OUT}chrome-profile`, '--no-first-run', '--use-angle=metal', '--window-size=1680,900', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
+  const p = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${OUT}${profile}`, '--no-first-run', '--use-angle=metal', '--window-size=1680,900', '--mute-audio', 'about:blank'], { stdio: 'ignore' });
   const stop = () => { try { p.kill(); } catch {} }; process.on('exit', stop); setTimeout(() => { console.log('TIME LIMIT'); process.exit(2); }, Number(process.env.LIMIT ?? 110) * 1000).unref();
   let page; for (let i = 0; i < 50 && !page; i++) { await sleep(200); page = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).then(l => l.find(t => t.type === 'page'), () => null); }
   const ws = new WebSocket(page.webSocketDebuggerUrl), open = new Map(), seen = { requests: [], errors: [] }; let id = 0; await new Promise(r => ws.onopen = r);

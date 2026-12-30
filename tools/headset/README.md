@@ -11,7 +11,7 @@ The headset mode is checked in a headless Chrome with a stand-in for the headset
 | `XR.step(n, dt)` | draws n pictures, dt seconds apart (1/72) |
 | `XR.head` | `{ x, y, z, yaw, pitch, roll }` |
 | `XR.left`, `XR.right` | the gamepads: `buttons`, `axes` |
-| `XR.left.pose`, `XR.right.pose` | `{ x, y, z, yaw, pitch }` of the controller in the space of the session, as `frame.getPose(source.targetRaySpace, …)` gives it |
+| `XR.left.pose`, `XR.right.pose` | `{ x, y, z, yaw, pitch }` of the controller in the space of the session, as `frame.getPose(source.targetRaySpace, …)` gives it; `null`: lost for the moment |
 | `XR.sources('left', 'right', 'hands')` | only the named ones remain; `'hands'` are two sources without gamepad; `XR.sources()` leaves none |
 | `XR.hide(state)` | sets `visibilityState` and fires `visibilitychange`; `'hidden'` draws no pictures, `'visible-blurred'` does |
 | `XR.fail`, `XR.lost`, `XR.supported` | a refused session, no pose of the head, a browser without headset |
@@ -27,6 +27,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
+    node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; five browsers side by side, under a minute; last line: ALL OK. menu.mjs ways: only this part
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base
@@ -38,7 +39,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
 | `CHROME` | the program | Google Chrome on macOS |
 | `LIMIT` | seconds after which a script gives up | 110 |
 
-Run one script at a time: they share the profile and the debugging port. `localStorage` of `BASE` is cleared at the start of every run.
+Run one script at a time: they share the profile and the debugging port. Only the parts of `menu.mjs` have their own. `localStorage` of `BASE` is cleared at the start of every run.
 
 Pictures of the canvas (`eyes`) show dark dots around distant pale trees that are not in the game: the smoothed edges of leaves are half transparent in the canvas. `gl.readPixels` gives the true colours.
 
