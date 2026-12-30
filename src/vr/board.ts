@@ -64,6 +64,8 @@ const SHEET = { w: MAP.w * 1.5, h: Math.round(MAP.h * 1.5) };
 /** When it is drawn anew: after so many seconds of rest, when the sheet is at its end, or when it is stretched by more than this; but never within `gap` seconds. */
 const ANEW = { rest: 0.15, stretch: 1.6, gap: 0.25 };
 
+/** At night the map lights up half as much: so large and pale it would dazzle eyes that are used to the dark. */
+const DIM = 0.5;
 /** Whether two sections look different. */
 const differ = (a: Section, b: Section) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) * a.scale > 1e-3 || Math.abs(a.scale / b.scale - 1) > 1e-6;
 
@@ -167,7 +169,7 @@ export class Menu {
   /** Draws only what differs from the last time. */
   private draw() {
     const now = this.now(), key = this.page + JSON.stringify(now); if (key === this.shown) return; this.shown = key;
-    this.map.visible = this.page === 'map'; const c = this.ink, cells = this.cells = layout(now, this.page); this.text = cells.map(o => o.text).join('\n');
+    this.map.visible = this.page === 'map'; this.map.material.color.setScalar(now.hour === 'Nacht' ? DIM : 1); const c = this.ink, cells = this.cells = layout(now, this.page); this.text = cells.map(o => o.text).join('\n');
     c.clearRect(0, 0, PAPER.w, PAPER.h); c.fillStyle = INK.paper; c.beginPath(); c.roundRect(0, 0, PAPER.w, PAPER.h, 20); c.fill(); c.font = '600 36px system-ui, sans-serif'; c.textBaseline = 'middle';
     for (const { x, y, w, h, text, on, set, deed } of cells) {
       const button = set || deed, area = this.page === 'choices' && !button && x < 100; if (button) { c.fillStyle = on ? INK.chosen : deed === 'leave' ? INK.leave : INK.cell; c.beginPath(); c.roundRect(x, y, w, h, 12); c.fill(); }

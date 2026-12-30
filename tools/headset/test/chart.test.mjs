@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Grip, LIMITS, RATIO, around, kept, moved, place, whole, zoomed } from '../../../src/vr/chart.ts';
+import { Grip, LIMITS, RATIO, around, kept, moved, part, place, whole, zoomed } from '../../../src/vr/chart.ts';
 
 const BOX = [-2900, -4300, 2900, 4200], WIN = { w: 1260, h: 783 };
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
@@ -65,6 +65,17 @@ const works = grip => {
   assert.deepEqual(grip.update(true, [7, 8]), nothing);
   assert.deepEqual(grip.update(false, [7, 8]), { drag: null, jump: [7, 8] });
 };
+
+test('what the window shows of a larger sheet', () => {
+  const sheet = { w: WIN.w * 1.5, h: WIN.h * 1.5 }, a = { x: 0, z: 0, scale: 0.5 }, quarter = 1 / 6, is = (p, x, y, w, h) => { near(p.x, x); near(p.y, y); near(p.w, w); near(p.h, h); };
+  is(part(a, a, WIN, sheet), quarter, quarter, 2 / 3, 2 / 3);
+  // As far to the right and down as the sheet goes, then nearer by two in its middle.
+  is(part({ ...a, x: WIN.w / 4 / 0.5, z: WIN.h / 4 / 0.5 }, a, WIN, sheet), 2 * quarter, 2 * quarter, 2 / 3, 2 / 3);
+  is(part({ ...a, scale: 1 }, a, WIN, sheet), 1 / 3, 1 / 3, 1 / 3, 1 / 3);
+  // A place is on the sheet where the window shows it.
+  const b = { x: 120, z: -80, scale: 0.7 }, p = part(b, a, WIN, sheet), [x, z] = place(b, 300, 500, WIN);
+  near((p.x + 300 / WIN.w * p.w) * sheet.w, x * a.scale + sheet.w / 2); near((p.y + 500 / WIN.h * p.h) * sheet.h, z * a.scale + sheet.h / 2);
+});
 
 test('grip: a short pull jumps to where it began', () => {
   const g = new Grip();
