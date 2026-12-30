@@ -9,6 +9,8 @@ export class Outline {
   private x0 = Infinity; private z0 = Infinity; private cols: number; private rows: number;
   /** Sides near a cell as numbers of their first point; where there are none, only `within` counts. */
   private near: (number[] | undefined)[]; private within: Uint8Array;
+  /** The sides that a line from west to east can cross, for every row of cells, as numbers of their last point: `holds` is asked for every point of the streets at the start. */
+  private crossing: number[][];
   /** The nearest point of the outline, from the last question that had one. */
   private hitX = 0; private hitZ = 0;
 
@@ -23,15 +25,23 @@ export class Outline {
       for (let r = cell(Math.min(az, bz) - REACH, this.z0, this.rows); r <= cell(Math.max(az, bz) + REACH, this.z0, this.rows); r++)
         for (let c = cell(Math.min(ax, bx) - REACH, this.x0, this.cols); c <= cell(Math.max(ax, bx) + REACH, this.x0, this.cols); c++) (this.near[r * this.cols + c] ??= []).push(i);
     }
+    this.crossing = Array.from({ length: this.rows }, (_, r) => {
+      const z = this.z0 + r * CELL, list: number[] = [];
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) if (Math.min(ring[i + 1], ring[j + 1]) < z + CELL + 1 && Math.max(ring[i + 1], ring[j + 1]) > z - 1) list.push(i); // a metre more, so that no rounding counts
+      return list;
+    });
     for (let k = 0; k < this.near.length; k++) if (!this.near[k]) this.within[k] = this.holds(this.x0 + (k % this.cols + 0.5) * CELL, this.z0 + (Math.floor(k / this.cols) + 0.5) * CELL) ? 1 : 0;
   }
 
   private side(i: number) { const { ring } = this, j = (i + 2) % ring.length; return [ring[i], ring[i + 1], ring[j], ring[j + 1]]; }
 
+  /** Whether a point within the rows of cells is inside. */
   private holds(x: number, z: number): boolean {
     const { ring } = this; let hit = false;
-    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2)
+    for (const i of this.crossing[Math.floor((z - this.z0) / CELL)]) {
+      const j = i ? i - 2 : ring.length - 2;
       if (ring[i + 1] > z !== ring[j + 1] > z && x < (ring[j] - ring[i]) * (z - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit;
+    }
     return hit;
   }
 
