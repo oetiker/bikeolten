@@ -38,7 +38,7 @@ export interface Chart {
   box: [minX: number, minZ: number, maxX: number, maxZ: number];
   /** As on the page, without its scale bar and cross. */
   draw(g: CanvasRenderingContext2D, v: View): void;
-  /** Fetches the picture of the whole area and calls `done` when it is there; `hide` throws it away. */
+  /** Fetches the picture of the whole area; `hide` throws it away. `done` is called when it arrives later, not if it is there already and not if it is missing: draw once right after `show`. */
   show(done: () => void): void;
   hide(): void;
   /** The player goes to the street nearest to this place. */

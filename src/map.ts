@@ -46,7 +46,7 @@ export class Atlas {
   private squares = new Map<number, { roads: number[]; rails: number[] }>();
   private all: Lines | null = null; private named: Named[] | null = null; private border: Path2D | null = null; private beyond: Path2D | null = null;
   private outline: Outline | null; private hills: HTMLCanvasElement | null = null;
-  private picture: ImageBitmap | null = null; private asked: Promise<void> | null = null; private open = false;
+  private picture: ImageBitmap | null = null; private asked: Promise<void> | null = null; private open = false; private done: (() => void) | null = null;
 
   constructor(private world: World, private root: string) {
     const { data } = world;
@@ -129,13 +129,13 @@ export class Atlas {
       }
   }
 
-  /** Fetches the picture of the whole area; it is thrown away again when the map closes, because it takes 50 MB unpacked. */
+  /** Fetches the picture of the whole area; it is thrown away again when the map closes, because it takes 50 MB unpacked. When it comes, the newest `done` is called: the map may have been closed and opened again meanwhile. */
   show(done: () => void) {
-    const { map } = this.world.data; this.open = true; if (!map || this.picture || this.asked) return;
+    const { map } = this.world.data; this.open = true; this.done = done; if (!map || this.picture || this.asked) return;
     this.asked = fetch(this.root + map.file).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then(b => createImageBitmap(b))
-      .then(p => { if (this.open) { this.picture = p; done(); } else p.close(); }).catch(() => { /* streets and names are enough to find the way */ }).finally(() => { this.asked = null; });
+      .then(p => { if (this.open) { this.picture = p; this.done?.(); } else p.close(); }).catch(() => { /* streets and names are enough to find the way */ }).finally(() => { this.asked = null; });
   }
-  hide() { this.open = false; this.picture?.close(); this.picture = null; }
+  hide() { this.open = false; this.done = null; this.picture?.close(); this.picture = null; }
 
   /** Where the hills are shown: around a border there is more land than the box of the world. */
   private get ground() {

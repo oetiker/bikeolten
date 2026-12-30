@@ -56,9 +56,9 @@ export class Grip {
     }
     if (this.off) return none;
     if (!at) { this.drop(); return none; } // the pull must begin on the map and stay there
-    if (!this.from) { this.from = this.last = at; return none; }
+    if (!this.from) { this.from = this.last = [at[0], at[1]]; return none; } // a copy: the caller may write the next place into the same one
     if (!this.dragging && Math.hypot(at[0] - this.from[0], at[1] - this.from[1]) < LIMITS.drag) return none;
-    const last = this.last!; this.dragging = true; this.last = at;
+    const last = this.last!; this.dragging = true; this.last = [at[0], at[1]];
     return { drag: [at[0] - last[0], at[1] - last[1]], jump: null };
   }
 

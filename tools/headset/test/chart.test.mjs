@@ -31,6 +31,8 @@ test('kept: centred where the box is smaller than the window', () => {
   const s = kept({ x: 2000, z: 3000, scale: 0 }, BOX, WIN);
   assert.deepEqual(s, whole(BOX, WIN));
   assert.equal(kept({ x: 0, z: 0, scale: 100 }, BOX, WIN).scale, LIMITS.most);
+  // One side of the window is wider than the box, the other one is not.
+  const mixed = kept({ x: 2000, z: 3000, scale: 0.15 }, BOX, WIN); near(mixed.x, 0); near(mixed.z, 1590);
 });
 
 test('zoom: three times per second at full stick, the place under the ray stays', () => {
@@ -81,6 +83,13 @@ test('grip: beyond the limit it drags, the whole way, and does not jump', () => 
   assert.deepEqual(g.update(true, [100, 100]).drag, [-41, 10]); // back where it began: still a drag
   assert.deepEqual(g.update(false, [100, 100]), nothing);
   works(g);
+});
+
+test('grip: a place that the caller writes anew each time', () => {
+  const g = new Grip(), at = [100, 100];
+  g.update(true, at); at[0] = 150;
+  assert.deepEqual(g.update(true, at), { drag: [50, 0], jump: null });
+  at[0] = 160; assert.deepEqual(g.update(true, at), { drag: [10, 0], jump: null });
 });
 
 test('grip: a pull that began off the map is none', () => {
