@@ -31,20 +31,22 @@ const REDRAW = 0.25;
 const STORE = 'velo-headset-wahl';
 /** Choices that change the whole picture. */
 const DARK = ['hour', 'season', 'mist', 'snow'];
+/** The address names a level: it stays. */
+const HELD = params.has('level');
 
 export class HeadsetMode implements Mode {
   /** The headset draws. */
   on = false;
   private level = Math.floor(number('level', 1, MOST, 2)) - 1;
-  /** Finds the level this headset can afford; null: the address names one. */
-  private pace: Pace | null = null;
-  private board = new Board(); private lessons = new Lessons(); private note: { title: string; text: string; left: number } | null = null; private stuck: THREE.Vector3 | null = null; private due = 0; private frames = 0; private measured: string | null = null;
+  /** Counts the pictures and finds the level this headset can afford. */
+  private pace = new Pace(this.level);
+  private board = new Board(); private lessons = new Lessons(); private note: { title: string; text: string; left: number } | null = null; private stuck: THREE.Vector3 | null = null; private due = 0; private measured: string | null = null;
   private view: View; private levels: Levels; private buttons = new Buttons(); private session: XRSession | null = null; private camera: THREE.PerspectiveCamera | null = null;
   /** Chosen in the headset, now or on an earlier visit; the rest is as the game or DEFAULTS have it. */
   private chosen: Partial<Choices> = {}; private stored = '{}';
   private settings: Menu; private next: Partial<Choices> | null = null; private again = 0; private side: 'left' | 'right' = 'right';
   private before: { switches: Switches; near: number; far: number; toss: number; end: () => void } | null = null;
-  private pads: Pads = { left: null, right: null }; private hop = false; private turn = 0; private sprint = false; private waited = false; private since = 0;
+  private pads: Pads = { left: null, right: null }; private hop = false; private turn = 0; private sprint = false; private waited = false;
   private info = { calls: 0, triangles: 0, shadow: 0, shadowTriangles: 0 }; private shade = { calls: 0, triangles: 0 };
   private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
 
@@ -114,10 +116,10 @@ export class HeadsetMode implements Mode {
 
   private begin() {
     const { game: { switches: { hour, mist, muted }, bike }, camera } = this;
-    this.note = this.stuck = this.measured = null; this.due = this.since = this.frames = 0; this.game.notes(this.hear); this.board.mesh.visible = true; // before the start, which may have something to say
+    this.note = this.stuck = this.measured = null; this.due = 0; this.game.notes(this.hear); this.board.mesh.visible = true; // before the start, which may have something to say
     this.before = { switches: { hour, mist, muted }, near: camera!.near, far: camera!.far, toss: bike.spring.most, end: this.game.start() }; bike.firstPerson(true, true); bike.spring.most = TOSS;
     this.say(''); this.box.hidden = true; this.waited = this.sprint = false; this.next = null; this.buttons.hush(); this.view.reset();
-    this.on = this.ridden = true; this.crowd(); this.pace = params.has('level') ? null : new Pace(this.level); this.choose(this.level); this.apply(this.chosen);
+    this.on = this.ridden = true; this.crowd(); this.pace = new Pace(this.level); this.choose(this.level); this.apply(this.chosen);
   }
 
   /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on. */
@@ -244,12 +246,11 @@ export class HeadsetMode implements Mode {
 
   tick(real: number): boolean {
     if (!this.on) { if (!this.ridden && !this.session && !document.body.classList.contains('intro')) this.box.hidden = true; return false; } // rides without glasses
-    if (this.paused) { this.since = this.frames = 0; return true; } // says nothing about the ride
-    this.since += real; this.frames++; if (this.since < 1) return true;
-    const level = this.pace?.second(this.frames / this.since, this.choices.picture) ?? this.level; if (level !== this.level) this.choose(level);
+    const { pace } = this; if (!pace.frame(real, !this.paused && !document.body.classList.contains('away'))) return true; // away: a part of the town is still being fetched
+    const level = HELD ? this.level : pace.second(pace.rate, this.choices.picture); if (level !== this.level) this.choose(level);
     // Numbers of pictures only for whoever asks with ?info.
-    if (params.has('info')) { const { calls, triangles } = this.info; this.measured = `${Math.round(this.frames / this.since)}/s, Stufe ${this.level + 1}, ${calls} Aufrufe, ${(triangles / 1e6).toFixed(2).replace('.', ',')} Mio.`; }
-    this.since = this.frames = 0; this.levels.trim(); this.keep(); return true;
+    if (params.has('info')) { const { calls, triangles } = this.info; this.measured = `${Math.round(pace.rate)}/s, Stufe ${this.level + 1}, ${calls} Aufrufe, ${(triangles / 1e6).toFixed(2).replace('.', ',')} Mio.`; }
+    this.levels.trim(); this.keep(); return true;
   }
 
   /** Numbers of the last picture, for tests. */

@@ -97,3 +97,40 @@ test('another picture begins the counts anew', () => {
   assert.equal(run(p, 30, 1, 'rich'), 2);
   assert.equal(run(p, 30, 1, 'rich'), 1);
 });
+
+/** Rides `seconds` at `rate` pictures a second, picture by picture; returns the level. */
+const ride = (p, seconds, rate, riding = true) => { for (let n = Math.round(seconds * rate); n > 0; n--) if (p.frame(1 / rate, riding)) p.second(p.rate, 'balanced'); return p.level; };
+
+test('pictures are counted to full seconds', () => {
+  const p = new Pace(2); let seconds = 0;
+  for (let i = 0; i < 50 * 7; i++) if (p.frame(1 / 50, true)) { seconds++; assert.ok(Math.abs(p.rate - 50) < 1.1, `${p.rate}`); }
+  assert.ok(seconds === 6 || seconds === 7, `${seconds}`);
+});
+
+test('steady overload lowers the level after two seconds, and after five at the start', () => {
+  const p = new Pace(3);
+  assert.equal(ride(p, 4.5, 32), 3); assert.equal(ride(p, 0.6, 32), 2);
+  ride(p, 20, 55); assert.equal(ride(p, 0.9, 32), 2); assert.equal(ride(p, 1.2, 32), 1);
+  assert.equal(ride(new Pace(3), 5.6, 2), 2); // also when it is very slow
+});
+
+test('time that is not riding counts neither for nor against a level', () => {
+  for (const rate of [20, 72]) {
+    const p = new Pace(2); ride(p, 6, 55);
+    assert.equal(ride(p, 20, rate, false), 2); assert.equal(ride(p, 2.5, rate), 2, 'nor do the three seconds after it');
+    assert.equal(ride(p, 20, 55), 2);
+  }
+});
+
+test('a jump on the map soon after a climb does not bar the level', () => {
+  const p = new Pace(1); ride(p, 14, 65); assert.equal(p.level, 2); ride(p, 10, 55);
+  ride(p, 6, 30, false); assert.equal(ride(p, 10, 55), 2);
+});
+
+test('a gap without pictures is no bad second', () => {
+  const p = new Pace(2); ride(p, 6, 55);
+  if (p.frame(120, true)) p.second(p.rate, 'balanced');
+  assert.equal(ride(p, 2.5, 30), 2); // waking up
+  assert.equal(ride(p, 20, 55), 2);
+  assert.equal(ride(p, 2.2, 30), 1); // but what comes later counts as before
+});
