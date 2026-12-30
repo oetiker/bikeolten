@@ -1,10 +1,9 @@
-// Films the flight of the rocket as the browser shows it, picture by picture with the clock of the page in our hands, and measures in the finished film
-// which way it moves. Needs a development server of its own and ffmpeg, then from the root of the checkout:
+// Films the flight of the rocket as the browser shows it, picture by picture with the clock of the page in our hands. Needs a development server of its own and ffmpeg, then from the root of the checkout:
 //   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5720
 //   BASE=http://127.0.0.1:5720/ PORT=5820 LIMIT=280 node tools/rocket/film.mjs <name> [key=value ...]
 // from, to: seconds after the start (0 and the end); fps: pictures a second of the flight (30); slow: how much slower the film runs (1); hour: Tag, Nacht ...;
 // size: 1280x800; q: full or phone; skip: second at which a key is pressed; sheet: only a sheet of pictures at these seconds, 1.9,2.1; wide: pictures side by side (4).
-// The film or sheet goes to data/raw/work/rocket (OUT). Of a film the scale between any two pictures is written out: below 1 everything moves towards the middle, as when one rises.
+// The film or sheet goes to data/raw/work/rocket (OUT). Which way it moves says movement.mjs.
 import { spawnSync } from 'node:child_process'; import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
 const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
@@ -36,13 +35,4 @@ if (times) {
   console.log(`${OUT}${name}.jpg`, times.map((s, i) => `${s} s ${(highs[i] / 1000).toFixed(1)} km`).join(', ')); process.exit(0);
 }
 ff(['-c:v', 'libx264', '-crf', '21', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', `${OUT}${name}.mp4`], all); console.log(`${OUT}${name}.mp4`, pictures.length, 'pictures');
-
-// The movement as a picture shows it, without knowing anything of the clouds: how much must one be enlarged or reduced around its middle to be most like the next?
-const W = 192, H = 2 * Math.round(W * h / w / 2), grey = ff(['-vf', `scale=${W}:${H}:flags=area,format=gray`, '-f', 'rawvideo', '-pix_fmt', 'gray'], all), N = W * H;
-/** Without its slow changes of brightness, and as far as it goes with an even contrast. */
-function sharp(k) { const g = grey.subarray(k * N, (k + 1) * N), o = new Float32Array(N), r = 9; const sum = new Float64Array((W + 1) * (H + 1)); for (let y = 0; y < H; y++) for (let x = 0, a = 0; x < W; x++) { a += g[y * W + x]; sum[(y + 1) * (W + 1) + x + 1] = sum[y * (W + 1) + x + 1] + a; }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = Math.max(0, x - r), b = Math.min(W, x + r + 1), c = Math.max(0, y - r), d = Math.min(H, y + r + 1); o[y * W + x] = g[y * W + x] - (sum[d * (W + 1) + b] - sum[c * (W + 1) + b] - sum[d * (W + 1) + a] + sum[c * (W + 1) + a]) / ((b - a) * (d - c)); } return o; }
-function like(A, B, s) { let ab = 0, aa = 0, bb = 0; const X = (W - 1) / 2, Y = (H - 1) / 2; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const u = X + (x - X) / s, v = Y + (y - Y) / s; if (u < 0 || v < 0 || u >= W - 1 || v >= H - 1) continue; const i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * W + i, a = (A[k] * (1 - f) + A[k + 1] * f) * (1 - g) + (A[k + W] * (1 - f) + A[k + W + 1] * f) * g, b = B[y * W + x]; ab += a * b; aa += a * a; bb += b * b; } return ab / Math.sqrt(aa * bb + 1e-9); }
-let before = sharp(0); console.log('second, km, scale to the next picture, how alike');
-for (let i = 1; i < highs.length; i++) { const now = sharp(i); let best = [1, -1]; for (let e = -.6; e <= .6; e += .02) { const s = Math.exp(e), l = like(before, now, s); if (l > best[1]) best = [s, l]; } before = now; console.log((from + (i - 1) / fps).toFixed(2), (highs[i - 1] / 1000).toFixed(2), best[0].toFixed(2), best[1].toFixed(2)); }
 process.exit(0);

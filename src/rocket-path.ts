@@ -19,7 +19,7 @@ export const TOP = 1500, LOW = 160_000, DEAF = 1.5;
 /** Kilometres at which the slices of the cloud lie (src/rocket-cloud.ts), from its torn underside to its top, and how much of a slice is seen by its
  * distance, as a share of the height of the eye. A slice shrinks faster than the ground, by just the inverse of that share: nearer than the first
  * number it would only flicker. */
-export const SLICES = [0.6, 0.78, 0.96, 1.14, 1.32, 1.5, 1.68, 1.86], NEAR = [0.08, 0.42] as const;
+export const SLICES = [0.5, 0.63, 0.76, 0.89, 1.02, 1.15], NEAR = [0.2, 0.6] as const;
 /** Metres of radius of the Earth. */
 const EARTH = 6371e3;
 
@@ -92,7 +92,7 @@ export class Path {
     const since = h ? END : t, near = min(since, left);
     return {
       above, high, over,
-      cloud: smooth(550, 1300, high) * (1 - smooth(log(12e3), log(1500e3), log(high + 1))),
+      cloud: smooth(600, 1300, high) * (1 - smooth(log(12e3), log(1500e3), log(high + 1))),
       down: smooth(0.3, 0.9, since) * smooth(0, 0.6, left),
       lift: near < 0.3 ? 90 * near * near : Infinity,
       wind: above ? 12 * (1 - smooth(160e3, 1500e3, high)) : 12 * smooth(0, 200, high),

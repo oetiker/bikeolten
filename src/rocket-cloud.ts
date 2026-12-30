@@ -62,12 +62,12 @@ float body(vec3 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
 void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
   vec3 light = mix(tint, vec3(1.), .1 + .5 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
-  float deck = smoothstep(2.4, 5., high); // the slices grow into one deck
+  float deck = smoothstep(1.9, 4., high); // the slices grow into one deck
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
-    vec3 c = look(ray * far, far, 1.1, place(i));
-    float edge = mix(-.3, .56, smoothstep(1.2, .6, z)); // torn below, whole further up
+    vec3 c = look(ray * far, far, .9, place(i));
+    float edge = mix(-.3, .56, smoothstep(.9, .5, z)); // torn below, whole further up
     a *= (1. - deck) * smoothstep(edge, edge + .3, c.r) * .85;
     sum += left * a * mix(shade, light, body(c) * .8 + .2 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
   }
