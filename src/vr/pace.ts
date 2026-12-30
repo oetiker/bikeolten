@@ -20,7 +20,10 @@ export class Pace {
   private barred: number[] = []; // until when, for each level
   private picture: Picture | null = null;
 
-  constructor(level: number) { this.level = level; }
+  private top: number;
+
+  /** `top`: never beyond this level, whatever the aim allows. */
+  constructor(level: number, top = Infinity) { this.level = level; this.top = top; }
 
   /**
    * Every picture, `real` seconds after the one before; true when another second is full. What is not riding, a game that waits or fetches a part of the town and a gap without pictures,
@@ -34,7 +37,7 @@ export class Pace {
 
   /** One measured second with `rate` pictures; returns the level. */
   second(rate: number, picture: Picture): number {
-    const { low, high, most } = AIMS[picture];
+    const { low, high } = AIMS[picture], most = Math.min(AIMS[picture].most, this.top);
     this.time++;
     if (picture !== this.picture) { this.picture = picture; this.barred = []; this.bad = this.good = 0; } // another aim: what failed may hold now
     if (this.level > most) return this.change(most, -Infinity);

@@ -139,3 +139,9 @@ test('counts the seconds of riding, whole ones, without pauses', () => {
   const p = new Pace(1); for (let i = 0; i < 10; i++) p.frame(0.5, true);
   assert.equal(p.rode, 5); p.frame(0.5, true); p.frame(0.5, false); p.frame(2, true); p.frame(0.5, true); assert.equal(p.rode, 5); p.frame(0.5, true); assert.equal(p.rode, 6);
 });
+
+test('a limit below the aim: neither above it at the start nor by climbing', () => {
+  assert.equal(run(new Pace(3, 2), 72, 1, 'rich'), 2);
+  const p = new Pace(1, 2); assert.equal(run(p, 72, 60, 'rich'), 2); assert.equal(run(new Pace(0, 0), 72, 60), 0);
+  assert.equal(run(new Pace(1), 72, 60, 'rich'), 3); // without one as before
+});

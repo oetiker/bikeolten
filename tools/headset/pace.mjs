@@ -34,7 +34,9 @@ if (part('level')) {
 
 // ---------- What stays from one start to the next, and a picture that is lost ----------
 if (part('lost')) {
-  const STORE = 'velo-headset-stufe', stored = () => c.run(k => { const m = JSON.parse(localStorage.getItem(k)); return m && { level: m.level, lost: m.lost }; }, STORE), keep = (level, lost, kind = null, hours = 0) => c.run((k, v, kind) => { localStorage.setItem(k, v); localStorage.setItem('velo-vr-level', JSON.stringify(kind)); }, STORE, JSON.stringify({ level, lost, when: Date.now() - hours * 3.6e6 }), kind), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const STORE = 'velo-headset-stufe', stored = () => c.run(k => { const m = JSON.parse(localStorage.getItem(k)); if (m) delete m.when; return m; }, STORE),
+    /** A memory as it might be, its loss some hours old, and with it the light town. */
+    keep = (level, lost = 0, top, hours = 0) => c.run((k, m, light) => { const when = Date.now() - m.hours * 3.6e6; localStorage.setItem(k, JSON.stringify(light ? { level: m.level, lost: m.lost, top: m.top, when } : { level: m.level, lost: m.lost })); localStorage.setItem('velo-vr-level', JSON.stringify(light ? { level: 'safe', when } : null)); }, STORE, { level, lost, top, hours }, top !== undefined), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /** What this start has loaded: the profile of src/device.ts, the fronts of the old town, and the memory as the game estimates it. */
   const load = async (query = 'vr&season=summer') => { await c.go(`${BASE}?${query}`); await ready(); }, ready = async () => { await c.sleep(500); await c.until(() => document.body.classList.contains('ready'), 80); await c.sleep(300); };
   const loaded = async () => { await c.until(async () => /MB/.test((await import('/src/device.ts')).trace.note), 20); return c.run(async () => { const { device, trace } = await import('/src/device.ts'); return { kind: device.kind, fronts: !!velo.game.fronts, MB: parseInt(trace.note) }; }); };
@@ -48,33 +50,44 @@ if (part('lost')) {
   for (const text of ['rubbish', '{"level":9,"lost":"x"}']) { await c.run((k, t) => { localStorage.setItem(k, t); localStorage.setItem('velo-vr-level', t); }, STORE, text); await load(); const { kind } = await loaded(); await start(); ok('rubbish stored: as at the first start', kind === 'phone' && await level() === 2, text); await end(); }
   await load('vr&season=summer&refused'); await start(); ok('no memory at all: as at the first start', await c.run(() => { try { localStorage.getItem('x'); return false; } catch { return true; } }) && await level() === 2); await lose(); ok('and a lost picture has its dialog', (await shown('lost'))?.ways.length === 1, await shown('lost'));
 
-  // Outside a session the dialog is the one of the game, and nothing is counted.
-  await load(); await keep(3, 0); await lose(); let d = await shown('lost'); ok('lost on the page: the dialog of the game', same(d?.ways, ['Einfacher weiterfahren', 'Gleich nochmals']) && same(await stored(), { level: 3, lost: 0 }), d);
+  // Outside a session the dialog is the one of the game, and nothing is counted. What its button promises lasts a day.
+  await load(); await keep(3); await lose(); let d = await shown('lost'); ok('lost on the page: the dialog of the game', same(d?.ways, ['Einfacher weiterfahren', 'Gleich nochmals']) && same(await stored(), { level: 3, lost: 0 }), d);
+  await click('lost', 'button'); await ready(); ok('and its button loads less', (await loaded()).kind === 'safe'); await start(); ok('at the level reached last', await level() === 3); await end();
   // A level in the address: a test that leaves everything stored alone.
-  await keep(3, 1); await load('vr&season=summer&level=4'); await start(); ok('?level=4 begins at 4', await level() === 4); await ride(3, 72); await end(); await start(); await lose(); ok('?level: nothing stored changes, not even by a loss', same(await stored(), { level: 3, lost: 1 }) && await c.run(() => localStorage.getItem('velo-vr-level') === 'null'), await stored());
+  await keep(3, 1, 3); const kept = await stored(); await load('vr&season=summer&level=4'); const { kind } = await loaded(); await start(); ok('?level=4 begins at 4, in the usual town', await level() === 4 && kind === 'phone'); await ride(3, 72); await end(); await start(); await lose(); ok('?level: nothing stored changes, not even by a loss', same(await stored(), kept), await stored());
 
   // The first loss: counted there and then, a lighter start one level lower, at the same place.
-  await keep(3, 0); await load(); await start(); await c.run(() => { const r = velo.world.nearestRoad(-60, 100); velo.me.place(r.x, r.y, r.z, r.heading); }); await ride(1, 72); const place = await c.run(() => [velo.bike.position.x, velo.bike.position.z]);
-  await c.run(k => { document.getElementById('view').addEventListener('webglcontextlost', () => { window.atOnce = localStorage.getItem(k); }); }, STORE); await lose(); ok('counted there and then, one level lower', await c.run(() => { const m = JSON.parse(window.atOnce), age = Date.now() - m.when; return m.level === 2 && m.lost === 1 && age >= 0 && age < 6e4; }), await c.run(() => window.atOnce));
+  await keep(4); await load(); await start(); ok('begins at the fourth', await level() === 4); await c.run(() => { const r = velo.world.nearestRoad(-60, 100); velo.me.place(r.x, r.y, r.z, r.heading); }); await ride(1, 72); const place = await c.run(() => [velo.bike.position.x, velo.bike.position.z]);
+  await c.run(k => { document.getElementById('view').addEventListener('webglcontextlost', () => { window.atOnce = localStorage.getItem(k); }); }, STORE); await lose(); ok('counted there and then, one level lower', await c.run(() => { const m = JSON.parse(window.atOnce), age = Date.now() - m.when; return m.level === 3 && m.top === 3 && m.lost === 1 && age >= 0 && age < 6e4; }), await c.run(() => window.atOnce));
   d = await shown('lost'); ok('the session is over, one way on, no button behind it', same(d?.ways, ['Einfacher weiterfahren']) && await c.run(() => !XR.session && !velo.headset.on && document.querySelector('#headset').hidden), d); await c.shot('pace-lost-1');
   await click('lost', 'button'); await ready(); let light = await loaded(); ok('the next start loads less', light.kind === 'safe' && !light.fronts && light.MB < usual.MB * 0.8, { usual, light }); d = await shown('headset'); ok('a note, and the button of the glasses', same(d?.ways, ['3D-Brille starten']) && /verloren/.test(d.words), d); await c.shot('pace-lost-1-next');
-  const way = await c.run(([x, z]) => Math.hypot(velo.bike.position.x - x, velo.bike.position.z - z), place); ok('at the same place', way < 5, way); await start(); ok('one level lower', await level() === 2, await level()); await c.eyes('pace-lost-light', 'XR.step(90)');
-  await ride(55, 2); await end(); ok('less than 60 s forget nothing', (await stored()).lost === 1, await stored());
+  const way = await c.run(([x, z]) => Math.hypot(velo.bike.position.x - x, velo.bike.position.z - z), place); ok('at the same place', way < 5, way); await start(); ok('one level lower', await level() === 3, await level()); await c.eyes('pace-lost-light', 'XR.step(90)');
+  await c.run(() => { velo.headset.set({ picture: 'rich' }); }); await ride(18, 72); ok('the level that was lost is barred', await level() === 3, await level()); await end(); ok('less than 60 s forget nothing', same(await stored(), { level: 3, lost: 1, top: 3 }), await stored());
 
   // The second in a row, in a session of the same page.
-  await start(); await lose(); d = await shown('lost'); ok('the second loss in a row', (await stored()).lost === 2 && same(d?.ways, ['Ohne Brille fahren']) && /Das Bild ist zweimal verloren gegangen\. Ohne Brille geht es weiter:/.test(d.words) && plain(d.href), d); await c.shot('pace-lost-2');
+  await start(); await lose(); d = await shown('lost'); ok('the second loss in a row', same(await stored(), { level: 2, lost: 2, top: 2 }) && same(d?.ways, ['Ohne Brille fahren']) && /Das Bild ist zweimal verloren gegangen\. Ohne Brille geht es weiter:/.test(d.words) && plain(d.href), d); await c.shot('pace-lost-2');
   await load(); d = await shown('headset'); ok('from then on a link in place of the button', same(d?.ways, ['Ohne Brille fahren']) && /zweimal verloren/.test(d.words) && plain(d.href), d); await c.shot('pace-lost-2-next');
-  await click('headset', 'a'); await ready(); ok('and it leads to the game without glasses', await c.run(() => !velo.headset && !document.querySelector('#headset') && !document.querySelector('#go').disabled), await c.run(() => location.search));
-
+  await click('headset', 'a'); await ready(); light = await loaded(); ok('and it leads to the game without glasses, not to the heaviest', light.kind === 'phone' && await c.run(() => !velo.headset && !document.querySelector('#headset') && !document.querySelector('#go').disabled), await c.run(() => location.search));
   // The next day the button is there again by itself, and the level has stayed.
-  await keep(3, 2, 'safe', 23); await load(); ok('after 23 hours still the link', same((await shown('headset'))?.ways, ['Ohne Brille fahren']));
-  await keep(3, 2, 'safe', 25); await load(); d = await shown('headset'); ok('after 25 hours the button is back, without a note', same(d?.ways, ['3D-Brille starten']) && !d.words, d); await start(); ok('and the level has stayed', await level() === 3, await level()); await lose(); ok('a loss then is the first again', same(await stored(), { level: 2, lost: 1 }) && same((await shown('lost'))?.ways, ['Weiterfahren']), await stored());
+  await keep(3, 2, 3, 23); await load(); ok('after 23 hours still the link', same((await shown('headset'))?.ways, ['Ohne Brille fahren']));
+  await keep(3, 2, 3, 25); await load(); d = await shown('headset'); ok('after 25 hours the button is back, without a note, and the usual town', same(d?.ways, ['3D-Brille starten']) && !d.words && (await loaded()).kind === 'phone', d);
+  await start(); ok('the level has stayed', await level() === 3, await level()); await ride(16, 72); ok('and may climb again', await level() === 4, await level()); await lose(); ok('a loss then is the first again', same(await stored(), { level: 3, lost: 1, top: 3 }) && same((await shown('lost'))?.ways, ['Einfacher weiterfahren']), await stored());
 
   // 60 s of riding that end in order.
-  await keep(1, 1, 'safe'); await load(); await start(); await ride(30, 2); await press(5); await ride(40, 2); await press(5); ok('the menu is closed again', await c.run(() => !velo.headset.menu)); await ride(2, 72); await end(); ok('time in the menu is not riding', (await stored()).lost === 1, await stored());
-  await start(); await ride(64, 2); ok('not before the end', (await stored()).lost === 1, await stored()); await end(); ok('60 s that end in order forget the losses', (await stored()).lost === 0, await stored()); await load(); light = await loaded(); ok('and the town is the usual one again', light.kind === 'phone' && light.fronts, light);
-  // The session may be over before the page hears of the loss: that is no end in order.
-  await keep(2, 0); await load(); await start(); await ride(64, 2); await lose('XR.session.end();'); ok('a session that ends by the loss is a loss', (await stored()).lost === 1 && same((await shown('lost'))?.ways, ['Einfacher weiterfahren']), await stored());
+  await keep(1, 1, 2); await load(); await start(); await ride(30, 2); await press(5); await ride(40, 2); await press(5); ok('the menu is closed again', await c.run(() => !velo.headset.menu)); await ride(2, 72); await end(); ok('time in the menu is not riding', (await stored()).lost === 1, await stored());
+  await start(); await ride(64, 2); ok('not before the end', (await stored()).lost === 1, await stored()); await end(); ok('60 s that end in order end the row, not the limit', same(await stored(), { level: 1, lost: 0, top: 2 }), await stored()); await load(); light = await loaded(); ok('nor the light town', light.kind === 'safe', light);
+
+  // The page may hear of the end before it hears of the loss, or even before the loss is marked: neither is an end in order. Counted once.
+  for (const [name, order] of [['marked before the end', "XR.session.end();"], ['marked after the end', null]]) {
+    await keep(4, 1, 4); await load(); await start(); await c.run(() => { velo.headset.pace.second = () => velo.headset.level; }); await ride(64, 2);
+    if (order) await lose(order); else { await end(); ok('looks like an end in order', (await stored()).lost === 0, await stored()); await lose(); }
+    ok(`a session that ends by the loss, ${name}, is a loss`, same(await stored(), { level: 3, lost: 2, top: 3 }) && same((await shown('lost'))?.ways, ['Ohne Brille fahren']), await stored());
+  }
+  // The loss while the session is being handed over.
+  for (const [name, soon] of [['at once', true], ['a moment later', false]]) {
+    await keep(4); await load(); await c.run(async soon => { const gl = velo.renderer.getContext().getExtension('WEBGL_lose_context'); velo.renderer.xr.setSession = async () => { if (soon) gl.loseContext(); throw new Error('no memory'); }; document.querySelector('#headset button').click(); for (let i = 0; i < 100 && !/no memory/.test(document.querySelector('#headset pre').textContent) && !document.querySelector('#lost'); i++) await new Promise(f => setTimeout(f, 50)); if (!soon) gl.loseContext(); }, soon); await c.sleep(800);
+    ok(`lost during the start, known ${name}: counted once`, same(await stored(), { level: 3, lost: 1, top: 3 }) && same((await shown('lost'))?.ways, ['Einfacher weiterfahren']), await stored());
+  }
   c.seen.errors = c.seen.errors.filter(e => !/context.?lost/i.test(e));
 }
 
