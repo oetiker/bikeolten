@@ -10,10 +10,11 @@ import { rearLight } from './rear-light';
 import { stair, tread } from './school-terrace';
 import { quayStair } from './things';
 import { type Season, current, onSeason } from './season';
+import { Spring } from './trampoline';
 import type { World } from './world';
 
 export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean; /** Pad of the right thumb, in the air: up 1, down -1. */ climb?: number; /** Braking in the air does not sink, there is the pad for it. */ level?: boolean; /** The key of the jump is held down. */ hold?: boolean }
-export type BikeEvent = 'splash' | 'crash' | 'land' | 'kerb' | 'edge' | 'wait';
+export type BikeEvent = 'splash' | 'crash' | 'land' | 'kerb' | 'edge' | 'wait' | 'spring';
 
 const GRAVITY = 12;
 /** m/s² at which the bike slows down before the border: from full speed about 25 m. */
@@ -32,6 +33,8 @@ export class Bike implements Body {
   readonly position = new THREE.Vector3();
   heading = 0; speed = 0; pedalling = false; airborne = false; airTime = 0;
   onEvent: (e: BikeEvent, strength: number) => void = () => {};
+  /** What the trampolines do with it. */
+  readonly spring = new Spring(0.8);
   private rise = 0; private climb = 0; private inside = 0; private fall = 0; private steer = 0; private lean = 0; private pitch = 0; private crank = 0; private roll = 0; private stuck = 0;
   /** What everything on the rider is drawn with; only gloves differ. */
   private skin!: THREE.Material;
@@ -106,7 +109,7 @@ export class Bike implements Body {
 
   place(x: number, y: number, z: number, heading: number) {
     this.position.set(x, y, z); this.heading = heading;
-    this.speed = this.rise = this.steer = this.lean = this.stuck = this.jolt = this.tip = 0; this.airborne = false;
+    this.speed = this.rise = this.steer = this.lean = this.stuck = this.jolt = this.tip = 0; this.airborne = false; this.spring.rest();
     this.settle(0);
   }
 
@@ -185,7 +188,7 @@ export class Bike implements Body {
     const slope = this.airborne ? 0 : track ? THREE.MathUtils.clamp(this.rests(p.x, p.z)[1], -1.4, 1.4) : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
     const kerb = this.airborne || track ? 0 : this.kerb(dt);
     const steps = this.airborne ? null : stair(p.x, p.z, p.y) ?? quayStair(p.x, p.z, p.y);
-    this.pedalling = c.pedal > 0.05;
+    this.pedalling = c.pedal > 0.05; this.spring.listen(dt, c);
     if (!this.airborne) {
       const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
       if (this.pedalling && this.speed < top) this.speed += c.pedal * push * Math.max(0.12, 1 - Math.max(0, this.speed) / (top * 1.08)) * dt;
@@ -196,7 +199,7 @@ export class Bike implements Body {
       else if (this.speed < 0 && !this.pedalling) this.speed = Math.min(0, this.speed + 3 * dt);
       if (Math.abs(this.speed) < 0.06 && !this.pedalling && c.brake <= 0.05 && Math.abs(slope) < 0.05) this.speed = 0; // the brake held at standstill rolls backwards
       if (steps) { const most = CLIMB[slope * this.speed < 0 ? 2 : c.sprint ? 1 : 0], v = Math.abs(this.speed); if (v > most) this.speed = Math.sign(this.speed) * (most + (v - most) * Math.exp(-6 * dt)); }
-      if (c.hop) { this.rise = 4.3; this.airborne = true; this.airTime = 0; p.y += 0.05; }
+      if (c.hop) { this.rise = this.spring.start(4.3, p.x, p.z); this.airborne = true; this.airTime = 0; p.y += 0.05; }
     }
     this.steer += (c.steer - this.steer) * Math.min(1, dt * 7);
     // Before the border the bike slows down by itself, only as far as it heads for it: along the border and back it runs freely.
@@ -235,10 +238,14 @@ export class Bike implements Body {
     }
 
     const on = onSite(p.x, p.z); this.inside = on ? this.inside + dt : 0; const h = on ? this.rests(p.x, p.z)[0] : w.surface(p.x, p.z, p.y);
-    if (this.airborne) {
+    if (!this.airborne && !on && this.spring.meet(p.x, p.z, this.speed, c.brake)) { this.airborne = true; this.rise = 0; }
+    if (this.spring.busy) { // on a trampoline: down with the mat, and up again
+      const deep = this.spring.ride(dt, p.x, p.z); p.y = h - deep; if (!this.spring.busy) { p.y = h; this.rise = this.spring.toss(); this.airTime = 0; this.onEvent('spring', this.rise); }
+    } else if (this.airborne) {
       this.airTime += dt; this.rise -= GRAVITY * dt; p.y += this.rise * dt;
       if (on && p.y <= h) this.rise -= Math.max(-6, Math.min(6, this.rests(p.x, p.z)[1] * this.speed)); // a landing on the far slope is soft
-      if (p.y <= h) { if (this.rise < -2) this.onEvent('land', -this.rise); p.y = h; this.airborne = false; this.rise = 0; }
+      if (p.y <= h && this.rise < 0 && this.spring.catch(p.x, p.z, -this.rise, c.brake)) p.y = h;
+      else if (p.y <= h) { if (this.rise < -2) this.onEvent('land', -this.rise); p.y = h; this.airborne = false; this.rise = 0; }
     } else if (on) {
       // The wheels lie on the surface, unless it falls away faster than they can follow.
       const climb = this.rests(p.x, p.z)[1] * this.speed, drop = (this.climb - climb) / Math.max(dt, 0.004);

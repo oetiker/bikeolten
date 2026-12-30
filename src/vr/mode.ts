@@ -23,6 +23,8 @@ const KEYS = ['Gute Fahrt!', 'Festgefahren?'];
 const BOARD = { ahead: 1, below: 0.55, tilt: -0.62 };
 /** The way out of a corner, offered until it is used or the bike is this many metres away. */
 const STUCK = { act: 'Zurück auf die Strasse', away: 3 };
+/** m/s: a trampoline throws no higher than a metre, for the sake of the stomach. */
+const TOSS = 5;
 /** Seconds between two drawings of the board at least: each one is sent to the graphics card. */
 const REDRAW = 0.25;
 /** What was chosen by hand, except season and snow, which src/season.ts keeps. */
@@ -41,7 +43,7 @@ export class HeadsetMode implements Mode {
   /** Chosen in the headset, now or on an earlier visit; the rest is as the game or DEFAULTS have it. */
   private chosen: Partial<Choices> = {}; private stored = '{}';
   private settings = new Menu(() => this.choices); private next: Partial<Choices> | null = null; private again = 0; private side: 'left' | 'right' = 'right';
-  private before: { switches: Switches; near: number; far: number; end: () => void } | null = null;
+  private before: { switches: Switches; near: number; far: number; toss: number; end: () => void } | null = null;
   private pads: Pads = { left: null, right: null }; private hop = false; private turn = 0; private sprint = false; private waited = false; private since = 0;
   private info = { calls: 0, triangles: 0, shadow: 0, shadowTriangles: 0 }; private shade = { calls: 0, triangles: 0 };
   private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
@@ -113,7 +115,7 @@ export class HeadsetMode implements Mode {
   private begin() {
     const { game: { switches: { hour, mist, muted }, bike }, camera } = this;
     this.note = this.stuck = this.measured = null; this.due = this.since = this.frames = 0; this.game.notes(this.hear); this.board.mesh.visible = true; // before the start, which may have something to say
-    this.before = { switches: { hour, mist, muted }, near: camera!.near, far: camera!.far, end: this.game.start() }; bike.firstPerson(true, true);
+    this.before = { switches: { hour, mist, muted }, near: camera!.near, far: camera!.far, toss: bike.spring.most, end: this.game.start() }; bike.firstPerson(true, true); bike.spring.most = TOSS;
     this.say(''); this.box.hidden = true; this.waited = this.sprint = false; this.next = null; this.buttons.hush(); this.view.reset();
     this.on = this.ridden = true; this.crowd(); this.pace = params.has('level') ? null : new Pace(this.level); this.choose(this.level); this.apply(this.chosen);
   }
@@ -122,7 +124,7 @@ export class HeadsetMode implements Mode {
   private leave() {
     this.session = null; this.button.disabled = false; this.box.hidden = false; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
     const { before, game, camera } = this; if (!this.on || !before) return; this.late(); this.keep(); this.on = false; this.settings.close();
-    game.notes(null); this.board.mesh.visible = false; this.levels.undo(); this.view.uncover(); Object.assign(game.switches, before.switches); before.end();
+    game.notes(null); this.board.mesh.visible = false; this.levels.undo(); this.view.uncover(); Object.assign(game.switches, before.switches); game.bike.spring.most = before.toss; before.end();
     Object.assign(camera!, { near: before.near, far: before.far }); setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size
   }
 
@@ -221,7 +223,7 @@ export class HeadsetMode implements Mode {
   /** Adds the left stick to keyboard and thumbs. */
   controls(c: Controls): Controls {
     if (!this.on) return c; const r = ride(this.pads.left, this.sprint); this.sprint = r.sprint;
-    return { ...c, pedal: Math.max(c.pedal, r.pedal), brake: Math.max(c.brake, r.brake), steer: THREE.MathUtils.clamp(c.steer + r.steer, -1, 1), sprint: c.sprint || r.sprint, hop: c.hop || this.hop };
+    return { ...c, pedal: Math.max(c.pedal, r.pedal), brake: Math.max(c.brake, r.brake), steer: THREE.MathUtils.clamp(c.steer + r.steer, -1, 1), sprint: c.sprint || r.sprint, hop: c.hop || this.hop, hold: c.hold || !!this.pads.right?.trigger };
   }
 
   head(camera: THREE.PerspectiveCamera, dt: number) {

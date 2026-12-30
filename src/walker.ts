@@ -10,6 +10,7 @@ import { J } from './figure';
 import { ANKLE, FORE, HIP, JACKET, NECK, SHIN, SHOULDER, THIGH, torso, TROUSERS, UPPER } from './rider';
 import { tread } from './school-terrace';
 import { KIND, join, stretch, turned } from './sculpt';
+import { Spring } from './trampoline';
 import type { World } from './world';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -31,6 +32,8 @@ export class Walker implements Body {
   onEvent: (e: BikeEvent, strength: number) => void = () => {};
   /** A foot has been set down. */
   onStep: (strength: number) => void = () => {};
+  /** What the trampolines do; who only walks over them is not thrown. */
+  readonly spring = new Spring(2.5);
   private rise = 0; private stuck = 0; private ground = 0; private turning = 0; private way = 0;
   private phase = 0; private still = 1; private lean = 0; private look = 0; private squat = 0; private side = 1; private rest = [0, 0]; private first = false;
   /** From where the person comes, seen from where they are: getting off is a step to the side, not a jump. */
@@ -73,7 +76,7 @@ export class Walker implements Body {
   get isStuck() { return this.stuck > 2.5; }
 
   place(x: number, y: number, z: number, heading: number) {
-    this.position.set(x, y, z); this.heading = heading; this.ground = y; this.speed = this.rise = this.stuck = this.come = this.turning = this.squat = 0; this.airborne = false; this.still = 1; this.rest = [0, 0]; this.show(0);
+    this.position.set(x, y, z); this.heading = heading; this.ground = y; this.speed = this.rise = this.stuck = this.come = this.turning = this.squat = 0; this.airborne = false; this.spring.rest(); this.still = 1; this.rest = [0, 0]; this.show(0);
   }
   /** The person appears here, coming from there. */
   begin(from?: THREE.Vector3) { this.group.visible = true; if (from) { this.from.copy(from).sub(this.position); this.come = 1; } this.show(0); }
@@ -106,12 +109,12 @@ export class Walker implements Body {
   update(dt: number, c: Controls) {
     const w = this.world, p = this.position, s = Math.sin(this.heading), k = Math.cos(this.heading);
     const slope = this.airborne ? 0 : clamp((w.surface(p.x + s * 0.4, p.z + k * 0.4, p.y) - w.surface(p.x - s * 0.4, p.z - k * 0.4, p.y)) / 0.8, -0.7, 0.7);
-    this.pedalling = c.pedal > 0.05; const back = c.brake > 0.05;
+    this.spring.listen(dt, c); this.pedalling = c.pedal > 0.05; const back = c.brake > 0.05;
     // Uphill slower, downhill careful; the brake stops first, then one steps backwards.
     const hill = 1 / (1 + (slope > 0 ? 0.9 : 0.5) * Math.abs(slope)), goal = back ? this.speed > 0.1 ? 0 : -BACK : this.pedalling ? (c.sprint ? RUN : WALK) * Math.min(1, 0.4 + 0.6 * c.pedal) * hill : 0;
     if (!this.airborne) { const most = (Math.abs(goal) < Math.abs(this.speed) ? 9 : 5.5) * dt; this.speed += clamp(goal - this.speed, -most, most); }
     const rate = c.steer * (this.pedalling || back ? lerp(2.5, 1.9, smoothstep(this.speed, 1.6, 4)) : 2.7); this.turning += (rate - this.turning) * Math.min(1, dt * 14); this.heading += this.turning * dt * (this.airborne ? 0.6 : 1);
-    if (c.hop && !this.airborne) { this.rise = JUMP; this.airborne = true; this.airTime = 0; p.y += 0.02; }
+    if (c.hop && !this.airborne) { this.rise = this.spring.start(JUMP, p.x, p.z); this.airborne = true; this.airTime = 0; p.y += 0.02; }
 
     let gone = 0; const step = this.speed * dt;
     if (step) {
@@ -124,9 +127,13 @@ export class Walker implements Body {
     } else this.stuck = Math.max(0, this.stuck - dt * 2);
 
     const h = w.surface(p.x, p.z, p.y);
-    if (this.airborne) {
+    if (!this.airborne && this.spring.meet(p.x, p.z, this.speed, c.brake)) { this.airborne = true; this.rise = 0; }
+    if (this.spring.busy) { // on a trampoline: down with the mat, and up again
+      const deep = this.spring.ride(dt, p.x, p.z); p.y = h - deep; if (!this.spring.busy) { p.y = h; this.rise = this.spring.toss(); this.airTime = 0; this.onEvent('spring', this.rise); } this.squat = Math.min(0.8, deep * 4); this.ground = h;
+    } else if (this.airborne) {
       this.airTime += dt; this.rise -= GRAVITY * dt; p.y += this.rise * dt;
-      if (p.y <= h) { if (this.rise < -2) { this.onEvent('land', -this.rise * 0.5); this.squat = Math.min(1, -this.rise / 5); } p.y = h; this.airborne = false; this.rise = 0; this.ground = h; }
+      if (p.y <= h && this.rise < 0 && this.spring.catch(p.x, p.z, -this.rise, c.brake)) p.y = h;
+      else if (p.y <= h) { if (this.rise < -2) { this.onEvent('land', -this.rise * 0.5); this.squat = Math.min(1, -this.rise / 5); } p.y = h; this.airborne = false; this.rise = 0; this.ground = h; }
     } else if (p.y - h > 0.35) { this.airborne = true; this.airTime = 0; this.rise = 0; } else { p.y += (h - p.y) * Math.min(1, dt * 20); this.ground = h; }
     this.show(dt, gone, slope);
   }

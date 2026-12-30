@@ -46,6 +46,12 @@ export class Sound {
   }
   found() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 1.1, 0.12, i * 0.11, 'triangle')); }
   bump(strength: number) { this.tone(70, 0.18, Math.min(0.35, 0.06 * strength), 0, 'square'); }
+  /** The mat of a trampoline lets go: a soft low tone that rises; `v` is the speed upwards in m/s. */
+  spring(v: number) {
+    const c = this.ctx; if (!c || this.muted) return; const o = c.createOscillator(), g = c.createGain(), t = c.currentTime, f = 85 + v * 9;
+    o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 2.1, t + 0.22); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(Math.min(0.3, 0.05 + v * 0.028), t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.36); this.tone(48, 0.12, Math.min(0.2, v * 0.025));
+  }
   /** A shoe on the ground; `v` is the speed in m/s. */
   step(v: number) { this.tone(95 + Math.random() * 30, 0.07, Math.min(0.05, 0.012 + v * 0.006), 0, 'triangle'); this.tone(420 + Math.random() * 160, 0.03, 0.006, 0.01, 'triangle'); }
   /** Wheels in shallow water. */
