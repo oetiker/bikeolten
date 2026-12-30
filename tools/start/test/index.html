@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Test of times.mjs</title><link rel="icon" href="data:,">
+<!-- Stands completely still for 300 ms, 500 ms after its start: `times.mjs --check` has to find just that. A second one of 120 ms comes after the button is ready and must not count. -->
+<body><script>
+  const mark = what => performance.mark('velo:' + what), still = ms => { const t = performance.now(); while (performance.now() - t < ms); };
+  mark('files'); setTimeout(() => mark('table'), 200);
+  setTimeout(() => { mark('layers'); still(300); }, 500);
+  setTimeout(() => mark('tiles'), 900);
+  setTimeout(() => { mark('ready'); document.body.classList.add('ready'); }, 1000);
+  setTimeout(() => still(120), 1500);
+</script></body>

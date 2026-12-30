@@ -81,8 +81,8 @@ let listener: () => void = () => {};
 export const onTrace = (f: () => void) => { listener = f; };
 const save = () => { write(TRACE, now); listener(); };
 
-/** Notes what is about to be done, before it is done. */
-export function step(what: string) { now.step = what; now.steps.push([Math.round(performance.now()), what]); if (now.steps.length > 60) now.steps.splice(20, 1); save(); }
+/** Notes what is about to be done, before it is done. The marks are for tools/start/times.mjs, nothing here reads them. */
+export function step(what: string) { performance.mark('velo:' + what); now.step = what; now.steps.push([Math.round(performance.now()), what]); if (now.steps.length > 60) now.steps.splice(20, 1); save(); }
 /** While riding: seconds, place and a line about the memory. */
 export function mark(riding: number, place: string, note: string) { now.riding = Math.round(riding); now.place = place; now.note = note; save(); }
 export function fault(text: string) { if (now.errors.length < 8 && !now.errors.includes(text)) { now.errors.push(text.slice(0, 400)); save(); } }
