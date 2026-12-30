@@ -6,6 +6,7 @@ import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, 
 import { mirror, stretch } from './sculpt';
 import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, PAINT, RAKE, REAR, STAND, WHEEL } from './velo';
 import { onSite, rideOn } from './pumptrack-plan';
+import { rearLight } from './rear-light';
 import { stair, tread } from './school-terrace';
 import { quayStair } from './things';
 import { type Season, current, onSeason } from './season';
@@ -50,7 +51,9 @@ export class Bike implements Body {
   /** Kerbs: how much higher the pavement is below the front and the rear wheel, seconds since one of them rolled over an edge, and the knock it got. */
   private high = [0, 0]; private edge = 9; private knock = 0;
   private readonly beyond = { x: 0, z: 0 };
-  readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4);
+  readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4); private tail = rearLight();
+  /** Both lamps glow as strongly as the front one shines; called in every frame, also while the bike stands alone. */
+  shine() { const on = matter.glow.value = this.light.intensity / 60; this.tail.visible = on > 0.01; this.tail.rotation.x = this.frame.rotation.x; this.tail.position.y = this.frame.position.y; }
 
   /** `bare`: physics only, without anything to look at; for the robot, which takes hundreds of thousands of steps. */
   constructor(private world: World, private bare = false) {
@@ -87,7 +90,7 @@ export class Bike implements Body {
     this.riderless = [{ mesh: this.chassis, on: g, off: stretch(g, 0, from) }, { mesh: this.hands, on: this.hands.geometry, off: stretch(this.hands.geometry, this.hands.geometry.userData.first[2]) },
       ...this.shoes.map(s => ({ mesh: s, on: s.geometry, off: stretch(s.geometry, shoe.userData.pedal) }))];
     this.keepPaint(); this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
-    this.group.add(this.light, this.light.target);
+    this.group.add(this.light, this.light.target, this.tail);
   }
 
   private from = new THREE.Vector3(); private to = new THREE.Vector3(); private joint = new THREE.Vector3(); private dir = new THREE.Vector3(); private side = new THREE.Vector3();
@@ -308,7 +311,7 @@ export class Bike implements Body {
     this.frame.position.y = this.shake + this.jolt;
     this.front.rotation.y = this.parked ? 0.22 : this.steer * (first ? 0.32 : 0.5) / (1 + Math.abs(this.speed) * 0.12) - step * 0.012 * work * this.swing;
     for (const w of this.wheels) w.rotation.x = this.roll;
-    this.cranks.rotation.x = crank; matter.chain.value = crank * 0.0885; matter.glow.value = this.light.intensity / 60;
+    this.cranks.rotation.x = crank; matter.chain.value = crank * 0.0885;
     this.hands.morphTargetInfluences![0] = this.braking;
     this.hands.morphTargetInfluences![1] = this.struck > 0.6 ? 0 : Math.min(1, this.struck / 0.05) * (this.struck < 0.14 ? 1 - 0.3 * Math.max(0, Math.sin((this.struck - 0.04) / 0.1 * Math.PI)) : 1 - THREE.MathUtils.smoothstep(this.struck, 0.26, 0.58));
     // Hips stay on the saddle, shoulders sway a little against the pedals; standing up lifts everything.

@@ -283,7 +283,7 @@ async function main() {
     headset?.head(camera, dt);
     // In a tunnel the bike's lamp is on by day too, and daylight fades on bike and rider.
     const [gloom, lampLight] = world.bores.cave(me.position.x, me.position.z, me.position.y);
-    matter.cave.value.set(gloom, lampLight); bike.light.intensity = !me.riding ? 0 : Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60;
+    matter.cave.value.set(gloom, lampLight); bike.light.intensity = !me.riding ? 0 : Math.max(headlamp, THREE.MathUtils.smoothstep(gloom, 0.5, 0.8)) * 60; bike.shine();
     tunnels.update(camera.position, bike, bike.light.intensity / 60);
     if (headlamp) {
       const { x, z } = me.position, near: (readonly [number, number[]])[] = [];

@@ -108,7 +108,7 @@ export function matterMaterial(): THREE.MeshStandardMaterial {
           vec2 dh = vec2(dFdx(relief), dFdy(relief));
           normal = normalize(max(abs(det), 1e-12) * normal - clamp(sign(det) * (dh.x * r1 + dh.y * r2), -1.3 * abs(det), 1.3 * abs(det)));
         }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (kind == 7.) totalEmissiveRadiance += diffuseColor.rgb * glow * 6.;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (kind == 7.) totalEmissiveRadiance += (diffuseColor.r > diffuseColor.g * 4. ? vec3(1.15, .012, .008) : diffuseColor.rgb * 6.) * glow;') // brighter, the red lamp turns orange
       .replace('#include <opaque_fragment>', CAVE + '#include <opaque_fragment>')
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
