@@ -213,8 +213,8 @@ export class Table {
     }
     yield;
     if (at.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
-      g.computeVertexNormals(); this.show('mark', g); this.show('markShade', g);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); yield; g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
+      yield; g.computeVertexNormals(); yield; this.show('mark', g); this.show('markShade', g);
     }
     if (firs.length) {
       /** A fir on a bridge stands on top of it. */

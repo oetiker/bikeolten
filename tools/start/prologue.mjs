@@ -34,7 +34,7 @@ if (what === 'memory') for (const [name, size] of Object.entries(SIZES)) {
 }
 if (what === 'time') for (const [name, size] of Object.entries(SIZES)) {
   await open(query('bridge', size), size); const steps = await c.run(() => window.bench.steps);
-  for (const [k, list] of Object.entries(steps)) console.log(name, k.padEnd(6), show(list));
+  for (const [k, list] of Object.entries(steps)) console.log(name, k.padEnd(6), show(list), 'at step', list.indexOf(Math.max(...list)));
   await c.run(() => window.bench.to(0.5, 2)); console.log(name, 'picture', show(await c.run(() => window.bench.time(300))));
 }
 if (c.seen.errors.length) { bad++; console.log(c.seen.errors); }
