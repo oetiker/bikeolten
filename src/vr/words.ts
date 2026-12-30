@@ -2,7 +2,7 @@
 export interface Facts { act: string | null; street: string; speed: number; found: number; all: number; note: { title: string; text: string } | null; controllers: boolean; lesson: 0 | 1 | 2 | null; info: string | null } // speed: m/s
 export interface Line { text: string; size: number; tone: 'plain' | 'gold' | 'warn' }
 
-const LESSONS = ['Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen', 'Rechter Stick: Blick drehen', 'B: Einstellungen'];
+const LESSONS = ['Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen', 'Rechter Stick: Blick drehen', 'B: Karte und Einstellungen'];
 /** At most 34 characters a line, broken at spaces; a longer word is cut. */
 const broken = (text: string) => text.replace(/\s+/g, ' ').match(/\S.{0,33}(?= |$)|\S{34}/g) ?? [];
 

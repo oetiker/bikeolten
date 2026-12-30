@@ -34,7 +34,7 @@ test('lessons and info stand there only when asked for', () => {
   const lesson = n => texts({ lesson: n }).slice(3).join(' ');
   assert.equal(lesson(0), 'Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen');
   assert.equal(lesson(1), 'Rechter Stick: Blick drehen');
-  assert.equal(lesson(2), 'B: Einstellungen');
+  assert.equal(lesson(2), 'B: Karte und Einstellungen');
   assert.equal(texts({ info: '72 Bilder' }).at(-1), '72 Bilder');
   assert.equal(texts().length, 3);
   assert.ok(lines(facts({ lesson: 0 })).every(l => !l.text.includes('ß') && l.text.length <= 34));

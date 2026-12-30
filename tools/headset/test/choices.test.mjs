@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, PAPER, hit, layout, parse } from '../../../src/vr/choices.ts';
+import { DEFAULTS, MAP, PAPER, hit, layout, parse } from '../../../src/vr/choices.ts';
 
 const now = { hour: 'Tag', season: 'summer', mist: false, snow: false, ...DEFAULTS };
 const full = { hour: 'Nacht', season: 'winter', mist: true, snow: true, traffic: 0, people: 1, look: 'smooth', follow: 'steps', edge: 2, picture: 'rich', sound: false };
@@ -46,7 +46,7 @@ test('every row of the settings is there with its words, and sets its value', ()
     assert.deepEqual(row.map(c => c.set), values.map(v => ({ [key]: v })), key);
     assert.ok(cells.some(c => !c.set && !c.deed && c.text === label && c.y <= row[0].y && c.y + c.h >= row[0].y + row[0].h), label);
   }
-  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Weiterfahren', 'close'], ['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['3D-Brille verlassen', 'leave']]);
+  assert.deepEqual(cells.filter(c => c.deed).map(c => [c.text, c.deed]), [['Weiterfahren', 'close'], ['Karte', 'map'], ['Zurück auf die Strasse', 'road'], ['Hilfe', 'help'], ['3D-Brille verlassen', 'leave']]);
   assert.ok(cells.filter(c => c.deed).every(c => !c.group && !c.set));
 });
 
@@ -57,8 +57,8 @@ test('exactly the chosen cell of each group is on', () => {
   }
 });
 
-test('both pages fit on the paper; between cells nothing is hit', () => {
-  for (const page of ['choices', 'help']) {
+test('all pages fit on the paper; between cells nothing is hit', () => {
+  for (const page of ['map', 'choices', 'help']) {
     const cells = layout(now, page); fits(cells);
     assert.equal(hit(cells, 0, 0), null);
     assert.equal(hit(cells, 1, 1), null);
@@ -70,6 +70,20 @@ test('both pages fit on the paper; between cells nothing is hit', () => {
 test('help explains the controls and leads back', () => {
   const cells = layout(now, 'help');
   assert.deepEqual(cells.map(c => c.text), ['Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen', 'ganz nach vorn: schneller', 'Rechter Stick: Blick drehen', 'Rechter Abzug: hüpfen',
-    'X: klingeln', 'Y: Blick geradeaus', 'B: Einstellungen', 'Wird dir unwohl: anhalten und die Brille abnehmen.', 'Zurück']);
+    'X: klingeln', 'Y: Blick geradeaus', 'B: Karte und Einstellungen', 'Wird dir unwohl: anhalten und die Brille abnehmen.', 'Zurück']);
   assert.deepEqual(cells.filter(c => c.deed).map(c => c.deed), ['back']);
+});
+
+test('the map page: the window free, below it what the trigger does and the ways out', () => {
+  const cells = layout(now, 'map');
+  assert.deepEqual(cells.map(c => [c.text, c.deed]), [['Abzug: hinspringen. Halten und ziehen: verschieben. Stick: vergrössern.', undefined],
+    ['Weiterfahren', 'close'], ['Zu mir', 'me'], ['Ganze Karte', 'whole'], ['Einstellungen', 'settings']]);
+  assert.deepEqual(MAP, { x: 10, y: 10, w: 1260, h: 783 });
+  assert.ok(MAP.x >= 0 && MAP.y >= 0 && MAP.x + MAP.w <= PAPER.w && MAP.y + MAP.h <= PAPER.h);
+  for (const c of cells) assert.ok(c.x + c.w <= MAP.x || MAP.x + MAP.w <= c.x || c.y + c.h <= MAP.y || MAP.y + MAP.h <= c.y, `${c.text} lies on the map`);
+});
+
+test('every page can be left, the help goes back to the settings', () => {
+  for (const page of ['map', 'choices']) assert.equal(layout(now, page).filter(c => c.deed === 'close').length, 1, page);
+  assert.deepEqual(layout(now, 'help').flatMap(c => c.deed ?? []), ['back']);
 });

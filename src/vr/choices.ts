@@ -34,10 +34,13 @@ export function parse(text: string | null): Partial<Choices> {
   return out;
 }
 
-export type Deed = 'close' | 'road' | 'help' | 'leave' | 'back';
+export type Page = 'map' | 'choices' | 'help';
+export type Deed = 'close' | 'road' | 'help' | 'leave' | 'back' | 'map' | 'settings' | 'me' | 'whole';
 export interface Cell { x: number; y: number; w: number; h: number; text: string; group?: string; on?: boolean; set?: Partial<Choices>; deed?: Deed }
 /** The size of the menu in its own units; the board draws it at any size. */
 export const PAPER = { w: 1280, h: 960 } as const;
+/** The window of the map on its page; its line and its ways out stand below. */
+export const MAP = { x: 10, y: 10, w: 1260, h: 783 } as const;
 
 /** Height of a row and the space between rows and cells. */
 const HIGH = 72, GAP = 7, EDGE = 10;
@@ -49,9 +52,11 @@ function across(row: number, x: number, cells: Omit<Cell, 'x' | 'y' | 'w' | 'h'>
 }
 
 const HELP = ['Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen', 'ganz nach vorn: schneller', 'Rechter Stick: Blick drehen', 'Rechter Abzug: hüpfen',
-  'X: klingeln', 'Y: Blick geradeaus', 'B: Einstellungen', 'Wird dir unwohl: anhalten und die Brille abnehmen.'];
+  'X: klingeln', 'Y: Blick geradeaus', 'B: Karte und Einstellungen', 'Wird dir unwohl: anhalten und die Brille abnehmen.'];
 
-export function layout(now: Choices, page: 'choices' | 'help'): Cell[] {
+export function layout(now: Choices, page: Page): Cell[] {
+  if (page === 'map') return [...across(10, EDGE, [{ text: 'Abzug: hinspringen. Halten und ziehen: verschieben. Stick: vergrössern.' }]),
+    ...across(11, EDGE, [{ text: 'Weiterfahren', deed: 'close' }, { text: 'Zu mir', deed: 'me' }, { text: 'Ganze Karte', deed: 'whole' }, { text: 'Einstellungen', deed: 'settings' }])];
   if (page === 'help') return [...HELP.flatMap((text, i) => across(i, EDGE, [{ text }])), ...across(HELP.length + 1, EDGE, [{ text: 'Zurück', deed: 'back' }])];
   const cells: Cell[] = [], plain = (x: number, w: number, row: number, rows: number, text: string) => cells.push({ x, y: top(row), w, h: rows * (HIGH + GAP) - GAP, text });
   ROWS.forEach(({ key, area, label, options }, row) => {
@@ -60,7 +65,7 @@ export function layout(now: Choices, page: 'choices' | 'help'): Cell[] {
     cells.push(...across(row, 520, options.map(([text, value]) => ({ text, group: key, on: now[key] === value, set: { [key]: value } }))));
   });
   // The last row: as wide as the words need.
-  let x: number = EDGE; const last: [text: string, deed: Deed, share: number][] = [['Weiterfahren', 'close', 0.23], ['Zurück auf die Strasse', 'road', 0.35], ['Hilfe', 'help', 0.11], ['3D-Brille verlassen', 'leave', 0.31]];
+  let x: number = EDGE; const last: [text: string, deed: Deed, share: number][] = [['Weiterfahren', 'close', 0.2], ['Karte', 'map', 0.1], ['Zurück auf die Strasse', 'road', 0.33], ['Hilfe', 'help', 0.09], ['3D-Brille verlassen', 'leave', 0.28]];
   for (const [text, deed, share] of last) { const w = (PAPER.w - 2 * EDGE - (last.length - 1) * GAP) * share; cells.push({ x, y: top(ROWS.length), w, h: HIGH, text, deed }); x += w + GAP; }
   return cells;
 }
