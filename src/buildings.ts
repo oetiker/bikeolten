@@ -63,6 +63,20 @@ vec3 lined(vec3 eye, vec2 p, vec2 size, vec3 paint) {
 /** Marked buildings that even the device `safe` draws by hand: one rides below the canopy of the Stadthaus, where the surveyed box has a wall. */
 const PLAIN: readonly string[] = ['stadthaus', 'hospital-ward'];
 
+/**
+ * The walls and then the roofs of those buildings of a tile that have a name and are `wanted`: corners as the tile stores them (1/20 m from its
+ * middle, above the base of the world), three numbers each, and for each corner its colour in linear light.
+ */
+export function outlines(tile: Pick<Tile, 'buildings' | 'wallPos' | 'wallId' | 'roofPos' | 'roofId'>, wanted: (name: string) => boolean): { position: number[]; color: number[] } {
+  const position: number[] = [], color: number[] = [], c = new THREE.Color();
+  const take = (from: Int16Array, id: Uint16Array, which: 0 | 1) => id.forEach((v, i) => {
+    const b = tile.buildings[v & 0x7fff]; if (!b[5] || !wanted(b[5])) return;
+    position.push(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]); color.push(...c.setHex(b[which]).toArray());
+  });
+  take(tile.wallPos, tile.wallId, 0); take(tile.roofPos, tile.roofId, 1);
+  return { position, color };
+}
+
 export class Buildings implements Layer {
   readonly group = new THREE.Group();
   private meshes = new Map<Tile, THREE.Mesh[]>();
@@ -106,14 +120,9 @@ export class Buildings implements Layer {
   plain(tiles: Tile[]) {
     const shaped = tiles.filter(t => t.buildings.some(b => b[5] && (PLAIN.includes(b[5]) || b[5] === 'hospital-entrance'))); // the entrance stands for the grounds of the hospital
     if (shaped.length) { this.group.add(new TownBuildings(this.world, merge(shaped), PLAIN).group); this.shaped = special => special !== undefined && PLAIN.includes(special); }
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, vertexColors: true, side: THREE.DoubleSide }), c = new THREE.Color();
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true, vertexColors: true, side: THREE.DoubleSide });
     for (const t of tiles) {
-      const pos: number[] = [], col: number[] = [];
-      const take = (from: Int16Array, id: Uint16Array, which: 0 | 1) => id.forEach((v, i) => {
-        const b = t.buildings[v & 0x7fff]; if (!b[5] || Churches.draws(b[5]) || this.shaped(b[5])) return;
-        pos.push(from[i * 3], from[i * 3 + 1], from[i * 3 + 2]); col.push(...c.setHex(b[which]).toArray());
-      });
-      take(t.wallPos, t.wallId, 0); take(t.roofPos, t.roofId, 1); if (!pos.length) continue;
+      const { position: pos, color: col } = outlines(t, name => !Churches.draws(name) && !this.shaped(name)); if (!pos.length) continue;
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       const mesh = new THREE.Mesh(g, m); mesh.scale.setScalar(0.05); mesh.position.set(t.cx, this.world.data.base, t.cz); mesh.updateMatrix(); mesh.matrixAutoUpdate = false;
       this.boxes.set(`${t.i},${t.j}`, mesh); this.group.add(mesh);

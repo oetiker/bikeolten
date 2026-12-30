@@ -2,16 +2,17 @@
 import * as THREE from 'three';
 import { castleBox } from './castle';
 import type { Covered } from './far';
+import { houses, type FarHead } from './far-list';
 import { light } from './glass';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
 
-export interface FarHead { x0: number; z0: number; cols: number; rows: number; ox: number; oz: number; squares: number; houses: number; width: number; height: number }
+export type { FarHead };
 
-const SQUARE = 128, BLOCK = 2048; // metres: squares of the list, houses in one mesh
+const BLOCK = 2048; // metres: houses in one mesh
 
 /** Walls, roof and gables with the length along x: corner -1 / 1, corner -1 / 1, level (0 ground, 1 eaves, 2 ridge), part (0, 1 walls, 2 roof, 3 gable). */
-function shape(): THREE.BufferGeometry {
+export function shape(): THREE.BufferGeometry {
   const v: number[] = [], index: number[] = [], quad = (...c: number[][]) => { const n = v.length / 4; for (const i of c.length > 3 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]) index.push(n + i); v.push(...c.flat()); };
   for (const s of [-1, 1]) {
     quad([s, s, 0, 0], [s, -s, 0, 0], [s, -s, 1, 0], [s, s, 1, 0]);
@@ -56,34 +57,32 @@ function material(covered: Covered): THREE.Material {
 }
 
 /** Fills the group in pieces, one mesh after the other. */
-export function* farHouses(world: World, { head, arrays: a }: TownFile, covered: Covered, add: (mesh: THREE.Mesh, reach: number, stays: boolean) => void): Generator<void> {
-  const { ox, oz, squares, houses } = head as FarHead, base = shape(), look = material(covered), wall = a.houseWall as Uint16Array, roof = a.houseRoof as Uint16Array, own = wall.length;
-  const blocks = new Map<number, number[]>(), x = new Float32Array(houses), z = new Float32Array(houses);
-  for (let q = 0, k = 0; q < a.houseCount.length; q++) for (let n = a.houseCount[q]; n; n--, k++) {
-    x[k] = ox + q % squares * SQUARE + a.houseX[k] / 2; z[k] = oz + Math.floor(q / squares) * SQUARE + a.houseZ[k] / 2; if (castleBox(x[k], z[k])) continue;
+export function* farHouses(world: World, file: TownFile, covered: Covered, add: (mesh: THREE.Mesh, reach: number, stays: boolean) => void): Generator<void> {
+  const { n: count, x, z, long, wide, turn, eaves: above, rise, kind, beyond, wall, roof } = houses(file), base = shape(), look = material(covered);
+  const blocks = new Map<number, number[]>();
+  for (let k = 0; k < count; k++) {
+    if (castleBox(x[k], z[k])) continue;
     const key = Math.floor(x[k] / BLOCK) * 64 + Math.floor(z[k] / BLOCK), list = blocks.get(key); if (list) list.push(k); else blocks.set(key, [k]);
   }
-  // Colours are stored for the houses of the town only; the neighbours get those of some house in it.
-  const colour = new Uint32Array(houses); for (let k = 0, n = 0; k < houses; k++) colour[k] = a.houseKind[k] & 4 ? (k * 7919 + 13) % own : n++;
   const c = new THREE.Color(), paint = (to: Float32Array, i: number, v: number, dim: number) => { c.setRGB((v >> 11) / 31, (v >> 5 & 63) / 63, (v & 31) / 31, THREE.SRGBColorSpace).multiplyScalar(dim); to[i] = c.r; to[i + 1] = c.g; to[i + 2] = c.b; };
   yield;
   for (const list of blocks.values()) {
-    list.sort((p, q) => a.houseL[q] * a.houseW[q] - a.houseL[p] * a.houseW[p]); // the small ones can be left out
+    list.sort((p, q) => long[q] * wide[q] - long[p] * wide[p]); // the small ones can be left out
     const n = list.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), walls = new Float32Array(n * 4), roofs = new Float32Array(n * 4), box = new THREE.Box3(), p = new THREE.Vector3();
     const cx = (Math.floor(x[list[0]] / BLOCK) + 0.5) * BLOCK, cz = (Math.floor(z[list[0]] / BLOCK) + 0.5) * BLOCK;
     list.forEach((k, i) => {
-      const o = i * 4, eaves = a.houseEaves[k] / 4, y = world.coarse(x[k], z[k]) + eaves, kind = a.houseKind[k] & 3, l = a.houseL[k] / 4, w = a.houseW[k] / 4, across = kind === 3, r = kind ? a.houseRise[k] / 8 : 0;
-      place.set([x[k] - cx, y, z[k] - cz, a.houseKind[k] >> 2], o); size.set([across ? w : l, across ? l : w, r, kind === 2 ? w : 0], o);
-      paint(walls, o, wall[colour[k]], 1); paint(roofs, o, roof[colour[k]], 0.9);
-      // Angles are stored counterclockwise as in the map, z points south.
-      walls[o + 3] = a.houseTurn[k] / 256 + (across ? 0.5 : 0); roofs[o + 3] = eaves + 3; box.expandByPoint(p.set(x[k] - cx, y, z[k] - cz));
+      const o = i * 4, eaves = above[k], y = world.coarse(x[k], z[k]) + eaves;
+      place.set([x[k] - cx, y, z[k] - cz, beyond[k]], o); size.set([long[k], wide[k], rise[k], kind[k] === 2 ? wide[k] : 0], o);
+      paint(walls, o, wall[k], 1); paint(roofs, o, roof[k], 0.9);
+      // The shader takes the turn in half turns: the 256ths of the file again, which the radians only came close to.
+      walls[o + 3] = Math.round(turn[k] / Math.PI * 256) / 256; roofs[o + 3] = eaves + 3; box.expandByPoint(p.set(x[k] - cx, y, z[k] - cz));
     });
     const g = new THREE.InstancedBufferGeometry(); g.setIndex(base.index); g.setAttribute('position', base.getAttribute('position')); g.setAttribute('corner', base.getAttribute('corner')); g.instanceCount = n;
     for (const [name, v] of [['place', place], ['size', size], ['wall', walls], ['roof', roofs]] as const) g.setAttribute(name, new THREE.InstancedBufferAttribute(v, 4));
     g.boundingSphere = box.expandByScalar(60).getBoundingSphere(new THREE.Sphere());
     const mesh = new THREE.Mesh(g, look); mesh.position.set(cx, 0, cz);
     mesh.onBeforeRender = (_r, _s, camera) => { const e = camera.matrixWorld.elements; g.instanceCount = Math.ceil(n * Math.max(0.3, Math.min(1, covered.full.value * 3.5 / Math.max(1, Math.hypot(e[12] - cx, e[14] - cz) - BLOCK / 2)))); };
-    add(mesh, BLOCK / 2, list.some(k => a.houseKind[k] & 4));
+    add(mesh, BLOCK / 2, list.some(k => beyond[k]));
     yield;
   }
 }
