@@ -15,6 +15,8 @@ Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
     pnpm dev        # development server
     pnpm build      # static site in dist/, can be hosted anywhere
 
+How long the start takes, step by step, is measured by [tools/start/](tools/start/README.md).
+
 The generated city (`public/world/`) is ready to use. To rebuild it from the open geodata:
 
     uv venv .venv && uv pip install --python .venv/bin/python numpy shapely pyproj pyogrio rasterio

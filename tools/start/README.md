@@ -38,7 +38,7 @@ Build into a folder of its own for each version. The first form is for times, th
 
 ## What is cold and what is not
 
-Every visit has a browser process of its own. Before each run the browser empties its profile and is started anew. Nothing is deleted from outside, and the profile stays below 30 MB.
+Every visit has a browser process of its own. Before each run the browser empties its profile and is started anew. Nothing is deleted from outside, and the profile does not grow from run to run.
 
 | | First visit | Second visit |
 | --- | --- | --- |
@@ -52,3 +52,56 @@ macOS keeps what it has compiled for Chrome in a folder of its own, for all prof
 ## What `--phone` is not
 
 393 x 852 points, touch, the name of an iPhone, the processor of the page four times slower, 1500 kB/s, 60 ms. It takes the path of a phone through the program. It is no iPhone: the browser is Chrome, only the main thread of the page is slowed and not the workers, and the graphics card and its memory are those of the computer.
+
+## How exact it is
+
+The same build, five runs, twice one after the other (M1 Max, Chrome 159, 30 December 2026):
+
+| `ready`, median | One series | The other | Difference |
+| --- | --- | --- | --- |
+| Mac, first visit | 6520 | 6425 | 1.5 % |
+| Mac, second visit | 4219 | 4135 | 2.0 % |
+| Phone, first visit | 19887 | 20015 | 0.6 % |
+| Phone, second visit | 15445 | 15461 | 0.1 % |
+
+In turns within one call, the build against itself, on the Mac: 0.1 % at the first visit and 0.4 % at the second.
+
+What is busy beside it counts: with a fifth of the processors at other work the runs took 1 to 2 % longer than with a tenth. So nothing else may run, two versions are measured in turns by one call and not one today and one tomorrow, and `busy` stands behind every visit. The message that measures the standstills costs nothing that could be seen. A Mac that nobody touches falls asleep and spoils the run; the scripts keep it awake, but not with a closed lid.
+
+The first visits depend on the line, which is made up: 3000 kB/s is about what makes the first visit as long as it was measured by hand before.
+
+## Before anything was changed
+
+Medians of five runs (three with new shaders) in ms, the commit before the prologue. How long each step lasts:
+
+| | Mac, first | second | first, new shaders | Phone, first | second | first, new shaders |
+| --- | --- | --- | --- | --- | --- | --- |
+| before `files` | 312 | 75 | 315 | 689 | 151 | 694 |
+| `files` | 2617 | 565 | 2671 | 5919 | 2070 | 5900 |
+| `layers` | 1540 | 1546 | 1566 | 5924 | 5909 | 5814 |
+| `fronts` | 538 | 543 | 838 | 2134 | 2177 | 2397 |
+| `tiles` | 784 | 778 | 780 | 3379 | 3397 | 3356 |
+| `shaders` | 216 | 227 | 3083 | 701 | 699 | 3107 |
+| `first picture` | 420 | 420 | 5899 | 1056 | 1055 | 5672 |
+| **`ready`** | **6425** | **4135** | **15107** | **19887** | **15445** | **26923** |
+| longest standstill | 2492 | 2489 | 6071 | 9596 | 9560 | 9682 |
+| where | end of `files` to `tiles` | the same | `first picture` | end of `files` to `tiles` | the same | the same |
+| sum over 50 ms | 3346 | 3342 | 9327 | 13556 | 13429 | 18292 |
+
+On a graphics card that has never seen the game the first picture alone takes six seconds, and the page stands still for all of it. Every other number hides that.
+
+Where it goes, `--profile` on the Mac, second visit, medians of three runs. All of these but the last three belong to the one long standstill:
+
+| Part | ms | | Part | ms |
+| --- | --- | --- | --- | --- |
+| `Buildings.facades` | 534 | | `Riverfront` | 63 |
+| `Life` | 455 | | `Laendiweg` | 42 |
+| `Bike` | 423 | | `Ground` | 37 |
+| **`world.put`, all 31 tiles at the end of `loadWorld`** | **378** | | `hammer` | 36 |
+| `Nature` | 225 | | first picture (`frame`) | 435 |
+| `Tunnels` | 89 | | `World` with `lengthen`, when town.bin is there | 87 |
+| `Toulouse` | 79 | | `compileAsync` | 78 |
+
+`world.put` and `World` are called by `loadWorld` and not by `main`, so a look at the children of `main` misses them: the loop over `world.put` alone is one seventh of the standstill. `Tiles.visit` takes 0.5 s in pieces of 25 ms and a little; its longest single step was 34 to 37 ms (`velo.tiles.info().longestStep`, development server, four starts). `shapes` of `src/body.ts`, 236 ms, comes in pieces already.
+
+At the root of a profile, `(program)` is what the browser does itself or waits for, and `c.port1.onmessage` is the message that measures the standstills.
