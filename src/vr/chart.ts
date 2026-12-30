@@ -40,7 +40,13 @@ export function moved(s: Section, du: number, dv: number, box: Box4, win: Window
   return kept({ x: s.x - du / s.scale, z: s.z - dv / s.scale, scale: s.scale }, box, win);
 }
 
-type At = [u: number, v: number];
+/** What the window shows of a larger sheet, `size` units, on which the section `drawn` was drawn in the middle: shares of the sheet from its top left. Below 0 or beyond 1 the sheet is at its end. */
+export function part(s: Section, drawn: Section, win: Window, size: Window): { x: number; y: number; w: number; h: number } {
+  const k = drawn.scale / s.scale, w = win.w * k / size.w, h = win.h * k / size.h;
+  return { x: (s.x - drawn.x) * drawn.scale / size.w + (1 - w) / 2, y: (s.z - drawn.z) * drawn.scale / size.h + (1 - h) / 2, w, h };
+}
+
+export type At = [u: number, v: number];
 /** The trigger on the map: a short pull jumps, held and dragged it moves the map. */
 export class Grip {
   private from: At | null = null; private last: At | null = null; private dragging = false; // of the pull that runs

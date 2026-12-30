@@ -42,14 +42,14 @@ export class HeadsetMode implements Mode {
   private view: View; private levels: Levels; private buttons = new Buttons(); private session: XRSession | null = null; private camera: THREE.PerspectiveCamera | null = null;
   /** Chosen in the headset, now or on an earlier visit; the rest is as the game or DEFAULTS have it. */
   private chosen: Partial<Choices> = {}; private stored = '{}';
-  private settings = new Menu(() => this.choices); private next: Partial<Choices> | null = null; private again = 0; private side: 'left' | 'right' = 'right';
+  private settings: Menu; private next: Partial<Choices> | null = null; private again = 0; private side: 'left' | 'right' = 'right';
   private before: { switches: Switches; near: number; far: number; toss: number; end: () => void } | null = null;
   private pads: Pads = { left: null, right: null }; private hop = false; private turn = 0; private sprint = false; private waited = false; private since = 0;
   private info = { calls: 0, triangles: 0, shadow: 0, shadowTriangles: 0 }; private shade = { calls: 0, triangles: 0 };
   private box = document.createElement('section'); private button = document.createElement('button'); private text = document.createElement('pre'); private ridden = false;
 
   constructor(readonly game: Game, private far: number) {
-    this.view = new View(game.renderer, game.scene, game.snow, far, () => !game.ground.far['fading'].size); this.levels = new Levels(game, this.view.camera);
+    this.settings = new Menu(() => this.choices, game.map, () => game.bike.position); this.view = new View(game.renderer, game.scene, game.snow, far, () => !game.ground.far['fading'].size); this.levels = new Levels(game, this.view.camera);
     game.scene.add(this.board.mesh, this.view.rig); this.view.rig.add(this.settings.group);
     try { this.chosen = parse(localStorage.getItem(STORE)); } catch { /* private window: chosen anew for every visit */ } delete this.chosen.season; delete this.chosen.snow; this.stored = JSON.stringify(this.chosen);
     // Calls of the shadow maps are counted apart from those of the eyes.
@@ -80,7 +80,7 @@ export class HeadsetMode implements Mode {
   async prepare(camera: THREE.PerspectiveCamera) {
     this.camera = camera; blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) this.button.disabled = false; else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+    if (able) { this.settings.prepare(); this.button.disabled = false; } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
 
   private async enter() {
@@ -178,8 +178,9 @@ export class HeadsetMode implements Mode {
   /** With the menu open the right controller works it, the left one only when it is alone. */
   private browse(dt: number) {
     const { settings, view, pads } = this; if (this.again > 0 && --this.again === 0) settings.open(view.rig, view.camera); // straight ahead was set anew: it comes along
-    const side = pads.right ? 'right' : 'left'; if (side !== this.side) { this.side = side; this.buttons.hush(); } // what the other one holds was not meant for the menu
-    const w = this.buttons.read({ left: null, right: pads[side] }, dt, true); if (w.menu) { this.shut(); return; } if (!w.hop) return;
+    const side = pads.right ? 'right' : 'left'; if (side !== this.side) { this.side = side; this.buttons.hush(); settings.hush(); } // what the other one holds was not meant for the menu
+    const w = this.buttons.read({ left: null, right: pads[side] }, dt, true); if (w.menu) { this.shut(); return; }
+    const place = settings.work(pads[side], dt); if (place) { this.shut(); this.go(...place); return; } if (!w.hop) return;
     const cell = settings.choose(); if (!cell) return;
     // The glasses show the last picture until a new one is ready, and new shaders take their time: that picture has to be a dark one already.
     if (cell.set && !cell.on && DARK.includes(cell.group!)) { this.next = cell.set; view.dim(); } else if (cell.set) this.set(cell.set);
@@ -188,6 +189,8 @@ export class HeadsetMode implements Mode {
   private shut() { this.settings.close(); this.waited = true; }
   /** To the street. Where the way is near, the jump is too small to be taken for one: dark all the same. */
   private back() { this.stuck = null; this.game.road(); this.view.dim(); }
+  /** To the street nearest to a place on the map; the view stays dark while the town there is being fetched. */
+  private go(x: number, z: number) { this.stuck = null; this.game.map.jump(x, z); this.view.dim(); }
 
   /** The ray of the controller that works the menu, in the world. three.js knows it only from events that not every browser sends. */
   private aim(): THREE.Ray | null {
@@ -210,7 +213,7 @@ export class HeadsetMode implements Mode {
     };
     this.pads = { left: hand('left'), right: hand('right') };
     if (this.session?.visibilityState !== 'visible') { this.waited = true; return; }
-    if (this.waited) { this.waited = this.sprint = false; this.buttons.hush(); } // what is held on the way back was not meant for the ride, nor for the menu
+    if (this.waited) { this.waited = this.sprint = false; this.buttons.hush(); this.settings.hush(); } // what is held on the way back was not meant for the ride, nor for the menu
     if (this.menu) { this.browse(dt); return; }
     const w = this.buttons.read(this.pads, dt, this.choices.look === 'smooth'); this.hop = w.hop; this.turn = w.turn;
     if (w.act && this.stuck) this.back();

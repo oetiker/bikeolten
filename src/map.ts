@@ -152,7 +152,7 @@ export class Atlas {
       const k = r * cols + i, a = (h[k + 1] - h[k - 1] + h[k + cols] - h[k - cols]) / (2 * step), v = Math.max(-1, Math.min(1, a * 1.1)); // rising to the south-east is lit
       img.data.set(v > 0 ? [255, 255, 240, v * 95] : [40, 50, 60, -v * 95], k * 4);
     }
-    g.putImageData(img, 0, 0); return this.hills = c;
+    g.putImageData(img, 0, 0); if (this.world.array('backHeight')) this.hills = c; return c; // before the hills around the town have come it is not kept
   }
 
   /** The large map. */
