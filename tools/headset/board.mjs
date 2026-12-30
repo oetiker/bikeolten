@@ -36,7 +36,8 @@ ok('no numbers about pictures', !/\/s|Aufrufe|Dreiecke|Stufe/.test(first.text), 
 const lessons = await c.run(() => {
   const out = [T.has('Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen')]; T.stick(0, -0.6); T.pass(0.6); T.stick(0, 1); T.pass(1.5); T.stick(0, 0);
   out.push(!T.has('Linker Stick') && T.has('Rechter Stick: Blick drehen')); XR.right.axes[2] = 1; XR.step(3); XR.right.axes[2] = 0; T.pass(0.5); out.push(!T.has('Rechter Stick') && T.has('B: Einstellungen'));
-  T.press('right', 5); T.pass(0.5); out.push(!T.has('Einstellungen')); T.press('left', 5); velo.bike.speed = 0; return out;
+  T.press('right', 5); T.press('right', 5); T.pass(0.5); out.push(!T.has('Einstellungen')); // opened and closed
+  T.press('left', 5); velo.bike.speed = 0; return out;
 });
 ok('left stick, right stick, B, each until it was used', lessons.every(Boolean), lessons);
 
