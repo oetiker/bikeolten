@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Sound } from './audio';
 import { Badi } from './badi';
 import { lightHall } from './stadthalle-grounds';
+import { SchoolGrounds } from './kleinholz';
+import { paintGrounds } from './kleinholz-plan';
 import { paintYard } from './zementi-plan';
 import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
@@ -85,8 +87,9 @@ async function main() {
   const nature = new Nature(world), gardens = new Gardens(world), life = new Life(world), parking = new Parking(world), crows = new Crows(world, nature.group), bike = new Bike(world), snow = new Snow(world), townSigns = new TownSigns(world), sound = new Sound(), ui = new Ui(world, root), input = new Input(canvas);
   const walker = new Walker(world, bike), stands = new Stands(world), jet = new Jetpack(world, walker), me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left);
   const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group);
-  const tiles = new Tiles(world, fetcher, [crows.layer, ground, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGardens(t); note(t); };
+  const school = new SchoolGrounds(); scene.add(school.group);
+  const tiles = new Tiles(world, fetcher, [crows.layer, ground, school, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+  tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGrounds(t); paintGardens(t); note(t); };
   scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, gardens.group, busStops.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group, new Landmarks(world).group, new Riverside(world).group, new Riverfront(world, world.loaded).group, new Riversouth().group, new Riverbend().group, new Laendiweg(world, street.lampGlow).group, new Toulouse(world).group, hammer(world));
   lightHall(street.lampGlow); lightStation(street.lampGlow);
   const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group);
@@ -293,7 +296,7 @@ async function main() {
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
     if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
-    ground.update(camera.position, dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
+    ground.update(camera.position, dt); school.update(dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
     contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
     sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);

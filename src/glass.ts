@@ -89,7 +89,7 @@ vec4 goods(vec2 p, float pitch, float tall, float seed, float w){
 
 /**
  * view: from eye to pane, right / up / into the house. q: position on the pane from its centre, half_: half its size.
- * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark, -2.2 darker still behind brown curtains, trees in its mirror, -2.3 the same high up with more sky, -2.4 such a pane that is lit at night, -3 a milky pane, -4 a darker one.
+ * room: width, height, depth, height of the pane centre above the room's floor. kind: 0 dwelling, 1 shop, 2 restaurant, -1 a hall that is never lit and has no curtains, -2 the same, deep and dark, -2.2 darker still behind brown curtains, trees in its mirror, -2.3 the same high up with more sky, -2.4 such a pane that is lit at night, -2.45 the same without curtains and with more sky, -3 a milky pane, -4 a darker one.
  */
 Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3 P, vec3 N, float gap, float ground){
   Pane o; vec3 V = normalize(P - cameraPosition);
@@ -202,10 +202,10 @@ Pane pane(vec3 view, vec2 q, vec2 half_, vec4 room, float seed, float kind, vec3
   o.mirror = across(P, reflect(V, normalize(N + T * tilt.x + vec3(0., tilt.y, 0.))), N, gap, ground);
   if (kind < -2.1) { // the Stadthalle: almost black, folds of brown curtains, crowns of trees and some sky in the glass
     vec3 R = reflect(V, normalize(N + T * tilt.x + vec3(0., tilt.y, 0.))), crowns = vec3(.055, .075, .032) * (wallSoft + wallSun * .25);
-    bool high = kind < -2.25 && kind > -2.35;
+    bool high = kind < -2.25 && kind > -2.35 || kind < -2.42;
     float a = atan(R.x, R.z), top = (high ? -.25 : 0.) + .2 + .34 * skyNoise(vec2(a * 5., 3.)) + .08 * skyNoise(vec2(a * 26., R.y * 20.));
     vec3 trees = mix(crowns * (.4 + 1.1 * skyNoise(vec2(a * 34., R.y * 30.))), skyColor(normalize(vec3(R.x, abs(R.y) + .02, R.z)), 0.), smoothstep(top - .02, top + .03, R.y));
-    vec3 cloth = vec3(.05, .032, .024) * (.55 + .45 * sin(c.x * 31. + 2. * sin(c.x * 7. + seed))) * step(r1, .7) * smoothstep(-1.2, 1.2, c.y + .8);
+    vec3 cloth = vec3(.05, .032, .024) * (.55 + .45 * sin(c.x * 31. + 2. * sin(c.x * 7. + seed))) * step(r1, .7) * step(-2.42, kind) * smoothstep(-1.2, 1.2, c.y + .8);
     o.inside = mix(o.inside * .07 + cloth * wallSoft, o.inside, on * night); o.mirror = mix(vec3(.07, .068, .06) * wallSoft, trees, smoothstep(-.03, .01, R.y)); if (high) { o.fresnel = min(1., o.fresnel * 1.6 + .06); o.mirror *= vec3(.72, .82, .95); }
     return o;
   }
