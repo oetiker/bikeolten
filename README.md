@@ -177,6 +177,7 @@ In the console of the development server:
 - Names and lines of streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
 - Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
+- The Earth from above: Blue Marble Next Generation, NASA Earth Observatory
 - Invented: the inside of the road tunnels, all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
 
 ## Headset
