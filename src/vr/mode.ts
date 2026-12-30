@@ -170,8 +170,8 @@ export class HeadsetMode implements Mode {
 
   /** From 0. People, trees and shadows change at once: in a dark picture nobody sees them jump. */
   choose(level: number) { this.level = level; if (!this.on) return; this.levels.apply(level); this.view.far = this.levels.sight || this.far; this.view.dim(); }
-  /** The same for light and leaves, whoever changed them. */
-  mood() { this.levels.mood(); if (this.on) this.view.dim(); }
+  /** The same for light and leaves, whoever changed them, unless they change slowly. */
+  mood() { this.levels.mood(); if (this.on && !this.game.sky.gently) this.view.dim(); }
 
   // ---------- The menu ----------
   /** An own menu is open: the game waits. */
