@@ -1,13 +1,13 @@
 // The whole rocket (src/rocket.ts) in the game: bouncing with real keys and fingers, the flight, the landing, skipping, and when there is none.
 // The clock of the page is driven by hand, so nothing depends on the speed of the computer. Needs a development server of its own, then from the root of the checkout:
 //   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5690
-//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=270 node tools/rocket/flight.mjs [off] [bike] [foot] [row] [skip] [touch] [vr] [pictures]
+//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=270 node tools/rocket/flight.mjs [off] [bike] [foot] [eyes] [row] [skip] [touch] [vr] [broken] [pictures]
 // Without a name all parts but the last; PORT is the debugging port of its headless Chrome. `pictures`: twelve looks at one flight by bike by day, as the
 // browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT); TIMES=2.1,2.2 other moments, in seconds after the start, in flight-times.jpg.
 import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
 const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
-const PARTS = ['off', 'bike', 'foot', 'row', 'skip', 'touch', 'vr'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
+const PARTS = ['off', 'bike', 'foot', 'eyes', 'row', 'skip', 'touch', 'vr', 'broken'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
 if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
 const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
@@ -15,11 +15,16 @@ const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-p
 
 /** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
 const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
-let scripted = false, size = [640, 400], fingers = false;
+let clocked = false, scripted = false, size = [640, 400], fingers = false;
+/** What the game has noted as faults, on this page. */
+const faults = () => c.run(() => ['velo-trace', 'velo-vr-trace'].flatMap(k => JSON.parse(localStorage.getItem(k))?.errors ?? []));
+const clean = async () => { const l = await faults(); check(!l.length, 'no fault noted ' + l.join(' | ')); };
 async function open(query) {
+  if (scripted) await clean();
   await c.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: fingers }); await c.send('Emulation.setTouchEmulationEnabled', { enabled: fingers, maxTouchPoints: 5 });
-  c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (scripted) await c.go(url); else await c.go(url, CLOCK); scripted = true; await c.sleep(300);
-  await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
+  console.log(`     ${Math.round(performance.now() / 1000)} s: opens ${query}`);
+  c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (clocked) await c.go(url); else await c.go(url, CLOCK); clocked = scripted = true; await c.sleep(300);
+  await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); console.log('     ready'); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
   await c.run(() => {
     const { me, renderer } = velo, gl = renderer.getContext(); velo.begin(); velo.land(); velo.game.switches.hour = 'Tag'; STEP(1, 16);
     /** Seconds of the game, until `stop` says so; gives back how many went by. Reads back now and then, or headless Chrome stalls. */
@@ -39,10 +44,12 @@ const key = (code, type = 'keyDown', more = {}) => c.send('Input.dispatchKeyEven
 const down = code => key(code), again = code => key(code, 'keyDown', { autoRepeat: true }), up = code => key(code, 'keyUp');
 const pass = (s, stop) => c.run(`pass(${s}, ${stop ?? '() => false'})`), look = () => c.run(() => look());
 /** The jump is down already: bounces until the rocket is there and the third in a row has started it. */
-async function rise() {
+async function loaded() {
   await pass(4, '() => rows.length >= 1'); await pass(.1); // off the mat: a picture without any time on it counts as a landing
   for (let i = 0; i < 100 && !await c.run(() => !!velo.rocket?.()); i++) { await c.run(() => STEP(1, 0)); await c.sleep(50); }
-  await pass(12, 'flying'); return c.run(() => flying());
+}
+async function rise() {
+  await loaded(); await pass(12, 'flying'); return c.run(() => flying());
 }
 /** Bounces with a real key until it flies; the key is let go then, unless it is to stay. */
 async function flight(keep = false, speed = 0) { await c.run(s => mat(s), speed); await down('Space'); const on = await rise(); if (!keep) await up('Space'); return on; }
@@ -63,7 +70,7 @@ async function whole(name) {
   check(r.ear === null && !r.look.cloud && !r.look.rocket, `${name}: nothing left of it`); await up('Space');
 }
 
-if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
+if (['off', 'bike', 'foot', 'eyes', 'row', 'skip'].some(does)) {
   await open('q=full'); console.log('     the game stands');
   if (does('off')) {
     const media = less => c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: less ? 'reduce' : 'no-preference' }] }); await media(true);
@@ -76,6 +83,13 @@ if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
     const walk = async () => { await c.run(() => { mat(); if (velo.me.riding) velo.me.getOff(); pass(2); }); return c.run(() => velo.me.state); };
     if (does('bike')) await open('q=full'); check(await walk() === 'walk', 'foot: got off'); await whole('foot'); await open('q=full');
   }
+  if (does('eyes')) for (const by of ['bike', 'foot']) {
+    await c.run(foot => { mat(); if (foot) { velo.me.getOff(); pass(2); } velo.actions.view(); pass(.5); }, by === 'foot'); check(await flight(), `eyes, ${by}: it flies`);
+    // The camera stands as high over the path as the eyes are, and never makes a step of its own.
+    const r = await c.run(() => { let low = 9e9, top = -9e9, step = 0, before = null, body = false; pass(16, () => { if (!flying()) return true; const over = velo.camera.position.y - at.y - velo.rocket().high; low = Math.min(low, over); top = Math.max(top, over); if (before !== null) step = Math.max(step, Math.abs(over - before)); before = over; body ||= shown(); return false; }, 1000 / 60); return { low, top, step, body, end: velo.camera.position.y - at.y, shown: shown() }; });
+    check(r.low > 1 && r.top < 2.3 && r.step < .3 && r.end > 1 && r.end < 2.3, `eyes, ${by}: the camera stays ${r.low.toFixed(2)} to ${r.top.toFixed(2)} m over the path, steps up to ${r.step.toFixed(3)} m, at the end ${r.end.toFixed(2)} m over the mat`); check(!r.body && r.shown, `eyes, ${by}: one's own body is hidden all along and there again`);
+    await c.run(() => velo.actions.view()); if (by === 'foot') await open('q=full');
+  }
   if (does('row')) {
     await c.run(() => mat()); await down('Space'); await pass(12, '() => rows.length >= 2'); await up('Space'); await pass(12, '() => !velo.me.body.airborne && !velo.me.body.spring.busy'); await down('Space');
     const r = await c.run(() => { const n = rows.length; pass(12, () => rows.length >= n + 2 || flying()); return { all: rows.slice(n), on: flying(), n }; }); await up('Space'); check(!r.on && r.all[0]?.[0] === 1, `row: two, a stand on the ground, two: none (${JSON.stringify(r.all)})`);
@@ -87,7 +101,7 @@ if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
     for (const t of [0.5, 2.0, 2.45, 4, 7, 9.5, 11]) {
       if (!await flight()) { check(false, `skip at ${t}: no flight`); continue; } await pass(t); await down('KeyW'); let s = 0, n = 0;
       while (s < 13 && await c.run(() => flying())) { s += await pass(.25, '() => !flying()'); if (++n % 2) await again('KeyW'); }
-      check(t < 1.5 ? Math.abs(s + t - 11.55) < .4 : s <= 1.8 + .04, `skip at ${t} s: ${t < 1.5 ? 'nothing' : 'on the mat'} after ${s.toFixed(2)} s more`);
+      check(t < 1.5 ? Math.abs(s + t - 12.8) < .4 : s <= 1.8 + .04, `skip at ${t} s: ${t < 1.5 ? 'nothing' : 'on the mat'} after ${s.toFixed(2)} s more`);
       for (let i = 0; i < 6; i++) { await pass(.5); await again('KeyW'); }
       const r = await c.run(() => ({ speed: velo.me.speed, held: velo.input.held('KeyW'), air: velo.me.body.airborne })); check(r.speed === 0 && !r.held && !r.air, `skip at ${t} s: W held for 3 s after the landing does not ride (${r.speed})`);
       await up('KeyW'); await down('KeyW'); await pass(.6); const v = await c.run(() => velo.me.speed); await up('KeyW'); check(v > .5, `skip at ${t} s: let go and pressed again it rides (${v.toFixed(2)} m/s)`);
@@ -96,6 +110,11 @@ if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
       if (!await flight()) { check(false, `skip by ${code}: no flight`); continue; } const was = await c.run(() => ({ ...look(), flying: false, rocket: false, cloud: false })); await pass(4); await down(code); const s = await pass(3, '() => !flying()'); const most = await c.run(() => { let most = 0; const y = at.y; pass(2, () => { most = Math.max(most, velo.me.position.y - y); return false; }); return most; }); await up(code);
       await pass(.1); const now = await look(); check(s <= 1.84 && JSON.stringify(was) === JSON.stringify(now) && most < .5, `skip by ${code}: down after ${s.toFixed(2)} s, nothing else happens (${JSON.stringify(now)}, ${most.toFixed(2)} m high)`);
     }
+    // A key let go while Cmd is down never comes up on a Mac: the listeners go with the next key all the same, but not by a modifier, as the key may still be down.
+    if (await flight()) {
+      await c.run(() => { window.ear = velo.rocket().ear; }); await pass(4); await down('KeyW'); await pass(3, '() => !flying()'); const gone = async () => { await c.sleep(800); return c.run(() => ear.off.signal.aborted); }; await key('ShiftLeft', 'keyDown', { key: 'Shift', windowsVirtualKeyCode: 16 }); await again('KeyW'); await pass(2); await key('ShiftLeft', 'keyUp', { key: 'Shift', windowsVirtualKeyCode: 16 });
+      const held = !await gone() && await c.run(() => !velo.input.held('KeyW')); await down('KeyB'); await up('KeyB'); check(held && await gone(), 'skip: a key that never comes up is forgotten at the next one'); await up('KeyW');
+    } else check(false, 'skip: no flight for the lost key');
     // A gamepad: a button that was down before the start means nothing, letting go of it neither, another one skips.
     await c.run(() => { window.pad = { connected: true, index: 0, axes: [0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [pad]; mat(); pad.buttons[0].pressed = true; });
     const off = await rise(); await pass(4); const still = await c.run(() => { const on = flying(); pad.buttons[0].pressed = false; pass(1); return on && flying(); }); await c.run(() => { pad.buttons[2].pressed = true; }); const after = await pass(3, '() => !flying()'); await c.run(() => { navigator.getGamepads = () => []; });
@@ -137,5 +156,15 @@ if (does('pictures')) {
   const src = await c.run(async all => { const o = document.createElement('canvas'), w = 640, h = 360; o.width = w * 3; o.height = h * Math.ceil(all.length / 3); const g = o.getContext('2d'); g.font = '18px sans-serif'; for (let i = 0; i < all.length; i++) { const p = new Image(); p.src = 'data:image/jpeg;base64,' + all[i][1]; await p.decode(); const x = i % 3 * w, y = Math.floor(i / 3) * h; g.drawImage(p, x, y, w, h); g.fillStyle = '#e00'; g.fillText(`${all[i][0]} s`, x + 10, y + 24); } return o.toDataURL('image/jpeg', .88).split(',')[1]; }, all);
   writeFileSync(`${OUT}flight-${own ? 'times' : 'sheet'}.jpg`, Buffer.from(src, 'base64'));
 }
-const faults = await c.run(() => JSON.parse(localStorage.getItem('velo-trace'))?.errors.join(' | ') ?? ''); check(!faults, 'no fault noted ' + faults);
-console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad || c.seen.errors.length ? 1 : 0);
+if (scripted) await clean();
+if (does('broken')) {
+  // Something throws at the start, or while all is put away: the game goes on, and it lands exactly once.
+  scripted = false; fingers = false; size = [640, 400]; await open('q=full');
+  for (const [name, plant] of [['start', () => { velo.rocket().clouds.tint = () => { throw new Error('planted'); }; }], ['end', () => { velo.rocket().pane.remove = velo.rocket().clouds.dispose = velo.rocket().space.dispose = () => { throw new Error('planted'); }; }]]) {
+    await c.run(() => mat()); await down('Space'); await loaded(); await c.run(plant); let threw = '';
+    const go = s => c.run(s => { try { pass(s, () => rows.some(r => r[1]) && !flying()); return ''; } catch (e) { return String(e); } }, s); threw += await go(12); if (name === 'end') threw += await go(16); await up('Space');
+    const lands = await c.run(() => { const l = JSON.parse(localStorage.getItem('velo-trace')).steps.map(s => s[1]); return l.slice(l.lastIndexOf('rocket') + 1).filter(s => s === 'ride').length; }); await pass(4); await down('KeyW'); await pass(.6); await up('KeyW');
+    const r = await c.run(() => ({ rocket: !!velo.rocket(), look: look(), speed: velo.me.speed })), noted = await faults(); check(!threw && !r.rocket && !r.look.rocket && lands === 1 && r.speed > .5 && noted.some(f => f.includes(`rocket ${name}`)), `broken at the ${name}: landed ${lands} times, rides on with ${r.speed.toFixed(2)} m/s, noted ${JSON.stringify(noted)} ${threw}`);
+  }
+}
+console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); console.log(`     ${Math.round(performance.now() / 1000)} s in all`); process.exit(bad || c.seen.errors.length ? 1 : 0);

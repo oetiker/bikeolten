@@ -38,6 +38,8 @@ class Ear {
     const on = <K extends keyof WindowEventMap>(types: K[], f: (e: WindowEventMap[K]) => void) => { for (const type of types) addEventListener(type, f, { capture: true, passive: false, signal: this.off.signal }); };
     on(['keydown'], e => {
       if (e.repeat) { if (this.keys.has(e.code)) this.keep(e); return; }
+      // A Mac never tells of a key that is let go while Cmd is down: after the flight the next key ends the waiting. Not Shift and its like, since the key before them still repeats.
+      if (!this.open && !/^(Shift|Control|Alt|Meta|Caps|Fn)/.test(e.code)) { this.keys.clear(); this.rest(); }
       // What src/input.ts would not take, and the keys of the browser itself.
       this.keys.delete(e.code); if (!this.open || !e.code || e.metaKey || e.ctrlKey || e.altKey || /^(Audio|Media|Power|F\d)/.test(e.code)) return;
       this.keys.add(e.code); this.keep(e); this.press();
@@ -62,7 +64,7 @@ const pushed = () => new Set([...navigator.getGamepads?.() ?? []].flatMap(p => p
 
 export class Rocket {
   on = false;
-  private trip!: Trip; private path!: Path; private now!: Moment; private ear!: Ear; private pads = new Set<string>(); private off!: AbortController;
+  private trip!: Trip; private path!: Path; private now!: Moment; private ear?: Ear; private pads = new Set<string>(); private off = new AbortController();
   private from = new THREE.Vector3(); private view_ = new THREE.Quaternion(); private below = new THREE.Quaternion(); private basis = new THREE.Matrix4(); private ahead = new THREE.Vector3(); private side = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
 
   /** Lies over the page, clear, and takes the taps. */
@@ -89,15 +91,17 @@ export class Rocket {
   get reach() { return 130 + 1.25 * this.high; }
 
   start(trip: Trip, camera: THREE.PerspectiveCamera) {
-    this.trip = trip; this.path = new Path(ballHeight(camera.fov, camera.aspect)); this.now = this.path.step(0); this.on = true;
-    this.clouds.tint(TINT[trip.hour]); this.canvas.after(this.pane);
-    // Over Olten x is east, y north and z up; in the town y is up and z south.
-    const { x, y, z } = light.skyDir.value, turn = Math.PI / 180;
-    if (trip.hour === 'Nacht') this.space.sun(new THREE.Vector3(Math.sin(300 * turn) * Math.cos(20 * turn), Math.cos(300 * turn) * Math.cos(20 * turn), -Math.sin(20 * turn)), 0.22);
-    else this.space.sun(new THREE.Vector3(x, -z, y), 0.3);
-    this.ear = new Ear(() => this.path.skip()); this.pads = pushed(); this.off = new AbortController();
-    const { signal } = this.off; document.addEventListener('visibilitychange', () => { if (document.hidden) this.end(); }, { signal }); this.canvas.addEventListener('webglcontextlost', () => this.end(), { signal });
-    if (trip.eyes) trip.show(false);
+    this.trip = trip; this.on = true;
+    try {
+      this.path = new Path(ballHeight(camera.fov, camera.aspect)); this.now = this.path.step(0); this.clouds.tint(TINT[trip.hour]); this.canvas.after(this.pane);
+      // Over Olten x is east, y north and z up; in the town y is up and z south.
+      const { x, y, z } = light.skyDir.value, turn = Math.PI / 180;
+      if (trip.hour === 'Nacht') this.space.sun(new THREE.Vector3(Math.sin(300 * turn) * Math.cos(20 * turn), Math.cos(300 * turn) * Math.cos(20 * turn), -Math.sin(20 * turn)), 0.22);
+      else this.space.sun(new THREE.Vector3(x, -z, y), 0.3);
+      const { signal } = this.off; document.addEventListener('visibilitychange', () => { if (document.hidden) this.end(); }, { signal }); this.canvas.addEventListener('webglcontextlost', () => this.end(), { signal });
+      if (trip.eyes) trip.show(false);
+      this.pads = pushed(); this.ear = new Ear(() => this.path.skip());
+    } catch (e) { this.fail('start', e); }
   }
 
   /** The game has placed its camera; the rocket moves it. */
@@ -108,8 +112,8 @@ export class Rocket {
       const pads = pushed(); if ([...pads].some(b => !this.pads.has(b))) this.path.skip(); this.pads = pads;
       const { above, down, lift, over } = this.now = this.path.step(dt), { body, eyes, show } = this.trip, p = body.position, high = this.high;
       if (over) { this.end(); return; }
-      const seen = lift !== Infinity && !above; show(seen && !eyes);
-      // Together with the camera and ahead of it: so it leaves the picture upwards, and comes back into it from there.
+      const seen = lift !== Infinity && !above && !eyes; show(seen);
+      // Together with the camera and ahead of it: so it leaves the picture upwards, and comes back into it from there. Not from its own eyes, which are taken from where it stands.
       body.group.position.y = p.y + (seen ? high + lift : 0);
       // Straight down, what was ahead being up in the picture.
       const f = this.ahead.set(0, 0, -1).applyQuaternion(this.view_).setY(0); if (f.lengthSq() < 1e-6) f.set(Math.sin(body.heading), 0, Math.cos(body.heading)); f.normalize();
@@ -128,10 +132,11 @@ export class Rocket {
 
   private fail(where: string, e: unknown) { fault(`rocket ${where} ${String(e)}`); this.end(); }
 
-  /** Always the same way, whatever ends it: the body stands on the mat, and nothing is left but the ear for what is still held down. */
+  /** Always the same way, whatever ends it: the body stands on the mat, and nothing is left but the ear for what is still held down. Whatever of it fails, the rest is done, and the game goes on. */
   private end() {
     if (!this.on) return; this.on = false;
-    const { body, show, land } = this.trip; show(true); body.group.position.y = body.position.y;
-    this.off.abort(); this.ear.close(); this.pane.remove(); this.free(); land();
+    const { body, show, land } = this.trip;
+    for (const put of [() => this.ear?.close(), () => this.off.abort(), () => show(true), () => { body.group.position.y = body.position.y; }, () => this.pane.remove(), () => this.space.dispose(), () => this.clouds.dispose()]) try { put(); } catch (e) { fault(`rocket end ${String(e)}`); }
+    land();
   }
 }
