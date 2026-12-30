@@ -1,0 +1,136 @@
+// The whole rocket (src/rocket.ts) in the game: bouncing with real keys and fingers, the flight, the landing, skipping, and when there is none.
+// The clock of the page is driven by hand, so nothing depends on the speed of the computer. Needs a development server of its own, then from the root of the checkout:
+//   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5690
+//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=270 node tools/rocket/flight.mjs [off] [bike] [foot] [row] [skip] [touch] [vr] [pictures]
+// Without a name all parts but the last; PORT is the debugging port of its headless Chrome. `pictures`: twelve looks at one flight by bike by day, as the
+// browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT).
+import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
+process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
+const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
+const PARTS = ['off', 'bike', 'foot', 'row', 'skip', 'touch', 'vr'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
+if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
+const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
+let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
+const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
+
+/** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
+const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
+let scripted = false, size = [640, 400], fingers = false;
+async function open(query) {
+  await c.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: fingers }); await c.send('Emulation.setTouchEmulationEnabled', { enabled: fingers, maxTouchPoints: 5 });
+  c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (scripted) await c.go(url); else await c.go(url, CLOCK); scripted = true; await c.sleep(300);
+  await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
+  await c.run(() => {
+    const { me, renderer } = velo, gl = renderer.getContext(); velo.begin(); velo.land(); velo.game.switches.hour = 'Tag'; STEP(1, 16);
+    /** Seconds of the game, until `stop` says so; gives back how many went by. Reads back now and then, or headless Chrome stalls. */
+    window.pass = (s, stop = () => false, ms = 1000 / 30) => { let n = 0; const most = Math.round(s * 1000 / ms); while (n < most && !stop()) { STEP(1, ms); if (++n % 30 === 0) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } return n * ms / 1000; };
+    const all = l => l.map(o => [+o.x.toFixed(4), +o.z.toFixed(4)]);
+    window.state = () => ({ x: me.position.x, y: me.position.y, z: me.position.z, heading: me.heading, speed: me.speed, state: me.state, fuel: velo.jet.left, folk: JSON.stringify([all(velo.life.cars), all(velo.life.people.all)]) });
+    /** What the mats were asked, and how the world stood when one of them said yes. */
+    window.rows = []; window.at = null;
+    for (const s of new Set([velo.bike.spring, velo.walker.spring])) { const own = s.thrown; s.thrown = row => { const yes = own(row); rows.push([row, yes]); if (yes) at = state(); return yes; }; }
+    window.mat = (speed = 0) => { const y = velo.world.surface(900.35, 552.9, me.position.y); me.place(900.35, y, 552.9, 1); me.speed = speed; rows.length = 0; STEP(1, 16); };
+    window.flying = () => !!velo.rocket?.()?.on;
+    window.shown = () => me.riding ? velo.bike.frame.visible : velo.walker.group.visible;
+    window.look = () => ({ dialog: !!document.querySelector('dialog[open]'), more: !document.getElementById('more').hidden, state: me.state, hour: velo.game.switches.hour, bare: document.body.classList.contains('bare'), flying: flying(), rocket: document.body.classList.contains('rocket'), cloud: !!document.getElementById('cloud') });
+  });
+}
+const key = (code, type = 'keyDown', more = {}) => c.send('Input.dispatchKeyEvent', { type, code, key: code === 'Space' ? ' ' : code === 'Escape' ? 'Escape' : code.replace('Key', '').toLowerCase(), windowsVirtualKeyCode: code === 'Space' ? 32 : code === 'Escape' ? 27 : code.charCodeAt(3), ...more });
+const down = code => key(code), again = code => key(code, 'keyDown', { autoRepeat: true }), up = code => key(code, 'keyUp');
+const pass = (s, stop) => c.run(`pass(${s}, ${stop ?? '() => false'})`), look = () => c.run(() => look());
+/** The jump is down already: bounces until the rocket is there and the third in a row has started it. */
+async function rise() {
+  await pass(4, '() => rows.length >= 1'); await pass(.1); // off the mat: a picture without any time on it counts as a landing
+  for (let i = 0; i < 100 && !await c.run(() => !!velo.rocket?.()); i++) { await c.run(() => STEP(1, 0)); await c.sleep(50); }
+  await pass(12, 'flying'); return c.run(() => flying());
+}
+/** Bounces with a real key until it flies; the key is let go then, unless it is to stay. */
+async function flight(keep = false, speed = 0) { await c.run(s => mat(s), speed); await down('Space'); const on = await rise(); if (!keep) await up('Space'); return on; }
+
+async function whole(name) {
+  const before = fetched(); await c.run(() => mat(.1)); await down('Space'); await pass(.3); check(!before.length && !fetched().length, `${name}: nothing fetched before the first throw ${fetched()}`);
+  const on = await rise(), seen = await c.run(() => rows); check(on && seen.length === 3 && seen[2][0] === 3 && seen[2][1] && !seen[0][1] && !seen[1][1], `${name}: the third throw in a row starts, not before: ${JSON.stringify(seen)}`); if (!on) { await up('Space'); return; }
+  check(fetched().some(u => /earth/.test(u)) && fetched().some(u => /src\/rocket\.ts/.test(u)), `${name}: fetched ${fetched().length} files at the first one`);
+  const r = await c.run(() => {
+    const lights = () => { let n = 0; velo.scene.traverseVisible(o => { if (o.isLight) n++; }); return n; }, camera = velo.camera, all = []; let above = 0, was = false, hidden = false, most = 0, lit = new Set(), left = 0;
+    const s = pass(16, () => { if (!flying()) return true; const r = velo.rocket(); if (r.above && !was) above++; was = r.above; hidden ||= !shown(); most = Math.max(most, camera.position.y - at.y); lit.add(lights()); all.push(camera.position.x - at.x, camera.position.z - at.z); if (document.body.classList.contains('rocket')) left++; return false; });
+    return { s, above, hidden, most, lights: [...lit, lights()], at, now: state(), rise: velo.me.body.rise, high: velo.me.body.group.position.y - velo.me.position.y, shown: shown(), air: velo.me.body.airborne, look: look(), eye: camera.position.distanceTo(velo.me.position), ear: velo.rocket() };
+  });
+  check(r.s > 11 && r.s < 13, `${name}: on the mat again after ${r.s.toFixed(2)} s`); check(r.above === 1, `${name}: once above the clouds (${r.above})`); check(r.hidden && r.shown && Math.abs(r.high) < 1e-6, `${name}: the body is away and back in its place (${r.high})`);
+  check(r.most > 1400 && r.most < 1502, `${name}: up to ${r.most.toFixed(0)} m over the town`); check(new Set(r.lights).size === 1, `${name}: always as many lights (${[...new Set(r.lights)]})`);
+  const { at, now } = r; check(Math.hypot(at.x - now.x, at.z - now.z) < .001 && at.heading === now.heading && at.speed === now.speed && at.state === now.state && at.fuel === now.fuel, `${name}: place, heading, speed ${now.speed.toFixed(3)}, state ${now.state} as before`);
+  check(at.folk === now.folk && at.folk.length > 1000, `${name}: all people and cars where they were`); check(r.rise <= 3 && r.rise > 0 && r.air && r.eye < 9, `${name}: goes on with ${r.rise.toFixed(1)} m/s, the camera ${r.eye.toFixed(1)} m away`);
+  check(r.ear === null && !r.look.cloud && !r.look.rocket, `${name}: nothing left of it`); await up('Space');
+}
+
+if (['off', 'bike', 'foot', 'row', 'skip'].some(does)) {
+  await open('q=full'); console.log('     the game stands');
+  if (does('off')) {
+    const media = less => c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: less ? 'reduce' : 'no-preference' }] }); await media(true);
+    await c.run(() => mat()); await down('Space'); const n = await c.run(() => { pass(25, () => rows.length >= 10 || flying()); return rows; }); await up('Space'); await media(false);
+    check(n.length >= 10 && n.every(r => !r[1]) && !fetched().length, `off: less motion, ${n.length} throws, nothing fetched, no rocket`);
+    const pack = await c.run(() => { const { jet } = velo, was = jet.dock; jet.dock = 0; const all = [1, 2, 3, 4, 5, 6].map(r => velo.walker.spring.thrown(r)); jet.dock = was; return all; }); await c.sleep(200); check(pack.every(y => !y) && !fetched().length, 'off: with the jetpack on the back none');
+  }
+  if (does('bike')) await whole('bike');
+  if (does('foot')) {
+    const walk = async () => { await c.run(() => { mat(); if (velo.me.riding) velo.me.getOff(); pass(2); }); return c.run(() => velo.me.state); };
+    if (does('bike')) await open('q=full'); check(await walk() === 'walk', 'foot: got off'); await whole('foot'); await open('q=full');
+  }
+  if (does('row')) {
+    await c.run(() => mat()); await down('Space'); await pass(12, '() => rows.length >= 2'); await up('Space'); await pass(12, '() => !velo.me.body.airborne && !velo.me.body.spring.busy'); await down('Space');
+    const r = await c.run(() => { const n = rows.length; pass(12, () => rows.length >= n + 2 || flying()); return { all: rows.slice(n), on: flying(), n }; }); await up('Space'); check(!r.on && r.all[0]?.[0] === 1, `row: two, a stand on the ground, two: none (${JSON.stringify(r.all)})`);
+    check(await flight(true), 'row: three start it'); await pass(16, '() => !flying()'); const held = await c.run(() => { rows.length = 0; const s = pass(10, flying); return { s, n: rows.filter(r => r[1]).length, on: flying(), asked: rows.length }; });
+    check(!held.on && !held.n && held.asked > 5, `row: held on for ${held.s.toFixed(0)} s after the landing, ${held.asked} throws: no second one`); await up('Space');
+    await pass(12, '() => !velo.me.body.airborne && !velo.me.body.spring.busy'); await down('Space'); await c.run(() => { rows.length = 0; }); check(await rise(), `row: after a stand on the ground the next one (${JSON.stringify(await c.run(() => rows))})`); await up('Space'); await pass(16, '() => !flying()');
+  }
+  if (does('skip')) {
+    for (const t of [0.5, 2.0, 2.45, 4, 7, 9.5, 11]) {
+      if (!await flight()) { check(false, `skip at ${t}: no flight`); continue; } await pass(t); await down('KeyW'); let s = 0, n = 0;
+      while (s < 13 && await c.run(() => flying())) { s += await pass(.25, '() => !flying()'); if (++n % 2) await again('KeyW'); }
+      check(t < 1.5 ? Math.abs(s + t - 11.55) < .4 : s <= 1.8 + .04, `skip at ${t} s: ${t < 1.5 ? 'nothing' : 'on the mat'} after ${s.toFixed(2)} s more`);
+      for (let i = 0; i < 6; i++) { await pass(.5); await again('KeyW'); }
+      const r = await c.run(() => ({ speed: velo.me.speed, held: velo.input.held('KeyW'), air: velo.me.body.airborne })); check(r.speed === 0 && !r.held && !r.air, `skip at ${t} s: W held for 3 s after the landing does not ride (${r.speed})`);
+      await up('KeyW'); await down('KeyW'); await pass(.6); const v = await c.run(() => velo.me.speed); await up('KeyW'); check(v > .5, `skip at ${t} s: let go and pressed again it rides (${v.toFixed(2)} m/s)`);
+    }
+    for (const code of ['Space', 'KeyT', 'KeyM', 'KeyE', 'Escape', 'KeyH']) {
+      if (!await flight()) { check(false, `skip by ${code}: no flight`); continue; } const was = await c.run(() => ({ ...look(), flying: false, rocket: false, cloud: false })); await pass(4); await down(code); const s = await pass(3, '() => !flying()'); const most = await c.run(() => { let most = 0; const y = at.y; pass(2, () => { most = Math.max(most, velo.me.position.y - y); return false; }); return most; }); await up(code);
+      await pass(.1); const now = await look(); check(s <= 1.84 && JSON.stringify(was) === JSON.stringify(now) && most < .5, `skip by ${code}: down after ${s.toFixed(2)} s, nothing else happens (${JSON.stringify(now)}, ${most.toFixed(2)} m high)`);
+    }
+    // With the mouse, on places where there are buttons.
+    const spots = await c.run(() => ['#mini', '#buttons [data-do=hour]', '#count'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left + r.width / 2, r.top + r.height / 2]; }));
+    for (const [name, x, y] of spots) {
+      if (!await flight()) { check(false, `click at ${name}: no flight`); continue; } const was = await c.run(() => ({ ...look(), flying: false, rocket: false, cloud: false })), mouse = type => c.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      await pass(4); await mouse('mousePressed'); const s = await pass(3, '() => !flying()'); await mouse('mouseReleased'); await pass(.2); const now = await look(); check(s <= 1.84 && JSON.stringify(was) === JSON.stringify(now), `click at ${name}: down after ${s.toFixed(2)} s, nothing opens`);
+    }
+  }
+}
+
+if (does('touch')) {
+  fingers = true; size = [393, 852]; await open('q=phone'); let points = []; const touch = async (type, list) => { points = list; await c.send('Input.dispatchTouchEvent', { type, touchPoints: list.map(([id, x, y]) => ({ id, x, y })) }); };
+  const add = (id, x, y) => touch('touchStart', [...points, [id, x, y]]), move = (id, x, y) => touch('touchMove', points.map(p => p[0] === id ? [id, x, y] : p)), lift = async id => { const rest = points.filter(p => p[0] !== id); await touch(rest.length ? 'touchMove' : 'touchEnd', rest); };
+  await c.run(() => mat()); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 200, y: 330 }] }); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await pass(1.5);
+  const at = await c.run(() => Object.fromEntries(['hop', 'menu', 'act', 'mini', 'steer'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, [r.left + r.width / 2, r.top + r.height / 2, r.width]]; }))); check(Object.values(at).every(r => r[2] > 0) && await c.run(() => document.documentElement.classList.contains('touch')), `touch: thumbs and buttons are there ${JSON.stringify(at)}`);
+  const go = async () => { await c.run(() => mat()); await add(1, ...at.hop.slice(0, 2)); return rise(); };
+  check(!fetched().length, 'touch: nothing fetched before the first throw');
+  check(await go(), 'touch: the finger on Hopp starts it'); await lift(1); const s = await pass(16, '() => !flying()'); check(s > 11 && s < 13, `touch: a whole flight, ${s.toFixed(2)} s`);
+  for (const [name, long] of [['menu', false], ['act', false], ['mini', false], ['menu', true], ['mini', true]]) {
+    if (!await go()) { check(false, `tap at ${name}: no flight`); await lift(1); continue; } await lift(1); const was = await c.run(() => ({ ...look(), flying: false, rocket: false, cloud: false })); await pass(4); await add(2, ...at[name].slice(0, 2)); if (!long) await lift(2);
+    const s = await pass(3, '() => !flying()'); if (long) { await pass(.3); await lift(2); } await pass(.2); await c.sleep(100); const now = await look(); check(s <= 1.84 && JSON.stringify(was) === JSON.stringify(now), `${long ? 'held finger' : 'tap'} at #${name}: down after ${s.toFixed(2)} s, nothing opens`);
+  }
+  // The steering thumb stays down all along, a second finger skips.
+  await c.run(() => mat()); await add(3, at.steer[0], at.steer[1]); await move(3, at.steer[0] + 45, at.steer[1]); const bent = await c.run(() => velo.input.steer); await add(1, ...at.hop.slice(0, 2)); const on = await rise(); await lift(1); await pass(4);
+  await add(2, 200, 330); const t = await pass(3, '() => !flying()'); await lift(2); await pass(1); const still = await c.run(() => ({ steer: velo.input.steer, wheel: velo.bike.steer })); check(on && t <= 1.84 && bent > .3 && still.steer === bent && still.wheel < -.3, `touch: the thumb that steers goes on steering (${bent.toFixed(2)}, ${still.steer.toFixed(2)}, wheel ${still.wheel.toFixed(2)})`);
+  await lift(3); await pass(.5); check(await c.run(() => velo.input.steer) === 0, 'touch: and lets go');
+  await c.run(() => { window.opened = 0; document.getElementById('menu').addEventListener('pointerup', () => opened++); }); await add(4, ...at.menu.slice(0, 2)); await lift(4); await pass(.1); check((await look()).more, 'touch: afterwards the buttons work as ever');
+}
+if (does('vr')) {
+  fingers = false; size = [640, 400]; await open('vr&q=phone'); await c.run(() => mat()); await down('Space'); const n = await c.run(() => { pass(25, () => rows.length >= 10 || flying()); return rows; }); await up('Space'); check(n.length >= 10 && n.every(r => !r[1]) && !fetched().length, `vr: ${n.length} throws, nothing fetched, no rocket`);
+}
+if (does('pictures')) {
+  fingers = false; size = [1280, 720]; await open('q=full'); check(await flight(), 'pictures: it flies'); const TIMES = [0.03, 0.25, 0.7, 1.2, 1.7, 2.05, 2.3, 2.9, 3.9, 6.6, 9.4, 10.6, 11.2, 11.45, 11.62], all = []; let t = 0;
+  for (const to of TIMES) { t += await pass(to - t); await c.sleep(150); all.push([to, (await c.send('Page.captureScreenshot', { format: 'jpeg', quality: 85 })).result.data]); }
+  const src = await c.run(async all => { const o = document.createElement('canvas'), w = 640, h = 360; o.width = w * 3; o.height = h * Math.ceil(all.length / 3); const g = o.getContext('2d'); g.font = '18px sans-serif'; for (let i = 0; i < all.length; i++) { const p = new Image(); p.src = 'data:image/jpeg;base64,' + all[i][1]; await p.decode(); const x = i % 3 * w, y = Math.floor(i / 3) * h; g.drawImage(p, x, y, w, h); g.fillStyle = '#e00'; g.fillText(`${all[i][0]} s`, x + 10, y + 24); } return o.toDataURL('image/jpeg', .88).split(',')[1]; }, all);
+  writeFileSync(`${OUT}flight-sheet.jpg`, Buffer.from(src, 'base64'));
+}
+const faults = await c.run(() => JSON.parse(localStorage.getItem('velo-trace'))?.errors.join(' | ') ?? ''); check(!faults, 'no fault noted ' + faults);
+console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad || c.seen.errors.length ? 1 : 0);
