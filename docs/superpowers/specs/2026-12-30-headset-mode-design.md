@@ -105,7 +105,7 @@ Turning the real handlebar with both hands may follow as a fifth stage, if the u
 
 ## Checks
 
-The stand-in for a headset and its scripts (both eyes, controllers, poses) and its scripts come from the trial into the repository (`tools/headset/`), not into the published game. With them, for every stage: all actions by controller alone, horizon level and eye on its place during a ride, a walk and a flight; draw calls and triangles at six places in eight directions; memory after ten starts. Speed and comfort can only be judged on the real headset, by the user, at the end of every stage.
+The stand-in for a headset (both eyes, controllers, poses) and its scripts come from the trial into the repository (`tools/headset/`), not into the published game. With them, for every stage: all actions by controller alone, horizon level and eye on its place during a ride, a walk and a flight; draw calls and triangles at six places in eight directions; memory after ten starts. Speed and comfort can only be judged on the real headset, by the user, at the end of every stage.
 
 ## Left to the builder
 
