@@ -11,7 +11,8 @@ The trial showed that riding through Olten in a headset works. The aim of the re
 - Everything of the game is open in the headset: riding, getting off, walking, taking a bike from a stand, the jetpack, the golden firs, times of day, seasons, snow, all of Olten and Trimbach.
 - Nobody has to ask how to steer or how to get off: what can be done here is written where one looks.
 - Comfortable for half an hour, seated.
-- A steady 72 pictures a second on a Quest 3.
+- Fluent enough to forget about it: the user rode the trial at about 52 pictures a second and found it "quite ok", even less would do. Aim: 50 or more in the standard setting, never under 40 for longer than a moment.
+- Everybody can set up the world and the ride to their liking, without taking the headset off.
 
 ## Not part of it
 
@@ -19,7 +20,7 @@ A second edition of the game; other people in the same town; hand tracking witho
 
 ## It has failed if
 
-somebody feels sick after ten minutes; the picture stutters in the old town; one has to take the headset off to do something; or the normal game on phone and computer got worse, slower or larger to load.
+somebody feels sick after ten minutes; the picture stutters visibly in the old town; one has to take the headset off to do something; or the normal game on phone and computer got worse, slower or larger to load.
 
 ## Approaches
 
@@ -29,7 +30,7 @@ somebody feels sick after ten minutes; the picture stutters in the old town; one
 
 ## How it behaves
 
-Decided by the user: approach 1; the purpose; the Quest gets the mode offered by itself, one tap. Everything below is a proposal of the builder.
+Decided by the user: approach 1; the purpose; the Quest gets the mode offered by itself, one tap; about 50 pictures a second are enough; a settings menu for the behaviour of the world, with season, weather and snow. Everything below is a proposal of the builder.
 
 ### Controls: one stick does it, as on the phone
 
@@ -56,11 +57,23 @@ Decided by the user: approach 1; the purpose; the Quest gets the mode offered by
 
 A small board above the handlebar; on foot and in the air it hangs at the left hand. It shows the action for A in large letters ("A Absteigen"), the name of the street, speed, golden firs found, in the air the time left. Messages that the page shows as a note appear there for a few seconds. During the first minute it explains the left stick, then A, then B, one after the other, each until it was used once. No numbers about pictures or triangles, except with `?info`.
 
-### Map and menu
+### Settings and map
 
-From stage 1 on B opens a small menu: turning, darkening of the edge, sound, "Zurück auf die Strasse", "3D-Brille verlassen". In stage 3 it grows into the whole board.
+B opens the settings, everything stands still meanwhile. They are there from stage 1 on; the map joins them in stage 3. What is chosen shows at once in the town behind the board, and is remembered.
 
-B opens a board as large as a tray in front of the rider, everything stands still meanwhile. It shows the map of the game with the own place and the finds. A ray from the right hand points; the trigger jumps there: the picture goes dark, then one stands on the nearest way. Beside the map: time of day, season, snow, mist, sound, turning in steps or smoothly, darkening of the edge (off, light, strong), help, "3D-Brille verlassen". The choices are remembered.
+| Group | Choices |
+|---|---|
+| Welt | Tageszeit: Morgen, Tag, Abend, Nacht. Jahreszeit: Frühling, Sommer, Herbst, Winter. Wetter: klar, Nebel. Schnee: ein, aus |
+| Leben | Verkehr: keiner, wenig, normal. Leute: wenige, normal |
+| Fahrt | Blick drehen: in Schritten, fliessend. Velo dreht den Blick: fliessend, in Schritten. Rand abdunkeln: aus, leicht, stark |
+| Bild | flüssiger, ausgewogen, schöner |
+| Ton | ein, aus |
+| | Zurück auf die Strasse, Hilfe, 3D-Brille verlassen |
+
+Season, snow, fog and time of day exist in the game and are only switched from here. Rain does not exist and is not part of this; it would be a piece of work for the whole game.
+
+
+The board is as large as a tray and stands in front of the rider. With the map it also shows the own place and the finds. A ray from the right hand points; the trigger chooses, on the map it jumps there: the picture goes dark, then one stands on the nearest way.
 
 ### Comfort
 
@@ -77,10 +90,10 @@ On the bike: handlebar, arms and legs as in the trial, now with shoes. On foot a
 
 ## Speed
 
-- Limits at 72 pictures a second, to be corrected with the numbers of the first ride: 150 draw calls and 1.0 million triangles for each eye in the lightest level, 250 and 1.5 million in the normal one.
-- The level is chosen by itself: it starts light, goes up when there is room for ten seconds, comes down after two bad seconds, and does not swing to and fro. No button for it.
+- Limits, to be corrected on the real headset: 150 draw calls and 1.0 million triangles for each eye in the lightest level, 250 and 1.5 million in the normal one.
+- "Bild" sets what counts: "ausgewogen" keeps 50 pictures a second, "flüssiger" 72 with a plainer town, "schöner" 40 with more of it. Within that the level is chosen by itself: it goes up when there is room for ten seconds, comes down after two bad seconds, and does not swing to and fro.
 - How far one sees: riding and walking never less than 450 m, then haze in the colour of the sky. From the air the town and the hills have to be there up to the horizon, as plain shapes; what is saved there are details near the ground. This is checked with numbers before stage 4 is planned in detail.
-- If the first numbers show less than 72 in the light level, making ground, streets and cyclists lighter comes before everything else in stage 1.
+- Making ground, streets and cyclists lighter is no condition for stage 1 any more; it comes when a stage needs it.
 - From the trial: fronts of the old town as one mesh per block, no pass for depth only, one camera around both eyes for levels of detail and shadow.
 - To be made lighter for the headset: ground, streets, cyclists. Walkers, kerbs, gardens and bus stops are there at every level, perhaps fewer. Tunnels get light at every level, on foot as well; the shaders made before the start include that light.
 
@@ -96,9 +109,9 @@ Headset off, menu of the Quest or own menu open: the game waits; main.ts gets on
 
 Each stage is published and tried by the user before the next begins. Until then the trial stays what a Quest gets; a stage under test has an address of its own (`?vr=neu`), so visitors never meet half a mode.
 
-1. Riding for real: controls, board, level by itself, comfort.
+1. Riding for real: controls, board, settings, level by itself, comfort.
 2. Getting off, walking, bikes from the stands, finds.
-3. Map and menu.
+3. The map in the hand, jumping from place to place.
 4. Jetpack.
 
 Turning the real handlebar with both hands may follow as a fifth stage, if the user wants it.
