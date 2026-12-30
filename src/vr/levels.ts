@@ -12,7 +12,7 @@ interface Level {
   sight: number;
   /** Metres within which tiles are drawn, and beyond which they are taken away. */
   near: number; drop: number;
-  /** Leaves: the higher, the sooner trees become simple. Share of the far trees and houses. */
+  /** Leaves: the higher, the sooner trees become simple. Share of the far trees and houses: below 1 some are missing already before the fog hides them, for 3 % fewer triangles. */
   thrift: number; far: number;
   /** Metres of shadow, 0 for none, and the street lights: both cost in every pixel. The lamp of the bike is always there, for the tunnels. */
   shadow: number; lamps: boolean;
@@ -23,8 +23,8 @@ interface Level {
   folk: number; crows: boolean;
 }
 const LEVELS: Level[] = [
-  { sight: 450, near: 110, drop: 240, thrift: 3.2, far: 0.2, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 45, parts: 0.25, folk: 0.5, crows: false },
-  { sight: 450, near: 200, drop: 310, thrift: 2.4, far: 0.45, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 130, parts: 0.5, folk: 1, crows: false },
+  { sight: 450, near: 110, drop: 240, thrift: 3.2, far: 1, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 45, parts: 0.25, folk: 0.5, crows: false },
+  { sight: 450, near: 200, drop: 310, thrift: 2.4, far: 1, shadow: 0, lamps: false, rich: 0, foveation: 1, soil: 130, parts: 0.5, folk: 1, crows: false },
   { sight: 0, near: 330, drop: 400, thrift: 1.4, far: 1, shadow: 130, lamps: true, rich: 1, foveation: 0.67, soil: 0, parts: 1, folk: 1, crows: true },
   { sight: 0, near: 450, drop: 540, thrift: 1.1, far: 1.6, shadow: 220, lamps: true, rich: 1, foveation: 0.33, soil: 0, parts: 1.3, folk: 1, crows: true },
 ];

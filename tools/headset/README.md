@@ -25,6 +25,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
     node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
+    node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base
@@ -37,6 +38,8 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
 | `LIMIT` | seconds after which a script gives up | 110 |
 
 Run one script at a time: they share the profile and the debugging port. `localStorage` of `BASE` is cleared at the start of every run.
+
+Pictures of the canvas (`eyes`) show dark dots around distant pale trees that are not in the game: the smoothed edges of leaves are half transparent in the canvas. `gl.readPixels` gives the true colours.
 
 `chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page).
 
