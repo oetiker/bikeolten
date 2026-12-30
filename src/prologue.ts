@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { outlines } from './buildings';
 import { castleBox } from './castle';
 import { device, once, settle } from './device';
+import { CLEAR, FADE, FALL, GLIDE, WIDE_AT, glide, into, outOf, pose, raised, type Pose } from './dive';
 import { shape } from './far-houses';
 import { houses, treesInPieces } from './far-list';
 import type { Post } from './post';
@@ -38,11 +39,17 @@ const SPEED = 0.6;
 const FROM = 0.5, DOWN = 0.87, OPEN = 32;
 /** Metres of the ground that fit into a square picture. */
 const VIEW = 1900;
+/** When the fall begins, whatever is not up yet comes up within so many seconds. */
+const HASTE = 0.5;
+/** What the fall tells: how thick the cloud is, 0 to 1, and how far one is in it, 1 to 4 (`Cloud.set` of src/cloud.ts). */
+type Told = (much: number, near: number) => void;
 
 const COMMON = /* glsl */`
   uniform float front, tall; uniform vec3 sun; varying vec3 tint;
   // From 0 to 1, a little too far on the way.
   float grown(float begin){ float t = clamp((front - begin) / ${GROW}, 0., 1.) - 1.; return 1. + t * t * (2.3 * t + 1.3); }
+  // 1 on the table, 0 with true heights.
+  float big(){ return (tall - 1.) / ${TALL - 1}.; }
   vec4 seen(vec3 p){ return projectionMatrix * viewMatrix * vec4(p.x, p.y + ${LEVEL}., p.z, 1.); }
   const vec4 GONE = vec4(2., 2., 2., 1.);
   // The sunlit side is brighter than its colour, the other one duller and a little redder.
@@ -71,6 +78,21 @@ function beacon(): THREE.BufferGeometry {
 type Uniforms = Record<string, THREE.IUniform>;
 type Name = 'house' | 'shade' | 'tree' | 'mark' | 'markShade' | 'beam';
 
+/**
+ * Out of the cloud. The table is gone by now, and the loop of the game draws; only the layer of the page and the zoom of the camera of the game change here,
+ * which is never touched by the game itself. It ends at exactly 1. The first picture of the game may take long: the cloud waits for it.
+ */
+function clear(to: THREE.PerspectiveCamera, cloud: Told, calm: boolean) {
+  let last = 0, wait = 2, time = 0, thick = true;
+  const step = (now: number) => {
+    if (wait) wait--; else time += Math.min(0.1, Math.max(0, now - last) / 1000); last = now;
+    if (thick) { const [much, near] = calm ? [Math.max(0, 1 - time / FADE), 1] : outOf(time / CLEAR); thick = much > 0; cloud(much, near); }
+    if (!calm) { to.zoom = glide(time / GLIDE); to.updateProjectionMatrix(); }
+    if (thick || !calm && time < GLIDE) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 export class Table {
   readonly camera = new THREE.PerspectiveCamera(OPEN, 1, 100, 20000);
   /** Real progress, 0 to 1. The wave runs after it, never ahead. */
@@ -85,6 +107,10 @@ export class Table {
   private town_ = { value: 0 }; private marks_ = { value: 0 };
   private meshes: Record<Name, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>;
   private paper: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** The camera on the table, at the end of the fall, and now. */
+  private from = {} as Pose; private goal = {} as Pose; private now = {} as Pose; private ahead = new THREE.Vector3();
+  /** The fall while it lasts: its share that is over, and how fast the waves run meanwhile. */
+  private fall: { to: THREE.PerspectiveCamera; cloud: Told; change: () => void; calm: boolean; share: number; speed: number } | null = null; private dived = false;
 
   constructor(private renderer: THREE.WebGLRenderer, private post: Post, private at: { x: number; z: number }, private calm: boolean) {
     const { uniforms, scene } = this, page = new THREE.Color(PAGE), rgb = { r: 0, g: 0, b: 0 }; scene.background = page;
@@ -133,7 +159,9 @@ export class Table {
         void main(){
           float g = grown(place.z); if (g <= 0.) { gl_Position = GONE; return; }
           bool fir = position.y < 0.; up = fir ? 0. : position.y; tint = fir ? lit(vec3(1., .74, .16), normal) : vec3(1., .76, .18);
-          gl_Position = seen(vec3(place.x, 0., place.y) + vec3(position.x, (fir ? position.y + 100. : position.y * 380.) * g + place.w * tall, position.z));
+          // In the game a beam is 40 m high and a metre wide, and a fir about as high as a person.
+          float b = big(), size = fir ? mix(.05, 1., b) : mix(.12, 1., b);
+          gl_Position = seen(vec3(place.x, 0., place.y) + vec3(position.x * size, (fir ? (position.y + 100.) * size : position.y * mix(40., 380., b)) * g + place.w * tall, position.z * size));
         }`,
       'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .92 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
@@ -232,36 +260,77 @@ export class Table {
     }
   }
 
-  /** Puts the camera where it belongs after `clock` seconds: around the start, which stays at the same spot of the picture beside the title. */
+  /** The camera after `clock` seconds on the table: around the start, which stays at the same spot of the picture beside the title. */
   private place() {
-    const { camera, clock, size, renderer, at } = this, s = renderer.getDrawingBufferSize(size), aspect = s.x / Math.max(1, s.y), wide = aspect > 1;
-    if (camera.aspect !== aspect) { camera.aspect = aspect; camera.updateProjectionMatrix(); }
+    const { clock, size, renderer, at, from } = this, s = renderer.getDrawingBufferSize(size), aspect = s.x / Math.max(1, s.y), wide = aspect > 1;
     // Where the start is seen, from the middle, in halves of the picture; and what lies there under the ray, before anything is turned.
     const t = Math.tan(OPEN * Math.PI / 360), u = wide ? 0.2 : 0, v = wide ? 0.08 : 0.2, sin = Math.sin(DOWN), cos = Math.cos(DOWN);
     const far = VIEW / Math.sqrt(aspect) / 2 / t, ray = far * sin / (sin - v * t * cos), right = ray * u * t * aspect, back = far * cos - ray * (v * t * sin + cos);
-    const a = FROM + (this.calm ? 0 : clock * TURN * Math.PI / 180), sa = Math.sin(a), ca = Math.cos(a), x = at.x - right * ca - back * sa, z = at.z + right * sa - back * ca;
-    camera.position.set(x + sa * far * cos, LEVEL + far * sin, z + ca * far * cos); camera.lookAt(x, LEVEL, z); camera.updateMatrixWorld();
-    // The lamp stands still beside the table, to the left of whoever looks.
-    this.uniforms.sun.value.set(-0.62 * ca + 0.2 * sa, 0.72, 0.62 * sa + 0.2 * ca).normalize();
+    const a = FROM + (this.calm ? 0 : clock * TURN * Math.PI / 180), sa = Math.sin(a), ca = Math.cos(a);
+    from.x = at.x - right * ca - back * sa; from.y = LEVEL; from.z = at.z + right * sa - back * ca; from.far = far; from.down = DOWN; from.turn = a; from.half = t;
+    // The lamp stands still beside the table, to the left of whoever looks. Whoever falls leaves the table, and then it stands still over the town.
+    if (!this.fall) { this.uniforms.sun.value.set(-0.62 * ca + 0.2 * sa, 0.72, 0.62 * sa + 0.2 * ca).normalize(); this.look(from, aspect); }
+    return aspect;
+  }
+
+  private look(p: Pose, aspect: number) {
+    const { camera } = this, level = p.far * Math.cos(p.down), high = p.y - LEVEL + p.far * Math.sin(p.down);
+    camera.position.set(p.x + Math.sin(p.turn) * level, LEVEL + high, p.z + Math.cos(p.turn) * level); camera.lookAt(p.x, p.y, p.z); camera.updateMatrixWorld();
+    // As far off as the houses allow: the shadows a metre above the paper need every bit of the depth.
+    const near = Math.min(100, Math.max(10, high / 8)), fov = Math.atan(p.half) * 360 / Math.PI;
+    if (camera.aspect !== aspect || camera.near !== near || Math.abs(camera.fov - fov) > 1e-9) { camera.aspect = aspect; camera.near = near; camera.fov = fov; camera.updateProjectionMatrix(); }
+  }
+
+  /**
+   * Falls to the place and view of `to`, the camera of the game; `cloud` hears how thick the cloud is, 0 to 1, and how far one is in it; `change` is called
+   * once, at 1, after a picture that was all white. From then on the game draws. `tick` has to go on until then; how the cloud opens again needs neither
+   * it nor the table. For who wants calm, and without a map, there is no fall, only the cloud. The table may be disposed of at any moment: in `change`, as
+   * it is meant, or before; then the cloud is gone at once and `change` is not called any more.
+   */
+  dive(to: THREE.PerspectiveCamera, cloud: Told, change: () => void) {
+    if (this.over || this.dived) return;
+    this.dived = true; this.progress = 1;
+    this.fall = { to, cloud, change, calm: this.calm || !this.paper.visible, share: 0, speed: Math.max(SPEED, (1 - Math.min(this.town_.value, this.marks_.value)) / HASTE) };
+  }
+
+  /** One picture of the fall. False: that was all, the game is there. */
+  private sink(dt: number): boolean {
+    const fall = this.fall!, { to, calm, cloud } = fall;
+    if (fall.share >= 1) {
+      this.fall = null; this.paper.visible = false;
+      if (!calm) { to.zoom = WIDE_AT; to.updateProjectionMatrix(); }
+      clear(to, cloud, calm); fall.change(); return false;
+    }
+    const s = fall.share = Math.min(1, fall.share + dt / (calm ? FADE : FALL)), aspect = this.place(), { goal, ahead } = this;
+    if (calm) { cloud(s, 1); if (s < 1) { this.look(this.from, aspect); return true; } } else cloud(...into(s));
+    // What the camera of the game looks at: the ground, or a point as far off if it hardly looks down.
+    to.updateMatrixWorld(); to.getWorldDirection(ahead); const { x, y, z } = to.position;
+    goal.far = ahead.y < -0.1 && y > LEVEL + 20 ? (LEVEL - y) / ahead.y : 450;
+    goal.x = x + ahead.x * goal.far; goal.y = y + ahead.y * goal.far; goal.z = z + ahead.z * goal.far; goal.down = -Math.asin(ahead.y); goal.turn = Math.atan2(-ahead.x, -ahead.z); goal.half = Math.tan(to.fov * Math.PI / 360) / (calm ? 1 : WIDE_AT);
+    this.uniforms.tall.value = 1 + (TALL - 1) * (calm ? 0 : raised(s)); this.look(pose(this.from, goal, s, this.now), aspect);
+    return true;
   }
 
   /** Draws one picture; `now` in milliseconds, as the loop of the renderer hands it over. Nothing is drawn before the map is there. */
   tick = (now: number) => {
-    if (!this.paper.visible) return;
-    const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000), { uniforms, town_, marks_, meshes, calm } = this; this.last = now; this.clock += dt;
+    const { uniforms, town_, marks_, meshes, calm, paper } = this; if (!paper.visible && !this.fall) return;
+    // After a pause, like that of a hidden page, everything goes on where it was.
+    const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000); this.last = now; this.clock += dt;
+    if (this.fall) { if (!this.sink(dt)) return; } else this.place();
+    if (!paper.visible) return;
     uniforms.fresh.value = Math.min(1, uniforms.fresh.value + dt / 0.5);
     if (meshes.house.visible) this.follow(town_, dt, calm);
     if (meshes.mark.visible || meshes.beam.visible) this.follow(marks_, dt, calm);
-    this.place();
     this.post.render(this.scene, this.camera, 1);
   };
 
   private follow(front: { value: number }, dt: number, calm: boolean) {
-    const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min(SPEED * dt, left);
+    const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min((this.fall?.speed ?? SPEED) * dt, left);
   }
 
   /** Gives everything back to the graphics card. After it `tick` draws nothing, and files that still come are ignored. */
   dispose() {
+    const fall = this.fall; this.fall = null; fall?.cloud(0, 1);
     for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
     // A picture that never got to the graphics card is still open (see `once`).
     const map = this.uniforms.map.value; if (map?.onUpdate) (map.image as ImageBitmap).close(); map?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
