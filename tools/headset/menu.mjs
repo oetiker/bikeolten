@@ -1,10 +1,11 @@
-// The settings of the new mode (?vr): the board that B opens, worked with the ray of a controller. Pictures menu-*.jpg. Last line: ALL OK.
-// menu.mjs runs every part side by side, each in a browser of its own; menu.mjs choices memory only the named ones.
+// The settings of the new mode (?vr): on the board that B opens, one cell behind the map (map.mjs), worked with the ray of a controller. Pictures menu-*.jpg. Last line: ALL OK.
+// menu.mjs runs the parts side by side, three at a time, each in a browser of its own; menu.mjs choices memory only the named ones.
 import { spawn } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, chrome } from './chrome.mjs'; import { DEFAULTS, PAPER, layout } from '../../src/vr/choices.ts';
 const PARTS = ['choices', 'ways', 'ride', 'memory', 'look'], wanted = process.argv.slice(2);
 if (wanted.length !== 1) {
-  const runs = (wanted.length ? wanted : PARTS).map(part => new Promise(done => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), part]); let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { text += d; }); p.on('close', code => { process.stdout.write(text); done(code ? [part] : []); }); }));
-  const failed = (await Promise.all(runs)).flat(); console.log(failed.length ? `BAD: ${failed.join(', ')}` : 'ALL OK'); process.exit(failed.length ? 1 : 0);
+  const parts = wanted.length ? wanted : [...PARTS], failed = [], run = part => new Promise(done => { const p = spawn(process.execPath, [fileURLToPath(import.meta.url), part]); let text = ''; for (const s of [p.stdout, p.stderr]) s.on('data', d => { text += d; }); p.on('close', code => { process.stdout.write(text); done(code ? [part] : []); }); });
+  // Three browsers at a time: more of them are too much for the graphics card of a laptop.
+  await Promise.all([1, 2, 3].map(async () => { for (let part; part = parts.shift();) failed.push(...await run(part)); })); console.log(failed.length ? `BAD: ${failed.join(', ')}` : 'ALL OK'); process.exit(failed.length ? 1 : 0);
 }
 const part = wanted[0]; if (!PARTS.includes(part)) { console.log('parts:', PARTS.join(' ')); process.exit(1); }
 console.log(`---------- ${part}`);
@@ -32,9 +33,10 @@ const load = async (query = '', script = undefined) => {
   });
 };
 const start = async () => { await c.run(async () => { document.querySelector('#headset button').click(); await new Promise(r => setTimeout(r, 400)); }); await c.until(() => velo.headset.on, 10); await c.run(() => { XR.step(60); }); };
-const choices = () => c.run(() => velo.headset.choices), open = () => c.run(() => { if (!velo.headset.menu) T.press('right', 5); return T.menu(); });
+/** To the settings: B, and from the map on by its cell. */
+const choices = () => c.run(() => velo.headset.choices), open = async (side = 'right') => { if (await c.run(() => { if (!velo.headset.menu) T.press('right', 5); return velo.headset.settings.page; }) === 'map') await pick('settings', undefined, side); return c.run(() => T.menu() && velo.headset.settings.page === 'choices'); };
 /** The cell with a deed, or with a value of a group, as the menu is now. */
-const cell = async (key, value) => layout(await choices(), key === 'back' ? 'help' : 'choices').find(o => value === undefined ? o.deed === key : o.group === key && o.set[key] === value);
+const cell = async (key, value) => layout(await choices(), { back: 'help', settings: 'map' }[key] ?? 'choices').find(o => value === undefined ? o.deed === key : o.group === key && o.set[key] === value);
 const point = async (o, side = 'right') => c.run((side, x, y, paper) => { T.aim(side, x, y, paper); XR.step(2); }, side, o.x + o.w / 2, o.y + o.h / 2, PAPER);
 const pull = (side = 'right') => c.run(side => { T.press(side, 0); }, side);
 const pick = async (key, value, side) => { await point(await cell(key, value), side); await pull(side); };
@@ -86,7 +88,7 @@ const run = {
     ok('it stays where it is when the head turns, and comes along with straight ahead', place.stays < 1e-3 && Math.abs(place.reset - 1.15) < 0.01, place);
 
     // The ray, its dot, and the cell under it.
-    const night = await cell('hour', 'Nacht'), shown = () => c.run(() => { const { settings: s } = velo.headset, V = velo.camera.position.constructor; s.group.updateWorldMatrix(true, true); return { ray: s.ray.visible, dot: s.dot.visible, lit: s.glow.visible, at: s.mesh.worldToLocal(new V().setFromMatrixPosition(s.dot.matrixWorld)).toArray(), cell: s.mesh.worldToLocal(new V().setFromMatrixPosition(s.glow.matrixWorld)).toArray() }; });
+    ok('from the map to the settings', await open() && await c.run(() => velo.headset.settings.text.includes('Tageszeit'))); const night = await cell('hour', 'Nacht'), shown = () => c.run(() => { const { settings: s } = velo.headset, V = velo.camera.position.constructor; s.group.updateWorldMatrix(true, true); return { ray: s.ray.visible, dot: s.dot.visible, lit: s.glow.visible, at: s.mesh.worldToLocal(new V().setFromMatrixPosition(s.dot.matrixWorld)).toArray(), cell: s.mesh.worldToLocal(new V().setFromMatrixPosition(s.glow.matrixWorld)).toArray() }; });
     await point(night); const lit = await shown(), x = ((night.x + night.w / 2) / PAPER.w - 0.5) * 0.95, y = (0.5 - (night.y + night.h / 2) / PAPER.h) * 0.95 * PAPER.h / PAPER.w; ok('ray, dot and light are on the cell', lit.ray && lit.dot && lit.lit && [lit.at, lit.cell].every(p => Math.hypot(p[0] - x, p[1] - y) < 0.002), { ...lit, x, y });
     const heading = layout(await choices(), 'choices').find(o => o.text === 'Tageszeit'); await point(heading); const plain = await shown(); ok('a label is not lit', plain.dot && !plain.lit, plain);
 
@@ -103,10 +105,10 @@ const run = {
     await point(await cell('hour', 'Nacht')); const over = await c.run(() => { XR.hide('visible-blurred'); XR.step(5); T.hold('right', 0, true); XR.step(3); const hour = [velo.headset.choices.hour]; XR.hide('visible'); XR.step(3); hour.push(velo.headset.choices.hour); T.hold('right', 0, false); XR.step(2); return { hour, open: T.menu() }; }); ok('under the menu of the headset it waits, and what is held on the way back chooses nothing', over.open && over.hour.every(h => h === 'Tag'), over);
 
     // Help and back.
-    await pick('help'); const help = await c.run(() => ({ text: velo.headset.settings.text, hour: velo.headset.choices.hour })); ok('Hilfe shows its page', help.text.includes('Linker Stick') && !help.text.includes('Tageszeit'), help); await pick('back'); ok('and comes back', await c.run(() => T.menu() && velo.headset.settings.text.includes('Tageszeit'))); await pick('help'); await c.run(() => { T.press('right', 5); T.press('right', 5); }); ok('opened again it begins with the choices', await c.run(() => T.menu() && velo.headset.settings.text.includes('Tageszeit')));
+    await pick('help'); const help = await c.run(() => ({ text: velo.headset.settings.text, hour: velo.headset.choices.hour })); ok('Hilfe shows its page', help.text.includes('Linker Stick') && !help.text.includes('Tageszeit'), help); await pick('back'); ok('and comes back', await c.run(() => T.menu() && velo.headset.settings.text.includes('Tageszeit'))); await pick('help'); await c.run(() => { T.press('right', 5); T.press('right', 5); }); ok('opened again it begins with the map, and the settings are one cell further', await c.run(() => T.menu() && velo.headset.settings.text.includes('hinspringen') && !velo.headset.settings.text.includes('Linker Stick')) && await open() && await c.run(() => T.menu() && velo.headset.settings.text.includes('Tageszeit')));
 
     // Back to the street: closes, jumps in the dark; the trigger that chose it does not hop, held or not.
-    const off = await c.run(([x, y, z, h]) => { velo.bike.place(x + 12, y, z + 12, h); XR.step(2); const r = velo.world.nearestRoad(velo.bike.position.x, velo.bike.position.z, velo.bike.position.y); return Math.hypot(r.x - velo.bike.position.x, r.z - velo.bike.position.z); }, home); await c.run(() => { velo.headset.settings.open(velo.headset.view.rig, velo.headset.view.camera); XR.step(2); }); await point(await cell('road'));
+    const off = await c.run(([x, y, z, h]) => { velo.bike.place(x + 12, y, z + 12, h); XR.step(2); const r = velo.world.nearestRoad(velo.bike.position.x, velo.bike.position.z, velo.bike.position.y); return Math.hypot(r.x - velo.bike.position.x, r.z - velo.bike.position.z); }, home); await c.run(() => { velo.headset.settings.open(velo.headset.view.rig, velo.headset.view.camera); XR.step(2); }); await open(); await point(await cell('road'));
     const road = await c.run(() => { const { bike } = velo, { x, z } = bike.position; T.hold('right', 0, true); const out = { hops: 0, light: 0 }; let moved = false; for (let i = 0; i < 90; i++) { const p = bike.position.clone(); XR.step(1); if (bike.airborne) out.hops++; if (p.distanceTo(bike.position) > 0.3) { moved = true; if (velo.headset.numbers.view.dark < 1) out.light++; } } T.hold('right', 0, false); XR.step(3); const r = velo.world.nearestRoad(bike.position.x, bike.position.z, bike.position.y); out.off = Math.hypot(r.x - bike.position.x, r.z - bike.position.z); out.way = Math.hypot(bike.position.x - x, bike.position.z - z); return { ...out, moved, closed: !velo.headset.menu && !velo.headset.paused }; });
     ok('back to the street: closes and jumps in the dark', road.closed && road.off < 0.5 && !road.light && (road.moved || off < 0.5), { ...road, before: off }); ok('the trigger that chooses does not hop', road.hops === 0, road);
     ok('the next pull hops again', await c.run(() => { velo.bike.free = () => true; XR.step(60); T.hold('right', 0, true); let air = false; for (let i = 0; i < 20; i++) { XR.step(1); air ||= velo.bike.airborne; } T.hold('right', 0, false); XR.step(90); return air; }));

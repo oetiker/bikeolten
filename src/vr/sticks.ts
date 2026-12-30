@@ -6,7 +6,7 @@ export interface Wishes { act: boolean; menu: boolean; bell: boolean; ahead: boo
 
 /** A stick at rest is not quite in the middle. */
 const DEAD = 0.15;
-const dead = (v: number) => Math.sign(v) * Math.min(1, Math.max(0, Math.abs(v) - DEAD) / (1 - DEAD));
+export const dead = (v: number) => Math.sign(v) * Math.min(1, Math.max(0, Math.abs(v) - DEAD) / (1 - DEAD));
 /** Beyond FLICK the right stick turns by one STEP, and again only after it was back within REST. */
 const FLICK = 0.7, REST = 0.35, STEP = Math.PI / 6, SMOOTH = Math.PI / 2;
 

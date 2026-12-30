@@ -3,6 +3,7 @@ import type * as THREE from 'three';
 import type { Bike, Controls } from '../bike';
 import type { Ground } from '../ground';
 import type { Life } from '../life';
+import type { View } from '../map';
 import type { Nature } from '../nature';
 import type { Hour, Sky } from '../sky';
 
@@ -31,6 +32,19 @@ export interface Mode {
 /** What the keys T, N and X change, without their notes. */
 export interface Switches { hour: Hour; mist: boolean; muted: boolean }
 
+/** The large map of the page, for whoever draws it elsewhere. */
+export interface Chart {
+  /** The corners of the town, in metres. */
+  box: [minX: number, minZ: number, maxX: number, maxZ: number];
+  /** As on the page, without its scale bar and cross. */
+  draw(g: CanvasRenderingContext2D, v: View): void;
+  /** Fetches the picture of the whole area; `hide` throws it away. `done` is called when it arrives later, not if it is there already and not if it is missing: draw once right after `show`. */
+  show(done: () => void): void;
+  hide(): void;
+  /** The player goes to the street nearest to this place. */
+  jump(x: number, z: number): void;
+}
+
 /** What the game hands over. */
 export interface Game {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; bike: Bike; sky: Sky; ground: Ground; nature: Nature; life: Life;
@@ -50,4 +64,5 @@ export interface Game {
   firs(): [found: number, all: number];
   /** Hears the notes of the page as well; null: no more. A note without words and with 0 seconds: the last one is over before its time. */
   notes(f: ((title: string, text: string, seconds: number) => void) | null): void;
+  map: Chart;
 }
