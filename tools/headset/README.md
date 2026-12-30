@@ -32,7 +32,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; pictures pace-*.jpg; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
-    node tools/headset/normal.mjs new     # after it: compares with base
+    node tools/headset/normal.mjs new     # after it: compares with base; new slices.ts /map.webp: requests that contain one of these may differ
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
 | `OUT` | folder for pictures (`shots/`), stored results and the profile of the browser | `data/raw/work/headset/`, ignored by git |
 | `CHROME` | the program | Google Chrome on macOS |
 | `LIMIT` | seconds after which a script gives up | 110 |
+| `DEBUG_PORT` | debugging port of the browser, for scripts that name none of their own; a script stops when its port is taken | 5729 |
 
 Run one script at a time: they share the profile and the debugging port. Only the parts of `map.mjs` and `menu.mjs` have their own. `localStorage` of `BASE` is cleared at the start of every run.
 
@@ -51,6 +52,6 @@ Pictures of the canvas (`eyes`) show dark dots around distant pale trees that ar
 
 ## The normal game must stay as it is
 
-`normal.mjs` seeds `Math.random`, drives the animation frames by hand and takes pictures from three fixed cameras. `new` prints the requests that only one of the two made, the differences in `velo.info()` and the share of pixels of which one colour differs by more than 8 of 255. Its last line is `SAME`, or `DIFFERS` with exit code 1: a request more or less, another number, more than 0.01 % of the pixels of a picture, or an error on the page. `base` notes the commit of the game it was taken from.
+`normal.mjs` seeds `Math.random`, drives the animation frames by hand and takes pictures from three fixed cameras. `new` prints the requests that only one of the two made, the differences in `velo.info()` and the share of pixels of which one colour differs by more than 8 of 255. Its last line is `SAME`, or `DIFFERS` with exit code 1: a request more or less, another number, more than 0.01 % of the pixels of a picture, or an error on the page. `base` notes the commit of the game it was taken from. Parts of addresses behind `new` name requests that may be there in only one of the two, for example a new file of the program; they are printed as `allowed`, everything else still has to be the same.
 
 Noise, measured by comparing the same code with itself, several runs on one computer: no request differs, `velo.info()` is the same, 0.000 % of the pixels differ, once 0.001 %. So any larger difference deserves a look. `base` and `new` have to come from the same computer and browser.

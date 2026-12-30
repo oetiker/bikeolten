@@ -1,6 +1,6 @@
 // How long the start takes, step by step, and how long the page stands still in it: first and second visit, the same way every time.
 // Usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,loadWorld]]; times.mjs --check. The folders hold production builds, see README.md.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { SourceMap } from 'node:module'; import { cpus, loadavg } from 'node:os'; import { basename, dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process'; import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { SourceMap } from 'node:module'; import { cpus, loadavg } from 'node:os'; import { basename, dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url)), WORK = resolve(process.env.OUT ?? join(HERE, '../../data/raw/work/start')); process.env.OUT = WORK;
 const { chrome } = await import('../headset/chrome.mjs'), { serve } = await import('./serve.mjs');
 const args = process.argv.slice(2), option = name => { const a = args.find(a => a === '--' + name || a.startsWith(`--${name}=`)); return a && (a.split('=')[1] ?? true); };
@@ -10,7 +10,7 @@ if (!folders.length || folders.length > 2 || !(runs > 0) || unknown.length) { if
 // The process has to end by way of `exit`, or the browser stays.
 for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => process.exit(1));
 
-const PORT = 5736, LIMIT = phone ? 180 : 90, VISITS = ['first visit', 'second visit'], AFTER = 3000;
+const PORT = Number(process.env.DEBUG_PORT ?? 5736), LIMIT = phone ? 180 : 90, VISITS = ['first visit', 'second visit'], AFTER = 3000;
 const [rate, delay] = check ? [0, 0] : phone ? [1500, 60] : [3000, 20], LINE = { rate: Number(option('rate') ?? rate), delay: Number(option('delay') ?? delay) }, SCREEN = phone ? { width: 393, height: 852, deviceScaleFactor: 3, mobile: true } : { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false };
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1';
 const median = l => { const s = [...l].sort((a, b) => a - b), n = s.length; return n ? (s[n - 1 >> 1] + s[n >> 1]) / 2 : 0; }, sum = l => l.reduce((a, b) => a + b, 0), late = (promise, s, what) => Promise.race([promise, new Promise((_, no) => setTimeout(no, s * 1000, new Error(`waited ${s} s in vain: ${what}`)).unref())]);
@@ -74,7 +74,8 @@ function parts(cpu, site) {
 
 const sites = [];
 for (const [i, folder] of folders.entries()) { const s = await serve(folder, 5650 + i, LINE), assets = join(folder, 'assets'); s.name = basename(resolve(folder)); s.visits = [[], []]; s.maps = new Map(); if (profile) for (const f of readdirSync(assets).filter(f => f.endsWith('.js.map'))) s.maps.set(f.slice(0, -4), new SourceMap(JSON.parse(readFileSync(join(assets, f), 'utf8')))); sites.push(s); }
-console.log(`${sites.map(s => s.name).join(' against ')}, ${phone ? 'imitated phone' : 'Mac'}, ${LINE.rate ? `${LINE.rate} kB/s, ${LINE.delay} ms` : 'line without limit'}, shaders ${option('new-shaders') ? 'new to' : 'known to'} the system, ${runs} runs${profile ? ', with the profiler: slower than without' : ''}; load ${loadavg().map(n => n.toFixed(1)).join(' ')}, ${new Date().toISOString()}`);
+const battery = (() => { try { return /Battery Power/.test(execFileSync('pmset', ['-g', 'batt'], { encoding: 'utf8' })); } catch { return false; } })();
+console.log(`${sites.map(s => s.name).join(' against ')}, ${phone ? 'imitated phone' : 'Mac'}, ${LINE.rate ? `${LINE.rate} kB/s, ${LINE.delay} ms` : 'line without limit'}, shaders ${option('new-shaders') ? 'new to' : 'known to'} the system, ${runs} runs${profile ? ', with the profiler: slower than without' : ''}${battery ? '; ON BATTERY' : ''}; load ${loadavg().map(n => n.toFixed(1)).join(' ')}, ${new Date().toISOString()}`);
 await empty(sites);
 // Shaders that a commit has brought are new to the computer once, and only the first run would pay for them.
 if (!option('new-shaders') && !check) for (const s of sites) { console.log('not counted'.padEnd(12), s.name.padEnd(16), Math.round((await visit(s)).ready), 'ms'); await empty(sites); }
@@ -88,7 +89,7 @@ const ms = n => Math.round(n).toString(), row = (label, values, wide = 24) => co
 let bad = 0;
 for (const v of [0, 1]) {
   const sets = sites.map(s => s.visits[v]), of = f => sets.map(l => median(l.map(f))), names = [...new Set(sets.flat().flatMap(r => r.steps.map(s => s.name)))].filter(n => n !== 'ready');
-  console.log(`\n${VISITS[v]}, medians in ms`); row('', sites.map(s => s.name.slice(0, 10)).concat(sites.length === 2 ? ['change'] : []));
+  console.log(`\n${VISITS[v]}, medians in ms`); row('', sites.map(s => s.name.slice(-10)).concat(sites.length === 2 ? ['change'] : []));
   if (profile) {
     for (const f of [...new Set(sets.flat().flatMap(r => Object.keys(r.parts)))]) { console.log(`  -- ${f}`); const keys = [...new Set(sets.flat().flatMap(r => Object.keys(r.parts[f] ?? {})))].map(k => [k, of(r => r.parts[f]?.[k] ?? 0)]).filter(k => Math.max(...k[1]) >= 5).sort((a, b) => b[1][0] - a[1][0]).slice(0, 40); for (const [k, l] of keys) row(k, l.map(ms), 46); }
     continue;

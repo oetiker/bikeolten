@@ -1,13 +1,13 @@
-// The normal game from three fixed cameras, driven by hand so that two versions show the same moment. Usage: normal.mjs base | new
-// `base` stores pictures, numbers, requests and the commit of the game; `new` does the same, says what differs from `base` and exits with 1 if anything does.
+// The normal game from three fixed cameras, driven by hand so that two versions show the same moment. Usage: normal.mjs base | new [part of an address …]
+// `base` stores pictures, numbers, requests and the commit of the game; `new` does the same, says what differs from `base` and exits with 1 if anything does. Requests that contain one of the parts may differ: they are printed as `allowed`.
 import { execFileSync } from 'node:child_process'; import { existsSync, readFileSync, writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, OUT, chrome } from './chrome.mjs';
 // Share of differing pixels that still counts as the same picture. The same code against itself gave 0, once 0.00001.
 const LIMIT_SHARE = 0.0001;
 // The commit the game was taken from, with a + if its files have been changed since.
 const git = (...a) => execFileSync('git', a, { cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8' }).trim(), game = ['--', 'src', 'public', 'index.html'];
 const commit = git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', '--untracked-files=no', ...game) ? '+' : '');
-const name = process.argv[2], stored = n => `${OUT}normal-${n}.json`;
-if (name !== 'base' && name !== 'new') { console.log('usage: normal.mjs base | new'); process.exit(1); }
+const [name, ...parts] = process.argv.slice(2), stored = n => `${OUT}normal-${n}.json`;
+if (name !== 'base' && name !== 'new' || name === 'base' && parts.length || parts.includes('')) { console.log('usage: normal.mjs base | new [part of an address …]'); process.exit(1); }
 if (name === 'new' && !existsSync(stored('base'))) { console.log('nothing to compare with: run `normal.mjs base` first'); process.exit(1); }
 const c = await chrome();
 await c.go(`${BASE}?season=summer&q=full`, `let s_ = 7; Math.random = () => (s_ = (s_ * 16807) % 2147483647) / 2147483647; { let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = n => { for (let i = 0; i < n; i++) { const l = q; q = []; t += 16; l.forEach(f => f(t)); } }; }`);
@@ -23,7 +23,8 @@ let differs = false;
 if (name === 'new') {
   const base = JSON.parse(readFileSync(stored('base'), 'utf8'));
   console.log(`--- against base (game at ${base.commit}, now ${commit})`);
-  const gone = base.requests.filter(u => !requests.includes(u)), added = requests.filter(u => !base.requests.includes(u));
+  const may = u => parts.some(p => u.includes(p)), only = (a, b) => a.filter(u => !b.includes(u)), gone = only(base.requests, requests).filter(u => !may(u)), added = only(requests, base.requests).filter(u => !may(u));
+  if (parts.length) console.log('allowed, only in base:', only(base.requests, requests).filter(may), 'only in new:', only(requests, base.requests).filter(may));
   console.log('requests only in base:', gone); console.log('requests only in new:', added);
   differs = gone.length + added.length + c.seen.errors.length > 0;
   for (const n of Object.keys(info)) {
