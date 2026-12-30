@@ -25,6 +25,9 @@ coordinates) without `objects`, `signs`, `buildings`, plus
   runs along the border), rings [x, z, ...]: added by `tools/town_map.py`, which also writes `map.webp`. All are optional: without them the box is the edge and the map is
   painted from the loaded tiles.
 
+- arrays `rim` (i2) and `rimAt` (u2): for every tile, in the order of `tiles`, the kerbs of its neighbours within 9 m of it, coded like `kerb` below and in the tile's own coordinates; `rimAt` is the number
+  of points of each tile. A pavement reaches over the border of a tile, and its neighbour may come later. Made by `kerb_rims` in `tools/tiles.py`, also with every packing anew. Without them pavements end at the border.
+
 **hills.bin**: arrays `backHeight` (n x n, coded like `height`), `backColor`. **To pack an older or changed world anew:** `.venv/bin/python tools/tiles.py <world folder>` (seconds; tiles stay as they are).
 Other tools read and write both files with `read_town` and `write_town`.
 
@@ -63,6 +66,8 @@ A house belongs to the tile of the middle of its corners' bounding box, a tree, 
 ## In the game
 - `World` (src/world.ts) keeps its questions `terrain, deck, surface, blocked, inWater, cobbled, street, nearestRoad, inside, level` with absolute coordinates. Where no tile is
   loaded: terrain from `far`, `blocked` true. New: `asphalt(x, z)`, `ready(x, z)`, `tile(x, z)`. `inside` asks for the box, `rideable` for the border too (src/border.ts).
+- Raised pavements: `World.pave` gives every tile that comes a `Pavement` (src/pavement.ts), a second sheet over the grid of heights whose edge is the kerb line itself, and lifts lamps, trees, signs and the like that
+  stand on it. `terrain`, `deck` and `surface` contain it; `surveyed` does not; `raise` and `kerbstep` say how much it is.
 - `Tile` (src/tile.ts) is the unpacked file: typed arrays, `cx`, `cz` (= C), `x0`, `z0` (corner).
 - `Tiles` (src/tiles.ts) fetches (src/tile-worker.ts unpacks), decides what is needed, and hands every tile to the layers:
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { device } from './device';
+import type { Pavement } from './pavement';
 import { Far } from './far';
 import { Pace } from './kit';
 import { textures } from './textures';
@@ -37,7 +38,7 @@ export function away(p: number[], x: number, z: number): number {
 }
 
 /** What is drawn for one tile. */
-interface Square { tile: Tile; paint: Paint | null; patches: { near: THREE.Mesh; far: THREE.Mesh; x: number; z: number }[]; deck: THREE.Mesh | null; rough: boolean;
+interface Square { tile: Tile; paint: Paint | null; patches: { near: THREE.Mesh; far: THREE.Mesh; raised: THREE.Mesh | null; x: number; z: number }[]; deck: THREE.Mesh | null; rough: boolean;
   /** The whole tile in the coarse level. */
   all: THREE.Mesh | null;
   /** The surface of the pumptrack, in the one tile that has it. */
@@ -74,7 +75,8 @@ export class Ground implements Layer {
     for (let r = 0; r < SIDE; r += CELLS) for (let c = 0; c < SIDE; c += CELLS) {
       const a = Math.max(c, c0), b = Math.max(r, r0), w = Math.min(c + CELLS, c1) - a, h = Math.min(r + CELLS, r1) - b; if (w <= 0 || h <= 0) continue;
       const make = (skip: number) => this.mesh(tile, this.patch(tile, a, b, w, h, skip), paint.ground);
-      q.patches.push({ near: make(1), far: make(4), x: tile.x0 + (a + w / 2) * 2, z: tile.z0 + (b + h / 2) * 2 }); yield;
+      const raised = yield* this.raised(tile, a, b, w, h);
+      q.patches.push({ near: make(1), far: make(4), raised: raised && this.mesh(tile, raised, paint.ground), x: tile.x0 + (a + w / 2) * 2, z: tile.z0 + (b + h / 2) * 2 }); yield;
     }
     if (q.patches.length) q.all = this.mesh(tile, this.patch(tile, c0, r0, c1 - c0, r1 - r0, 4), paint.ground);
     if (nearTrack(tile.x0, tile.z0, tile.x0 + TILE, tile.z0 + TILE)) { renderer.initTexture(openPlan()); yield; q.track = [this.mesh(tile, trackGeometry(tile), paint.track)]; yield; for (const m of trackThings(tile)) { const o = this.mesh(tile, m.geometry, m.material as THREE.Material); o.castShadow = m.castShadow; q.track.push(o); } yield; }
@@ -113,7 +115,7 @@ export class Ground implements Layer {
   detach(tile: Tile) {
     const q = this.squares.get(tile); if (!q) return;
     this.squares.delete(tile); this.far.cover(tile, false);
-    for (const m of [...q.patches.flatMap(p => [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : []), ...q.track ?? []]) this.free(m);
+    for (const m of [...q.patches.flatMap(p => p.raised ? [p.near, p.far, p.raised] : [p.near, p.far]), ...(q.deck ? [q.deck] : []), ...(q.all ? [q.all] : []), ...q.track ?? []]) this.free(m);
     if (q.track) closePlan();
     for (const m of Object.values(q.paint!.masks)) { m.value?.dispose(); m.value = null; }
     this.idle.push(q.paint!);
@@ -137,7 +139,7 @@ export class Ground implements Layer {
       const c = c0 + us[i], r = r0 + vs[j], k = (j * n + i) * 3, at = (r + 1) * GRID + c + 1;
       const skirt = i === 0 || j === 0 || i === n - 1 || j === m - 1;
       pos[k] = (c + 0.5) * 2 - TILE / 2;
-      pos[k + 1] = base + H[at] / 100 - (skirt ? 4 : skip > 1 && onSite(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 2 : 0); // from afar the coarse ground stays below the pumptrack
+      pos[k + 1] = base + H[at] / 100 + (skip === 1 && !skirt ? tile.pavement?.corner(at) ?? 0 : 0) - (skirt ? 4 : skip > 1 && onSite(tile.x0 + (c + 0.5) * 2, tile.z0 + (r + 0.5) * 2) ? 2 : 0); // from afar the coarse ground stays below the pumptrack
       pos[k + 2] = (r + 0.5) * 2 - TILE / 2;
       const x = (H[at - 1] - H[at + 1]) / 100, z = (H[at - GRID] - H[at + GRID]) / 100, l = Math.hypot(x, 4, z);
       nor[k] = x / l; nor[k + 1] = 4 / l; nor[k + 2] = z / l;
@@ -181,6 +183,27 @@ export class Ground implements Layer {
     return g;
   }
 
+  /** The pavements beside their kerbs: pieces that end sharply at the kerb, laid on the plain ground of a patch, which goes on below them. */
+  private *raised(tile: Tile, c0: number, r0: number, w: number, h: number): Generator<void, THREE.BufferGeometry | null> {
+    const { pavement: p, height: H } = tile, { base } = this.world.data; if (!p?.any) return null;
+    const pos: number[] = [], nor: number[] = [], index: number[] = [], known = new Map<number, number>(), pace = new Pace();
+    for (let r = r0; r < r0 + h; r++) { for (let c = c0; c < c0 + w; c++) {
+      const k = (r + 1) * GRID + c + 1; if (!p.state[k]) continue;
+      const x0 = (c + 0.5) * 2 - TILE / 2, z0 = (r + 0.5) * 2 - TILE / 2, y = [0, 1, GRID, GRID + 1].map(q => H[k + q] / 100 + p.lift[k + q] / 2000);
+      for (const piece of p.pieces(k)) {
+        const at = piece.map(([x, z]) => {
+          const key = Math.round((x + 200) * 128) * 65536 + Math.round((z + 200) * 128), old = known.get(key); if (old !== undefined) return old;
+          const f = (x - x0) / 2, g = (z - z0) / 2, slope = (e: number) => { const o = (q: number) => H[q + e] / 100 + p.lift[q + e] / 2000 - H[q - e] / 100 - p.lift[q - e] / 2000; return ((o(k) * (1 - f) + o(k + 1) * f) * (1 - g) + (o(k + GRID) * (1 - f) + o(k + GRID + 1) * f) * g) / 4; };
+          const a = -slope(1), b = -slope(GRID), l = Math.hypot(a, 1, b); nor.push(Math.round(a / l * 127), Math.round(127 / l), Math.round(b / l * 127), 0);
+          pos.push(x, base + (f + g < 1 ? y[0] + (y[1] - y[0]) * f + (y[2] - y[0]) * g : y[3] + (y[2] - y[3]) * (1 - f) + (y[1] - y[3]) * (1 - g)), z); known.set(key, pos.length / 3 - 1); return pos.length / 3 - 1;
+        });
+        for (let n = 1; n + 1 < at.length; n++) index.push(at[0], at[n], at[n + 1]);
+      }
+    } yield* pace.rest(); }
+    if (!index.length) return null;
+    const g = new THREE.BufferGeometry(); g.setIndex(index); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Int8BufferAttribute(nor, 4, true)); return g;
+  }
+
   /** Cuts a triangle at the borders of the tiles and calls back with the convex pieces; heights stay in its plane. */
   private share(v: number[][], piece: (i: number, j: number, corners: number[][]) => void) {
     const [a, b, c] = v, min = (k: number) => Math.floor(Math.min(a[k], b[k], c[k]) / TILE), max = (k: number) => Math.floor(Math.max(a[k], b[k], c[k]) / TILE), i0 = min(0), i1 = max(0), j0 = min(2), j1 = max(2);
@@ -206,13 +229,13 @@ export class Ground implements Layer {
       const [, , dx, dz] = d.o, ring = [...d.ring, d.ring[0], d.ring[1]];
       const rim = (x: number, z: number) => away(ring, x, z) < 0.05 && ![...d.open, ...d.seam ?? []].some(l => away(l, x, z) < 0.3);
       // On land the terrain is kept 3 cm lower; the last edge of the deck goes down to it, so that no step shows.
-      const height = (x: number, z: number, end: boolean) => { const y = world.level(d, x, z); if (end && !world.ready(x, z)) q.rough = true; return end ? Math.min(y, Math.max(y - 0.08, world.terrain(x, z) + 0.004)) : y; };
+      const height = (x: number, z: number, end: boolean) => { const y = world.level(d, x, z); if (end && !world.ready(x, z)) q.rough = true; return end ? Math.min(y, Math.max(y - 0.08, world.terrain(x, z) - world.raise(x, z) + 0.004)) : y; };
       for (const [kind, t] of d.top) for (let i = 0; i < t.length; i += 6) {
         if (Math.min(t[i], t[i + 2], t[i + 4]) > x1 || Math.max(t[i], t[i + 2], t[i + 4]) < tile.x0 || Math.min(t[i + 1], t[i + 3], t[i + 5]) > z1 || Math.max(t[i + 1], t[i + 3], t[i + 5]) < tile.z0) continue;
         const mx = (t[i] + t[i + 2] + t[i + 4]) / 3, mz = (t[i + 1] + t[i + 3] + t[i + 5]) / 3;
         const along = (world.level(d, mx + dx * 0.05, mz + dz * 0.05) - world.level(d, mx - dx * 0.05, mz - dz * 0.05)) * 10;
         n.set(-along * dx - d.x * dz, 1, -along * dz + d.x * dx).normalize();
-        const add = (...v: number[][]) => this.share(v, (i, j, p) => { if (i === tile.i && j === tile.j) this.fan(f, tile.cx, tile.cz, p, n, kind); });
+        const add = (...v: number[][]) => this.share(v, (i, j, p) => { if (i !== tile.i || j !== tile.j) return; if (tile.decking) this.stepped(tile.decking, f, tile, p, n, kind); else this.fan(f, tile.cx, tile.cz, p, n, kind); });
         const c = [0, 2, 4].map(k => { const x = t[i + k], z = t[i + k + 1], end = rim(x, z); return { x, z, end, v: [x, height(x, z, end), z] }; });
         add(c[0].v, c[1].v, c[2].v);
         // Between two of its points the edge can still hang over the ground: a flap of the same surface closes the gap.
@@ -229,6 +252,15 @@ export class Ground implements Layer {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(f.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(f.nor, 3)); g.setAttribute('kind', new THREE.Float32BufferAttribute(f.kind, 1));
     q.deck = this.mesh(tile, g, q.paint!.deck);
+  }
+
+  /** A piece of a deck with the pavement on it raised. */
+  private stepped(on: Pavement, f: Faces, { cx, cz }: Tile, v: number[][], n: THREE.Vector3, kind: number) {
+    const flat = v.map(p => [p[0] - cx, p[2] - cz] as Point); let area = 0; flat.forEach((p, i) => { const q = flat[(i + 1) % flat.length]; area += p[0] * q[1] - q[0] * p[1]; });
+    if (Math.abs(area) < 1e-4) { const mean = (e: 0 | 1) => flat.reduce((s, p) => s + p[e], 0) / flat.length, high = on.raise(mean(0), mean(1)) > 0; this.fan(f, cx, cz, v.map((p, i) => [p[0], p[1] + (high ? on.sheet(...flat[i]) : 0), p[2]]), n, kind); return; } // an upright flap, whose ends may lie on a kerb
+    let i = 1; for (let k = 1, most = 0; k + 1 < v.length; k++) { const a = Math.abs((flat[k][0] - flat[0][0]) * (flat[k + 1][1] - flat[0][1]) - (flat[k][1] - flat[0][1]) * (flat[k + 1][0] - flat[0][0])); if (a > most) { most = a; i = k; } }
+    const [a, b, c] = [v[0], v[i], v[i + 1]], ux = b[0] - a[0], uz = b[2] - a[2], wx = c[0] - a[0], wz = c[2] - a[2], det = ux * wz - uz * wx;
+    for (const { p, high } of on.split(flat)) this.fan(f, cx, cz, p.map(([x, z]) => { const X = x + cx - a[0], Z = z + cz - a[2], s = (X * wz - Z * wx) / det, t = (ux * Z - uz * X) / det; return [x + cx, a[1] + (b[1] - a[1]) * s + (c[1] - a[1]) * t + (high ? on.sheet(x, z) : 0), z + cz]; }), n, kind);
   }
 
   private fan(f: Faces, cx: number, cz: number, p: number[][], n: THREE.Vector3, kind: number) {
@@ -387,7 +419,7 @@ export class Ground implements Layer {
     this.time.value += dt; this.far.update(camera, dt);
     for (const q of this.squares.values()) {
       let some = false;
-      for (const c of q.patches) { const near = Math.hypot(c.x - camera.x, c.z - camera.z) < NEAR; c.near.visible = near; c.far.visible = !near; some ||= near; }
+      for (const c of q.patches) { const near = Math.hypot(c.x - camera.x, c.z - camera.z) < NEAR; c.near.visible = near; if (c.raised) c.raised.visible = near; c.far.visible = !near; some ||= near; }
       // A tile that is far as a whole is drawn at once: with a town of tiles the number of draw calls decides the frame time.
       if (q.all) { q.all.visible = !some; if (!some) for (const c of q.patches) c.far.visible = false; }
     }

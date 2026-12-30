@@ -12,7 +12,7 @@ import { type Season, current, onSeason } from './season';
 import type { World } from './world';
 
 export interface Controls { pedal: number; brake: number; steer: number; sprint: boolean; hop: boolean; /** Pad of the right thumb, in the air: up 1, down -1. */ climb?: number; /** Braking in the air does not sink, there is the pad for it. */ level?: boolean; /** The key of the jump is held down. */ hold?: boolean }
-export type BikeEvent = 'splash' | 'crash' | 'land' | 'edge' | 'wait';
+export type BikeEvent = 'splash' | 'crash' | 'land' | 'kerb' | 'edge' | 'wait';
 
 const GRAVITY = 12;
 /** m/s² at which the bike slows down before the border: from full speed about 25 m. */
@@ -47,6 +47,8 @@ export class Bike implements Body {
   shake = 0; swing = 1;
   /** On stairs: how far the wheels lift the bike from its smooth way over the steps, in metres, and tip it. */
   jolt = 0; private tip = 0;
+  /** Kerbs: how much higher the pavement is below the front and the rear wheel, seconds since one of them rolled over an edge, and the knock it got. */
+  private high = [0, 0]; private edge = 9; private knock = 0;
   private readonly beyond = { x: 0, z: 0 };
   readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4);
 
@@ -178,12 +180,13 @@ export class Bike implements Body {
     const s = Math.sin(this.heading), k = Math.cos(this.heading);
     const track = onSite(p.x, p.z);
     const slope = this.airborne ? 0 : track ? THREE.MathUtils.clamp(this.rests(p.x, p.z)[1], -1.4, 1.4) : THREE.MathUtils.clamp((w.surface(p.x + s * 0.7, p.z + k * 0.7, p.y) - w.surface(p.x - s * 0.7, p.z - k * 0.7, p.y)) / 1.4, -0.6, 0.6);
+    const kerb = this.airborne || track ? 0 : this.kerb(dt);
     const steps = this.airborne ? null : stair(p.x, p.z, p.y) ?? quayStair(p.x, p.z, p.y);
     this.pedalling = c.pedal > 0.05;
     if (!this.airborne) {
       const top = c.sprint ? 12.5 : 8.2, push = c.sprint ? 5.2 : 3.4;
       if (this.pedalling && this.speed < top) this.speed += c.pedal * push * Math.max(0.12, 1 - Math.max(0, this.speed) / (top * 1.08)) * dt;
-      this.speed -= (track ? THREE.MathUtils.clamp(slope, -0.6, 0.6) : slope) * 6.2 * dt;
+      this.speed -= (track ? THREE.MathUtils.clamp(slope, -0.6, 0.6) : slope - kerb) * 6.2 * dt; // a kerb is a knock, not a hill
       this.speed -= (0.12 + 0.0035 * this.speed * Math.abs(this.speed)) * Math.sign(this.speed) * dt * (track ? 0.8 : 1.4); // who rides waves pumps with arms and legs
       if (this.pedalling && this.speed < 1.8) this.speed += (1.8 - this.speed) * dt * 3; // always makes it up the hill
       if (c.brake > 0.05) this.speed = this.speed > 0.15 ? Math.max(0, this.speed - c.brake * 9 * dt) : Math.max(-1.6, this.speed - 2 * dt);
@@ -241,13 +244,13 @@ export class Bike implements Body {
       else p.y += (h - p.y) * Math.min(1, dt * 22 + this.inside * 1.5); // whoever comes from outside still lags behind the slope a little
       this.climb = climb;
     } else if (p.y - h > 0.22) { this.airborne = true; this.airTime = 0; this.rise = Math.min(3, Math.max(0, -slope) * 0 + slope * this.speed); }
-    else p.y += (h - p.y) * Math.min(1, dt * (steps ? 50 : 22));
+    else p.y += (h - p.y) * Math.min(1, dt * (steps ? 50 : 22 + (this.edge < 0.5 ? 2 * Math.abs(this.speed) : 0)));
     if (w.inWater(p.x, p.z) && p.y - w.terrain(p.x, p.z) < 0.25 && w.deck(p.x, p.z, p.y + 0.5) === null) this.onEvent('splash', 1);
 
     let lean = THREE.MathUtils.clamp(-turn * this.speed * 0.085, -0.55, 0.55);
     if (across) lean += (Math.atan(across) - lean) * 0.85 * THREE.MathUtils.smoothstep(Math.abs(this.speed), 0.3, 3); // on a bank the bike stands on its slope
     this.lean += (lean - this.lean) * Math.min(1, dt * 8);
-    this.pitch += ((this.airborne ? -0.12 : -Math.atan(slope)) - this.pitch) * Math.min(1, dt * 12);
+    this.pitch += ((this.airborne ? -0.12 : -Math.atan(slope - kerb)) - this.pitch) * Math.min(1, dt * 12);
     this.roll += this.speed * dt / WHEEL;
     if (!this.bare) this.steps(dt);
     if (this.pedalling) this.crank += Math.max(3, Math.min(9.5, this.speed * 1.05)) * dt;
@@ -262,14 +265,28 @@ export class Bike implements Body {
     return [b - REAR * slope, slope];
   }
 
+  /** Notes when a wheel rolls over a kerb. Returns the part of the slope below the bike that is only the step. */
+  private kerb(dt: number): number {
+    const w = this.world, { x, y, z } = this.position, s = Math.sin(this.heading), k = Math.cos(this.heading), v = Math.abs(this.speed), step = (f: number) => w.kerbstep(x + s * f, z + k * f, y); this.edge += dt; this.knock *= Math.exp(-11 * dt);
+    [FRONT, REAR].forEach((f, i) => {
+      const h = step(f), up = h - this.high[i]; this.high[i] = h; if (Math.abs(up) < 0.012 + 0.05 * v * dt || v < 0.05) return; // a ramp is no edge
+      this.edge = 0; this.knock = Math.min(1, Math.abs(up) * 10) * Math.min(1, v / 9) * (up > 0 ? 1 : 0.6);
+      if (up > 0 && !i) this.speed *= 1 - Math.min(0.12, up * 1.2); // the front wheel has to climb
+      this.onEvent('kerb', Math.abs(up) * 10 * (0.25 + v * 0.13));
+    });
+    if (Math.abs(this.high[0] - this.high[1]) > 0.01) this.edge = Math.min(this.edge, 0.4); // at walking pace it takes a while until the rear wheel follows
+    return (step(0.7) - step(-0.7)) / 1.4;
+  }
+
   /** Stands the drawn bike with both wheels on the steps of a flight; seen from the saddle much softer. */
   private steps(dt: number) {
     const { x, y, z } = this.position, s = Math.sin(this.heading), k = Math.cos(this.heading), w = this.world, at = (f: number) => tread(x + s * f, z + k * f, y, WHEEL);
-    const front = this.airborne ? null : at(FRONT), rear = this.airborne ? null : at(REAR), ease = Math.min(1, dt * (this.first ? 7 : 28)); let lift = 0, tip = 0;
-    if (front !== null || rear !== null) {
+    const kerb = !this.airborne && this.edge < 0.5, front = this.airborne ? null : at(FRONT), rear = this.airborne ? null : at(REAR), ease = Math.min(1, dt * (this.first ? 7 : kerb ? 28 + 8 * Math.abs(this.speed) : 28)); let lift = 0, tip = 0;
+    if (front !== null || rear !== null || kerb) {
       const a = front ?? w.surface(x + s * FRONT, z + k * FRONT, y), b = rear ?? w.surface(x + s * REAR, z + k * REAR, y), rise = (a - b) / (FRONT - REAR);
       lift = b - REAR * rise - y; tip = -Math.atan(rise) - this.pitch;
     }
+    if (kerb) lift += 0.035 * this.knock * Math.max(0, Math.sin(this.edge * 24));
     this.jolt += (lift - this.jolt) * ease; this.tip += (tip - this.tip) * ease;
   }
 

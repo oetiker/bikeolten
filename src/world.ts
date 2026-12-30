@@ -8,7 +8,8 @@ import { WADE, bath, bathFloor, guardBath } from './badi-plan';
 import { guardHall, hallFloor, moveFootway } from './stadthalle-plan';
 import { guardZementi } from './zementi-plan';
 import { guardGardens } from './gardens-plan';
-import { guardTrack, moveFind, trackFloor } from './pumptrack-plan';
+import { Pavement, raiseThings } from './pavement';
+import { guardTrack, moveFind, onSite as onTrack, trackFloor } from './pumptrack-plan';
 import { TILE, type Tile } from './tile';
 import type { Arrays, TownFile } from './tile-worker';
 import type { Mouth } from './mouths';
@@ -194,7 +195,32 @@ export class World {
   exists(x: number, z: number): boolean { const k = this.place(x, z); return k >= 0 && this.known[k] === 1; }
   /** Whether nothing is missing there: the tile is unpacked, or there is none at all. */
   ready(x: number, z: number): boolean { const k = this.place(x, z); return k < 0 || this.known[k] === 0 || this.grid[k] !== undefined; }
-  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardZementi(t, this.data.base); guardGardens(t); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); }
+  put(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = t; this.loaded.add(t); guard(t); guardStatue(t); guardStation(t, this); guardBath(t, this.data.base); guardTrack(t, this.data.base, this.surveyed); guardHall(t, this.data.base, this.surveyed); guardZementi(t, this.data.base); guardGardens(t); guardFurniture(t, this.data.roads); openForecourts(t); bridgeTile(t, this.surveyed); this.pave(t); }
+  /** First point of the kerbs around each tile in `rim`, by the tile. */
+  private rims?: Map<string, [from: number, to: number]>;
+  /** Raises the pavements of a tile, and what stands on them. */
+  private pave(t: Tile) {
+    if (t.pavement) return; const { bores, surveyed } = this, { base, decks } = this.data, { cx, cz } = t, rim = this.array('rim') as Int16Array | undefined, count = this.array('rimAt');
+    if (!this.rims) { this.rims = new Map(); let at = 0; if (rim && count) this.data.tiles.forEach(([i, j], n) => this.rims!.set(i + ',' + j, [at, at += count[n]])); }
+    const own = this.rims.get(t.i + ',' + t.j), beside = own && rim ? rim.subarray(own[0] * 4, own[1] * 4) : null;
+    const lies = (x: number, z: number, y: number) => Math.abs(surveyed(cx + x, cz + z) - base - y) < 0.35;
+    // Streets behind a pavement (a kerb is nearer than they are, but none is on their side), where another floor counts, and around the portals of tunnels, where the ground is cut away.
+    const flat = (a: number, b: number, near: number) => { const x = cx + a, z = cz + b; return near > 1 && this.asphalt(x, z) || (bankLevel(x, z, surveyed) ?? bathFloor(x, z) ?? trackFloor(x, z) ?? hallFloor(x, z)) !== null || onTrack(x, z) || bores.touches(x - 3, z - 3, x + 3, z + 3) && (bores.ground(x, z) !== null || bores.trim([[x - 3, z - 3], [x - 3, z + 4], [x + 4, z - 3]]) !== null); };
+    t.pavement = new Pavement(t.kerb, beside, lies, flat);
+    const close = decks.filter(d => { let near = false; for (let i = 0; i < d.ring.length && !near; i += 2) near = Math.abs(d.ring[i] - cx) < TILE && Math.abs(d.ring[i + 1] - cz) < TILE; return near; });
+    const deck = (x: number, z: number, y: number) => close.some(d => Math.abs(this.level(d, cx + x, cz + z) - base - y) < 0.35 && within(d.ring, cx + x, cz + z));
+    if (close.length) { let any = false; const p = new Pavement(t.kerb, beside, (x, z, y) => { const on = deck(x, z, y); any ||= on; return on || lies(x, z, y); }, () => false); if (any) t.decking = p; }
+    raiseThings(t, base, (x, z, y) => Math.abs(surveyed(x, z) - y) < 0.35 ? this.raise(x, z) : t.decking?.raise(x - cx, z - cz) ?? 0);
+  }
+  /** How far the pavement lies above the surveyed ground at a point; 0 on streets and wherever nothing is raised. */
+  raise(x: number, z: number): number { const t = this.tile(x, z); return t?.pavement?.raise(x - t.cx, z - t.cz) ?? 0; }
+
+  /** The same for whoever stands there at height y, on the ground or on a bridge. */
+  kerbstep(x: number, z: number, y: number): number {
+    const t = this.tile(x, z); if (!t?.pavement) return 0; const d = t.decking ? this.deck(x, z, y + 1.2) : null;
+    return d !== null && d > this.terrain(x, z) ? t.decking!.raise(x - t.cx, z - t.cz) : t.pavement.raise(x - t.cx, z - t.cz);
+  }
+
   drop(t: Tile) { this.grid[(t.j - this.gj) * this.gw + t.i - this.gi] = undefined; this.loaded.delete(t); }
 
   /** Between the samples of a tile, also a little beside it: the grid has a rim. */
@@ -204,7 +230,7 @@ export class World {
   }
 
   terrain(x: number, z: number): number {
-    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? bathFloor(x, z) ?? trackFloor(x, z) ?? hallFloor(x, z) ?? this.surveyed(x, z);
+    return this.bores.ground(x, z) ?? bankLevel(x, z, this.surveyed) ?? bathFloor(x, z) ?? trackFloor(x, z) ?? hallFloor(x, z) ?? this.surveyed(x, z) + this.raise(x, z);
   }
   /** The ground between the surveyed heights, without what is corrected at tunnels and at the Alte Brücke. */
   surveyed = (x: number, z: number): number => {
@@ -264,7 +290,7 @@ export class World {
     }
     if (plates) for (const d of plates) {
       const h = this.level(d, x, z);
-      if (h <= limit && (best === null || h > best) && within(d.ring, x, z)) best = h;
+      if (h <= limit && (best === null || h > best - 0.1) && within(d.ring, x, z)) { const t = this.tile(x, z), top = h + (t?.decking?.raise(x - t.cx, z - t.cz) ?? 0); if (best === null || top > best) best = top; }
     }
     const school = terrace(x, z, limit); if (school !== null && (best === null || school > best)) best = school;
     const quay = quayFloor(x, z, limit, this.surveyed); if (quay !== null && (best === null || quay > best)) best = quay;

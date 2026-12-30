@@ -207,7 +207,7 @@ async function main() {
   bike.onEvent = (e, strength) => {
     if (e === 'splash' && badi.dive(bike)) { sound.splash(); sound.bump(3); }
     else if (e === 'splash') { sound.splash(); ui.toast('Platsch!', 'Die Aare ist erfrischend. Zurück auf die Strasse.', 2.5); put(bike.position.x, bike.position.z); }
-    else if (e === 'crash') sound.bump(strength);
+    else if (e === 'crash' || e === 'kerb') sound.bump(strength);
     else if (e === 'land') { sound.bump(strength * 0.7); if (bike.airTime > 1) ui.toast('Hopp!', `${bike.airTime.toFixed(1).replace('.', ',')} Sekunden in der Luft`, 1.8); }
     else if (e === 'wait') { if (edge <= 0) { edge = 5; ui.toast('Die Gegend wird nachgeladen', 'Gleich geht es weiter.', 2.5); } }
     else if (edge <= 0) { edge = 5; ui.toast('Hier ist die Gemeindegrenze', 'Bitte wenden, hinter dir gibt es noch viel zu entdecken.', 3.5); }

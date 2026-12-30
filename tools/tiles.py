@@ -140,6 +140,36 @@ def read_town(folder):
     return head, arrays
 
 
+RIM = 9  # metres: as far as a kerb lifts the ground of the tile next door, and one cell more
+
+
+def kerb_rims(folder, tiles):
+    """For every tile the kerbs of its neighbours within RIM metres, in its own coordinates and coded like `kerb` (without the points that are there
+    for the angle only): `rim` with all of them in the order of `tiles`, `rimAt` with the number of points of each. src/pavement.ts needs them,
+    because a tile may be drawn before its neighbours are there."""
+    lines = {}
+    for i, j in tiles:
+        k = unpack(os.path.join(folder, "t", f"{i}_{j}.bin"))[1]["kerb"].reshape(-1, 4).astype(int)
+        starts, only = k[:, 3] // 1000 & 1 == 1, k[:, 3] >= 2000
+        a = np.flatnonzero(~starts[1:] & ~only[1:] & ~only[:-1])
+        middle = [TILE * 32 * i + TILE * 16, TILE * 32 * j + TILE * 16, 0, 0]
+        k[:, 3] %= 1000
+        lines[i, j] = k[a] + middle, k[a + 1] + middle
+    rims, counts = [], []
+    for i, j in tiles:
+        middle, reach, points = np.array([TILE * 32 * i + TILE * 16, TILE * 32 * j + TILE * 16, 0, 0]), (TILE // 2 + RIM) * 32, []
+        for key in ((i + a, j + b) for a in (-1, 0, 1) for b in (-1, 0, 1) if (a or b) and (i + a, j + b) in lines):
+            p, q = (e - middle for e in lines[key])
+            near = (np.minimum(p, q)[:, :2] < reach).all(1) & (np.maximum(p, q)[:, :2] > -reach).all(1)
+            for a, b in zip(p[near].tolist(), q[near].tolist()):
+                if not points or points[-1] != a:
+                    points.append([*a[:3], a[3] + 1000])
+                points.append(b)
+        rims += points
+        counts.append(len(points))
+    return dict(rim=np.array(rims, int).reshape(-1, 4).astype(np.uint16).view(np.int16).ravel(), rimAt=np.array(counts, np.uint16))
+
+
 BESIDE = 45  # metres: as far as the fronts look at the walls and the ground around them
 
 
@@ -331,7 +361,7 @@ def write(out, head, *, height, solid, masks, aerial, buildings, owner, walls, w
     first = first_tiles(out, tiles)
     town = write_town(out, {**head, "core": core, "tile": TILE, "tiles": tiles, "first": first, "houses": n,
                             "far": dict(x0=fx, z0=fz, cols=far.shape[1], rows=far.shape[0], step=FAR)},
-                      {**arrays, "farHeight": far.round().astype(np.uint16)})
+                      {**arrays, **kerb_rims(out, tiles), "farHeight": far.round().astype(np.uint16)})
     from far import write_far  # it needs pack() from here
     write_far(out)
 
@@ -355,6 +385,7 @@ if __name__ == "__main__":
     old = os.path.getsize(os.path.join(folder, "town.bin"))
     head, arrays = read_town(folder)
     head["first"] = first_tiles(folder, head["tiles"])
+    arrays.update(kerb_rims(folder, head["tiles"]))
     size = write_town(folder, head, arrays)
     again, back = read_town(folder)
     if again != head or any(not np.array_equal(back[k], v) for k, v in arrays.items()):

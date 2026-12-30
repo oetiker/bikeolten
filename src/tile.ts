@@ -1,4 +1,5 @@
 /** One square of the town as it comes from public/world/t; the format is described in docs/tiles.md. */
+import type { Pavement } from './pavement';
 import type { Look } from './world';
 
 export const TILE = 256;
@@ -33,6 +34,8 @@ export interface Tile {
   roofPos: Int16Array<ArrayBuffer>; roofId: Uint16Array<ArrayBuffer>;
   trees: Int16Array<ArrayBuffer>; treeKind: Uint8Array<ArrayBuffer>;
   kerb: Int16Array<ArrayBuffer>;
+  /** The raised pavements on the ground and, where there are any, on the decks of bridges: made when the tile comes to the world. */
+  pavement?: Pavement; decking?: Pavement;
 }
 
 /** A part of the picture that comes and goes with the tiles. */

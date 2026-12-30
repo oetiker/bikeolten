@@ -188,7 +188,7 @@ export class Street implements Layer {
 
   private *markings(tile: Tile, s: Strips, pace: Pace): Generator<void> {
     const { world } = this, white = paint(0xe4e4de), yellow = paint(0xf0b400), own = number(tile);
-    const at = (x: number, z: number, y: number) => [x, world.surface(x, z, y + 0.5) + 0.035, z];
+    const at = (x: number, z: number, y: number) => [x, world.surface(x, z, y + 0.5) - world.kerbstep(x, z, y) + 0.035, z]; // where the survey disagrees with a line it runs below the pavement, not over the kerb
     /** Where a dash has its corners. */
     const corners = (q: number[], shift: number, len: number, half: number) => {
       const [x, , z, dx, dz] = q, cx = x - dz * shift, cz = z + dx * shift, c = (a: number, b: number) => [cx + dx * a - dz * b, cz + dz * a + dx * b];
