@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type Field, KIND, type Look, type Vec, blend, bone, cast, carve, corners, dress, egg, join, melt, mirror, noise, place, sweep, turned } from './sculpt';
+import { type Field, KIND, type Look, type Vec, blend, bone, carve, casting, corners, dress, egg, join, melt, mirror, noise, place, sweep, turned } from './sculpt';
 
 /**
  * Hands round the grips, brake levers and bell. Everything is built in the frame of the left hand: origin on the axis of the
@@ -58,7 +58,7 @@ function follow(c: Chain, pose: Vec[], s: number, p: THREE.Vector3, n: THREE.Vec
   p.copy(out).multiplyScalar(1 / total); n.copy(turn).normalize();
 }
 
-function hand(cell: number): THREE.BufferGeometry {
+function* hand(cell: number): Generator<void, THREE.BufferGeometry> {
   const four = FINGERS.slice(0, 4), wrist = [-0.012, -0.004, 0.005, 0.012];
   const bones = FINGERS.map(({ rest, r }): Field => { const parts = rest.slice(1).map((v, i) => bone(rest[i], r[i], v, r[i + 1])); return (x, y, z) => { let d = 1; for (const p of parts) d = Math.min(d, p(x, y, z)); return d; }; });
   // Back of the hand: one bone to each knuckle, the ball of the thumb and the heel of the hand below.
@@ -76,7 +76,7 @@ function hand(cell: number): THREE.BufferGeometry {
     return carve(d, Math.sqrt(y * y + z * z) - GRIP.radius, 0.002); // pressed against the grip
   };
   const red = new THREE.Color(0xc06a52), pale = new THREE.Color(0xe9b79d), nailTip = new THREE.Color(0xf0dccb);
-  const g = cast(field, [-0.068, -0.044, -0.158], [0.048, 0.052, 0.05], cell, { color: SKIN, rough: 0.56, kind: KIND.skin, amount: 0 }, (x, y, z, color, f) => {
+  const g = yield* casting(field, [-0.068, -0.044, -0.158], [0.048, 0.052, 0.05], cell, { color: SKIN, rough: 0.56, kind: KIND.skin, amount: 0 }, (x, y, z, color, f) => {
     let best = Infinity, which = 0, hit = along(FINGERS[0], x, y, z);
     FINGERS.forEach((c, i) => { const a = along(c, x, y, z); if (a.d < best) { best = a.d; which = i; hit = a; } });
     const { s, joint, length } = hit, onFinger = s > -0.004 ? 1 - THREE.MathUtils.smoothstep(best, 0.001, 0.004) : 0;
@@ -90,6 +90,7 @@ function hand(cell: number): THREE.BufferGeometry {
     const dir = V(tip).sub(V(last)).normalize(), rel = new THREE.Vector3(x, y, z).sub(mid), run = rel.dot(dir), up = rel.addScaledVector(dir, -run).setX(0).dot(new THREE.Vector3(0, mid.y, mid.z).normalize());
     if (up > c.r[c.r.length - 1] * 0.55 && wide < 0.0056 && run > -0.0055 && run < 0.0085) { color.lerp(run > 0.006 ? nailTip : pale, 0.75); f[0] = 0.28; f[3] = 0; }
   }, 0.012);
+  yield;
   return morph(g, (p, n, pose) => {
     let best = Infinity, which = 0, s = 0;
     FINGERS.forEach((c, i) => { const a = along(c, p.x, p.y, p.z); if (a.d < best) { best = a.d; which = i; s = a.s; } });
@@ -128,7 +129,7 @@ function settle(g: THREE.BufferGeometry, right: boolean) {
 }
 
 /** Hands, levers and the thumb lever of the bell as one mesh, in the frame of the bike with the handlebar straight. */
-export function buildHands(cell = 0.0024): THREE.BufferGeometry {
+export function* buildHands(cell = 0.0024): Generator<void, THREE.BufferGeometry> {
   const alloy: Look = { color: 0xb9bdc1, rough: 0.3, metal: 0.95 }, black: Look = { color: 0x17181a, rough: 0.5 };
   const lever = () => {
     // The blade swings around a pin near the inner end of the grip.
@@ -139,8 +140,8 @@ export function buildHands(cell = 0.0024): THREE.BufferGeometry {
   };
   const tab = morph(join(sweep([[-0.104, 0.017, 0.016], [-0.094, 0.02, 0.013], [-0.085, 0.021, 0.01]], 0.0032, black, { sides: 8, flat: 0.6, up: [0, 1, 0] })),
     (p, _, pose) => { if (pose) p.z += 0.006 * THREE.MathUtils.smoothstep(p.x, -0.104, -0.088); });
-  const one = hand(cell), copy = (g: THREE.BufferGeometry) => { const c = g.clone(); c.morphTargetsRelative = true; return c; };
-  const other = copy(one);
+  const one = yield* hand(cell), copy = (g: THREE.BufferGeometry) => { const c = g.clone(); c.morphTargetsRelative = true; return c; };
+  yield; const other = copy(one);
   const parts = [settle(one, false), settle(other, true), settle(lever(), false), settle(lever(), true), settle(tab, false)], all = join(...parts);
   all.userData.first = parts.map((_, i) => parts.slice(0, i).reduce((n, g) => n + corners(g), 0)); return all; // left hand, right hand, then what belongs to the bar
 }

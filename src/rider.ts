@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SKIN } from './hands';
-import { type Field, KIND, type Look, type Vec, ball, blend, bone, both, carve, cast, corners, dress, egg, join, melt, noise, pad, place, sweep, turned } from './sculpt';
+import { type Field, KIND, type Look, type Vec, ball, blend, bone, both, carve, cast, casting, corners, dress, egg, join, melt, noise, pad, place, sweep, turned } from './sculpt';
 
 /** Joints of the seated rider in the frame of the bike. */
 export const HIP: Vec = [0.088, 1.015, -0.215], SHOULDER: Vec = [0.17, 1.43, -0.045], NECK: Vec = [0, 1.458, -0.045];
@@ -34,13 +34,13 @@ export function buildScarf(): THREE.BufferGeometry {
 }
 
 /** Jacket, trousers' seat and backpack: everything that moves with the trunk. */
-export function buildTrunk(): THREE.BufferGeometry {
-  const jacket = cast((x, y, z) => carve(torso(x, y, z), bone([0, 1.5, -0.045], 0.05, [0, 1.56, -0.01], 0.054)(x, y, z), 0.008), [-0.27, 0.92, -0.42], [0.27, 1.57, 0.12], 0.013, { color: JACKET, rough: 0.72, kind: KIND.cloth }, (x, y, z, c, f) => {
+export function* buildTrunk(): Generator<void, THREE.BufferGeometry> {
+  const jacket = yield* casting((x, y, z) => carve(torso(x, y, z), bone([0, 1.5, -0.045], 0.05, [0, 1.56, -0.01], 0.054)(x, y, z), 0.008), [-0.27, 0.92, -0.42], [0.27, 1.57, 0.12], 0.013, { color: JACKET, rough: 0.72, kind: KIND.cloth }, (x, y, z, c, f) => {
     f[1] = z > -0.1 + (y - 1.3) * 0.37 ? x * 10 : (Math.abs(x) - 0.1) * 10; // zip ahead, two seams behind
     if (y < 1.012 + (z + 0.2) * 0.3) c.setHex(CUFF);
   }, 0.05);
   const hips = blend(0.05, egg([0.072, 1.0, -0.262], [0.092, 0.088, 0.105]), egg([-0.072, 1.0, -0.262], [0.092, 0.088, 0.105]), egg([0, 1.045, -0.21], [0.142, 0.08, 0.11], LEAN), both(bone([0.086, 1.012, -0.215], 0.084, [0.09, 1.01, -0.17], 0.08)));
-  const seat = cast((x, y, z) => hips(x, y, z) + 0.006 * noise(x * 22, y * 30, z * 22), [-0.2, 0.88, -0.4], [0.2, 1.15, -0.04], 0.013, { color: TROUSERS, rough: 0.86, kind: KIND.cloth, amount: 0.7 }, (x, _y, _z, _c, f) => { f[1] = x * 10; }, 0.04);
+  const seat = yield* casting((x, y, z) => hips(x, y, z) + 0.006 * noise(x * 22, y * 30, z * 22), [-0.2, 0.88, -0.4], [0.2, 1.15, -0.04], 0.013, { color: TROUSERS, rough: 0.86, kind: KIND.cloth, amount: 0.7 }, (x, _y, _z, _c, f) => { f[1] = x * 10; }, 0.04);
   // Backpack with a rolled top, hanging from two straps that follow the jacket.
   const lean = LEAN - 0.06, at = (y: number, z: number): Vec => [0, 1.26 + y * Math.cos(lean) - z * Math.sin(lean), -0.325 + y * Math.sin(lean) + z * Math.cos(lean)];
   const main = blend(0.05, pad(at(-0.01, 0), [0.142, 0.2, 0.078], 0.055, lean), egg(at(-0.09, -0.035), [0.132, 0.12, 0.08], lean)), roll = bone([-0.105, ...at(0.215, 0.0).slice(1)] as Vec, 0.03, [0.105, ...at(0.215, 0.0).slice(1)] as Vec, 0.03);
@@ -50,13 +50,13 @@ export function buildTrunk(): THREE.BufferGeometry {
     return d + 0.012 * noise(x * 9, y * 16, z * 9 + 4) + 0.006 * noise(x * 24 + y * 9, y * 32, z * 24);
   };
   const lo: Vec = [-0.19, 0.98, -0.52], hi: Vec = [0.19, 1.56, -0.13];
-  const bag = cast(pack, lo, hi, 0.0115, { color: PACK, rough: 0.66, kind: KIND.cloth, amount: 0.8 }, (x, _y, _z, _c, f) => { f[1] = (Math.abs(x) - 0.128) * 10; }, 0.035);
+  const bag = yield* casting(pack, lo, hi, 0.0115, { color: PACK, rough: 0.66, kind: KIND.cloth, amount: 0.8 }, (x, _y, _z, _c, f) => { f[1] = (Math.abs(x) - 0.128) * 10; }, 0.035);
   // Webbing lies on the cloth: the same shape a little larger, cut to bands.
   const web: Look = { color: 0x1d1f22, rough: 0.8, kind: KIND.cloth, amount: 0.15 }, free = (_x: number, _y: number, _z: number, _c: THREE.Color, f: number[]) => { f[1] = 1; };
-  const bands = cast((x, y, z) => Math.max(pack(x, y, z) - 0.004, Math.abs(Math.abs(x) - 0.072) - 0.011, z + 0.26 - (y - 1.26) * 0.3), lo, hi, 0.0075, web, free, 0.01);
-  const shine = cast((x, y, z) => Math.max(pouch(x, y, z) - 0.006, Math.abs(y - 1.2 + (z + 0.4) * 0.1) - 0.009, z + 0.36), lo, hi, 0.006, { color: 0xd9dcda, rough: 0.3 }, undefined, 0.004);
+  const bands = yield* casting((x, y, z) => Math.max(pack(x, y, z) - 0.004, Math.abs(Math.abs(x) - 0.072) - 0.011, z + 0.26 - (y - 1.26) * 0.3), lo, hi, 0.0075, web, free, 0.01);
+  const shine = yield* casting((x, y, z) => Math.max(pouch(x, y, z) - 0.006, Math.abs(y - 1.2 + (z + 0.4) * 0.1) - 0.009, z + 0.36), lo, hi, 0.006, { color: 0xd9dcda, rough: 0.3 }, undefined, 0.004);
   const buckles = [1, -1].map(s => dress(place(new THREE.BoxGeometry(0.03, 0.026, 0.01), [s * 0.072, ...at(0.135, -0.088).slice(1)] as Vec, [lean, 0, 0]), { color: 0x101112, rough: 0.35 }));
-  const strap = cast((x, y, z) => {
+  const strap = yield* casting((x, y, z) => {
     const a = Math.abs(x), front = z - (-0.09 + (y - 1.3) * 0.37), mid = 0.098 + Math.max(0, 1.36 - y) * 0.3 * (front > 0 ? 1 : 0);
     return Math.max(torso(x, y, z) - 0.0105, -torso(x, y, z) - 0.005, Math.abs(a - mid) - 0.021, 1.2 - y, y < 1.36 ? -front - 0.03 : -1);
   }, [-0.22, 1.13, -0.25], [0.22, 1.54, 0.11], 0.0075, web, free, 0.01);
@@ -68,7 +68,7 @@ export function buildTrunk(): THREE.BufferGeometry {
 }
 
 /** Head, hair and helmet around the pivot at the base of the neck. */
-export function buildHead(): THREE.BufferGeometry {
+export function* buildHead(): Generator<void, THREE.BufferGeometry> {
   const skull = egg([0, 0.215, 0.058], [0.074, 0.092, 0.094]), socket = both(ball(0.031, 0.199, 0.157, 0.0155));
   const solid = blend(0.03, skull, egg([0, 0.155, 0.088], [0.057, 0.066, 0.066]), ball(0, 0.107, 0.127, 0.02), both(ball(0.034, 0.167, 0.12, 0.026)), both(bone([0.052, 0.14, 0.07], 0.02, [0.03, 0.112, 0.11], 0.018)));
   const detail = blend(0.012, both(bone([0.012, 0.214, 0.147], 0.0085, [0.044, 0.215, 0.13], 0.008)), bone([0, 0.203, 0.15], 0.0075, [0, 0.1675, 0.169], 0.0092), both(ball(0.0105, 0.164, 0.161, 0.0078)));
@@ -76,7 +76,7 @@ export function buildHead(): THREE.BufferGeometry {
   const ears = both((x, y, z) => carve(egg([0.0785, 0.19, 0.05], [0.0105, 0.031, 0.019], -0.15)(x, y, z), ball(0.09, 0.189, 0.057, 0.0085)(x, y, z), 0.008));
   const neck = blend(0.02, bone([0, -0.02, -0.005], 0.052, [0, 0.11, 0.043], 0.049), both(bone([0.02, 0.0, 0.03], 0.012, [0.05, 0.13, 0.05], 0.014)));
   const lids = (x: number, y: number, z: number) => Math.max(both(ball(0.031, 0.1985, 0.1405, 0.0148))(x, y, z), -Math.max(0.193 - y, y - 0.2006 + 1.6 * Math.max(0, Math.abs(x) - 0.031) ** 1.2) * 1 - 0.0);
-  const face = cast((x, y, z) => {
+  const face = yield* casting((x, y, z) => {
     let d = melt(solid(x, y, z), neck(x, y, z), 0.028); if (y < 0.08) return d;
     if (z > 0.095) { d = carve(d, socket(x, y, z), 0.014); d = melt(d, detail(x, y, z), 0.012); d = melt(d, lids(x, y, z), 0.004); d = melt(d, lips(x, y, z), 0.006); }
     return Math.abs(x) > 0.05 && z < 0.09 ? melt(d, ears(x, y, z), 0.008) : d;
@@ -92,17 +92,17 @@ export function buildHead(): THREE.BufferGeometry {
   const eye = (s: number) => { const g = dress(new THREE.SphereGeometry(0.0134, 20, 16).rotateX(Math.PI / 2), { color: 0xd2cbc3, rough: 0.15 }), p = g.getAttribute('position'), c = g.getAttribute('color'); for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getY(i)); if (p.getZ(i) > 0 && r < 0.0069) r < 0.0032 ? c.setXYZ(i, 0.005, 0.005, 0.005) : c.setXYZ(i, 0.09, 0.05, 0.025); } return place(g, [s * 0.031, 0.1985, 0.1405], [0.03, -s * 0.03, 0]); };
   // Hair to the collar, tucked behind the ears.
   const mop = blend(0.03, egg([0, 0.2, 0.042], [0.084, 0.098, 0.1]), egg([0, 0.12, -0.012], [0.066, 0.082, 0.05]));
-  const hair = cast((x, y, z) => { const a = Math.abs(x), front = z - 0.062 + Math.max(0, y - 0.2) * -0.55 + Math.max(0, 0.19 - y) * 0.5;
+  const hair = yield* casting((x, y, z) => { const a = Math.abs(x), front = z - 0.062 + Math.max(0, y - 0.2) * -0.55 + Math.max(0, 0.19 - y) * 0.5;
     return carve(Math.max(mop(x, y, z) + 0.01 * noise(x * 46, y * 10, z * 46), front, 0.045 - y + a * 0.25), solid(x, y, z) - 0.001, 0.003); }, [-0.11, 0.02, -0.09], [0.11, 0.31, 0.16], 0.0075, { color: HAIR, rough: 0.5, kind: KIND.hair }, undefined, 0.03);
   // Helmet: a shell with a rim that is higher ahead, slots from front to back, dark foam inside.
   const outer = egg([0, 0.222, 0.05], [0.097, 0.104, 0.132], 0.08), inner = egg([0, 0.214, 0.05], [0.083, 0.09, 0.116], 0.08), rim = (y: number, z: number) => 0.224 + z * 0.1 - Math.max(0, -z) * 0.25 - y;
   const slots = ([[0, 0.012], [0.034, 0.05], [0.064, 0.09]] as const).flatMap(([x, dip]) => [[-0.055, 0.02], [0.052, 0.125]].map(([a, b]) => both(egg([x, 0.322 - dip * 0.62 - ((a + b) / 2 - 0.05) ** 2 * 3.2, (a + b) / 2], [x ? 0.0085 : 0.0095, 0.05, (b - a) / 2 + 0.004]))));
   const box: [Vec, Vec] = [[-0.115, 0.18, -0.1], [0.115, 0.34, 0.2]];
-  const shell = cast((x, y, z) => { let d = Math.max(outer(x, y, z), -inner(x, y, z)); d = carve(d, -rim(y, z), 0.008); for (const s of slots) d = carve(d, s(x, y, z), 0.005); return d; }, ...box, 0.0054, { color: 0xeeebe3, rough: 0.28 }, undefined, 0.018);
-  const foam = cast((x, y, z) => Math.max(outer(x, y, z) + 0.008, -inner(x, y, z), rim(y, z) + 0.004), ...box, 0.0085, { color: 0x1b1c1e, rough: 0.9 }, undefined, 0.02);
+  const shell = yield* casting((x, y, z) => { let d = Math.max(outer(x, y, z), -inner(x, y, z)); d = carve(d, -rim(y, z), 0.008); for (const s of slots) d = carve(d, s(x, y, z), 0.005); return d; }, ...box, 0.0054, { color: 0xeeebe3, rough: 0.28 }, undefined, 0.018);
+  const foam = yield* casting((x, y, z) => Math.max(outer(x, y, z) + 0.008, -inner(x, y, z), rim(y, z) + 0.004), ...box, 0.0085, { color: 0x1b1c1e, rough: 0.9 }, undefined, 0.02);
   // Straps lie on the skin: one loop from the temples under the chin, one from behind the ear to it.
   const under = blend(0.02, solid, neck), band = (y: number, z: number, [ay, az]: number[], [by, bz]: number[]) => { const l = Math.hypot(by - ay, bz - az); return ((y - ay) * (bz - az) - (z - az) * (by - ay)) / l; };
-  const straps = cast((x, y, z) => {
+  const straps = yield* casting((x, y, z) => {
     const front = Math.max(Math.abs(band(y, z, [0.25, 0.098], [0.1, 0.082])) - 0.0065, z - 0.125), rear = Math.max(Math.abs(band(y, z, [0.25, -0.02], [0.135, 0.084])) - 0.006, z - 0.088, 0.13 - y);
     return Math.max(under(x, y, z) - 0.0035, -under(x, y, z) - 0.004, Math.min(front, rear), y - 0.25, 0.075 - y);
   }, [-0.1, 0.06, -0.05], [0.1, 0.26, 0.14], 0.0042, { color: 0x17181a, rough: 0.8 }, undefined, 0.008);

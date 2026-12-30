@@ -3,6 +3,7 @@ import { light } from './glass';
 import { random } from './kit';
 import { BARK, DENSE, FLAKY, HORNBEAM, LIME, NEEDLES, PLANE, SPRUCE, plantTexture } from './leaves';
 import { SEASON, current, onSeason, type Season } from './season';
+import { atOnce } from './slices';
 
 /**
  * Shapes and shader of trees and shrubs. Every shape is one unit high.
@@ -204,7 +205,15 @@ function spruce(seed: number): Shaped {
 }
 
 export const LIME_TREE = 0, PLANE_TREE = 1, STREET_TREE = 2, CONIFER = 3, SHRUB = 4;
-export const shapes = () => [broad(3, LIME, BARK, 0.17, 340, 0.078), broad(8, PLANE, FLAKY, 0.2, 320, 0.086), slim(5), spruce(4), shrub(6)];
+const KINDS = [() => broad(3, LIME, BARK, 0.17, 340, 0.078), () => broad(8, PLANE, FLAKY, 0.2, 320, 0.086), () => slim(5), () => spruce(4), () => shrub(6)];
+let grown: Shaped[] | undefined;
+/** The five kinds in slices, one after the other, put aside for whoever asks for `shapes` next. */
+export function* growing(): Generator<void> {
+  const all: Shaped[] = []; for (const kind of KINDS) { all.push(kind()); yield; }
+  grown = all;
+}
+/** The five kinds: those that `growing` has put aside, for one taker only, else made at once. */
+export function shapes(): Shaped[] { if (!grown) atOnce(growing()); const all = grown!; grown = undefined; return all; }
 
 /** Where the levels of detail are measured from, how early leaves are left out, and the wind. */
 /** Share of the distance up to which trees are drawn in detail; only the headset trial takes less than all. */

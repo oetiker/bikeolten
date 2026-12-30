@@ -7,6 +7,7 @@ import { paintGrounds } from './kleinholz-plan';
 import { paintYard } from './zementi-plan';
 import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
+import { preparing } from './bike-parts';
 import { modelling } from './cars';
 import { Character } from './character';
 import { Contact } from './contact';
@@ -30,6 +31,7 @@ import { SQUARE } from './jetpack-station';
 import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
+import { painting } from './leaves';
 import { hammer } from './hammer-look';
 import { lowRoof } from './church-roofs';
 import { Landmarks } from './landmarks';
@@ -42,7 +44,7 @@ import { light } from './glass';
 import { Nature } from './nature';
 import { Streets } from './net';
 import { Parking } from './parking';
-import { plants } from './plants';
+import { growing, plants } from './plants';
 import { Post } from './post';
 import { note } from './roofs';
 import { SEASONS, current, onSeason, setSeason, type Season } from './season';
@@ -52,6 +54,7 @@ import { Snow, less } from './snow';
 import { mastLights } from './portals';
 import { Stands } from './stands';
 import { Street } from './street';
+import { graining } from './surface';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
 import { Tiles, loadWorld, patient } from './tiles';
@@ -94,10 +97,10 @@ async function main() {
   // The parts of the town, one after the other; at every `yield` the page may answer. A part that takes long by itself comes in as a generator, with `yield*`.
   // What can happen in between: the window changes its size, the picture is lost, files arrive, keys are pressed, for which nobody waits yet. `tiles.update` must not run before the fronts stand: they take their signs out of the tiles.
   function* build() {
-    const sky = new Sky(scene, renderer); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; const tunnels = new Tunnels(world); yield;
-    const nature = new Nature(world); yield; const gardens = new Gardens(world); yield;
+    const sky = new Sky(scene, renderer); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; yield* graining(); const tunnels = new Tunnels(world); yield;
+    yield* painting(); yield* growing(); const nature = new Nature(world); yield; const gardens = new Gardens(world); yield;
     yield* modelling(); yield* forming(); const streets = new Streets(world); yield; const ways = new Ways(streets); yield; const life = new Life(world, streets, ways); yield;
-    const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; const bike = new Bike(world); yield;
+    const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; yield* preparing(); const bike = new Bike(world); yield;
     const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const sound = new Sound(); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
     const walker = new Walker(world, bike); yield; const stands = new Stands(world); yield; const jet = new Jetpack(world, walker); yield; const me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left); yield;
     const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group); yield;

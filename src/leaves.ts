@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { once } from './device';
 import { random } from './kit';
+import { atOnce } from './slices';
 
 /** Layers of the plant texture. Cards with leaves come first, then the closed surfaces. */
 export const LIME = 0, PLANE = 1, HORNBEAM = 2, SPRUCE = 3, DENSE = 4, NEEDLES = 5, BARK = 6, FLAKY = 7;
@@ -109,29 +110,35 @@ function lattice(cx: number, cy: number, seed: number) {
   };
 }
 
-function bark(out: Uint8Array, flaky: boolean) {
+/** The closed bark of one layer, with a break after every 64 rows. */
+function* bark(out: Uint8Array, flaky: boolean): Generator<void> {
   const bend = lattice(5, 3, 1), ridge = lattice(26, 5, 2), fine = lattice(60, 24, 3), moss = lattice(4, 3, 4), dust = lattice(130, 130, 5), patch = lattice(9, 7, 6), patch2 = lattice(15, 12, 7);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = i / N, y = j / N, k = (j * N + i) * 4;
-    let r: number, g: number, b: number;
-    if (flaky) {
-      // Plane trees shed their bark in plates: olive, grey and fresh cream lie side by side.
-      const u = x + bend(x, y) * 0.05, p = patch(u, y) * 0.65 + patch2(u, y) * 0.35, l = 0.86 + dust(x, y) * 0.16 + fine(x, y) * 0.1;
-      const [cr, cg, cb] = p > 0.6 ? [186, 178, 146] : p > 0.47 ? [142, 138, 108] : p > 0.36 ? [112, 106, 86] : [92, 86, 72];
-      const rim = Math.min(...[0.6, 0.47, 0.36].map(e => Math.abs(p - e))) < 0.008 ? 0.8 : 1;
-      r = cr * l * rim; g = cg * l * rim; b = cb * l * rim;
-    } else {
-      const u = x + bend(x, y) * 0.07, f = Math.abs(ridge(u, y) * 0.75 + ridge(u * 2, y * 2 + 0.3) * 0.25 - 0.5) * 2;
-      const l = 0.66 + 0.42 * Math.min(1, f * 2.2) + (fine(x, y) - 0.5) * 0.3 + (dust(x, y) - 0.5) * 0.22, m = Math.max(0, moss(x, y) - 0.5) * 0.7;
-      r = 124 * l * (1 - m * 0.3); g = 112 * l * (1 + m * 0.1); b = 95 * l * (1 - m * 0.3);
+  for (let j = 0; j < N; j++) {
+    if (j % 64 === 63) yield;
+    for (let i = 0; i < N; i++) {
+      const x = i / N, y = j / N, k = (j * N + i) * 4;
+      let r: number, g: number, b: number;
+      if (flaky) {
+        // Plane trees shed their bark in plates: olive, grey and fresh cream lie side by side.
+        const u = x + bend(x, y) * 0.05, p = patch(u, y) * 0.65 + patch2(u, y) * 0.35, l = 0.86 + dust(x, y) * 0.16 + fine(x, y) * 0.1;
+        const [cr, cg, cb] = p > 0.6 ? [186, 178, 146] : p > 0.47 ? [142, 138, 108] : p > 0.36 ? [112, 106, 86] : [92, 86, 72];
+        const rim = Math.min(...[0.6, 0.47, 0.36].map(e => Math.abs(p - e))) < 0.008 ? 0.8 : 1;
+        r = cr * l * rim; g = cg * l * rim; b = cb * l * rim;
+      } else {
+        const u = x + bend(x, y) * 0.07, f = Math.abs(ridge(u, y) * 0.75 + ridge(u * 2, y * 2 + 0.3) * 0.25 - 0.5) * 2;
+        const l = 0.66 + 0.42 * Math.min(1, f * 2.2) + (fine(x, y) - 0.5) * 0.3 + (dust(x, y) - 0.5) * 0.22, m = Math.max(0, moss(x, y) - 0.5) * 0.7;
+        r = 124 * l * (1 - m * 0.3); g = 112 * l * (1 + m * 0.1); b = 95 * l * (1 - m * 0.3);
+      }
+      out[k] = Math.min(255, r); out[k + 1] = Math.min(255, g); out[k + 2] = Math.min(255, b); out[k + 3] = 255;
     }
-    out[k] = Math.min(255, r); out[k + 1] = Math.min(255, g); out[k + 2] = Math.min(255, b); out[k + 3] = 255;
   }
 }
 
 let made: THREE.DataArrayTexture | undefined;
 /** All leaves and barks, drawn once at the start. */
-export function plantTexture(): THREE.DataArrayTexture {
+export function plantTexture(): THREE.DataArrayTexture { return made ?? atOnce(painting()); }
+/** The same in slices, one layer after the other: `plantTexture` finds it done afterwards, and whoever asks before draws it at once. */
+export function* painting(): Generator<void, THREE.DataArrayTexture> {
   if (made) return made;
   const data = new Uint8Array(N * N * 4 * LAYERS), c = new OffscreenCanvas(N, N).getContext('2d', { willReadFrequently: true })!;
   const draw = (layer: number, back: string | null, paint: () => void) => {
@@ -144,20 +151,21 @@ export function plantTexture(): THREE.DataArrayTexture {
     for (let i = 0; i < px.length; i += 4) if (px[i + 3] < 8) for (let k = 0; k < 3; k++) px[i + k] = sum[k] / sum[3];
     data.set(px, layer * N * N * 4);
   };
-  draw(LIME, null, () => foliage(c, LIME, 165, 46, 85, 3));
-  draw(PLANE, null, () => foliage(c, PLANE, 105, 62, 80, 5));
-  draw(HORNBEAM, null, () => foliage(c, HORNBEAM, 180, 44, 89, 8));
-  draw(SPRUCE, null, () => spray(c, 4));
-  draw(DENSE, 'hsl(88 32% 15%)', () => foliage(c, LIME, 620, 54, 86, 9, true));
-  draw(NEEDLES, 'hsl(100 20% 11%)', () => { const r = random(6); for (let i = 0; i < 5200; i++) { const x = r() * N, y = r() * N, a = r() * 6.3; c.strokeStyle = css([92 + r() * 26, 21, 10 + 17 * r() * (0.5 + i / 10400)]); c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 13); c.stroke(); } });
-  bark(data.subarray(BARK * N * N * 4, (BARK + 1) * N * N * 4), false);
-  bark(data.subarray(FLAKY * N * N * 4, (FLAKY + 1) * N * N * 4), true);
+  draw(LIME, null, () => foliage(c, LIME, 165, 46, 85, 3)); yield;
+  draw(PLANE, null, () => foliage(c, PLANE, 105, 62, 80, 5)); yield;
+  draw(HORNBEAM, null, () => foliage(c, HORNBEAM, 180, 44, 89, 8)); yield;
+  draw(SPRUCE, null, () => spray(c, 4)); yield;
+  draw(DENSE, 'hsl(88 32% 15%)', () => foliage(c, LIME, 620, 54, 86, 9, true)); yield;
+  draw(NEEDLES, 'hsl(100 20% 11%)', () => { const r = random(6); for (let i = 0; i < 5200; i++) { const x = r() * N, y = r() * N, a = r() * 6.3; c.strokeStyle = css([92 + r() * 26, 21, 10 + 17 * r() * (0.5 + i / 10400)]); c.lineWidth = 2; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 13); c.stroke(); } }); yield;
+  yield* bark(data.subarray(BARK * N * N * 4, (BARK + 1) * N * N * 4), false); yield;
+  yield* bark(data.subarray(FLAKY * N * N * 4, (FLAKY + 1) * N * N * 4), true); yield;
   // What the closed layers have no use for: their alpha holds the bare twigs of winter and the leaves on the ground, so that no season needs a texture of its own.
   const hide = (layer: number, paint: () => void) => {
     c.clearRect(0, 0, N, N); paint(); const px = c.getImageData(0, 0, N, N).data, at = layer * N * N * 4;
     for (let i = 3; i < px.length; i += 4) data[at + i] = px[i];
   };
-  hide(BARK, () => twigs(c, 11)); hide(FLAKY, () => twigs(c, 27)); hide(DENSE, () => litter(c, 5));
+  hide(BARK, () => twigs(c, 11)); yield; hide(FLAKY, () => twigs(c, 27)); yield; hide(DENSE, () => litter(c, 5)); yield;
+  if (made) return made; // somebody could not wait: all plants share one picture
   made = once(new THREE.DataArrayTexture(data, N, N, LAYERS));
   made.colorSpace = THREE.SRGBColorSpace; made.wrapS = made.wrapT = THREE.RepeatWrapping;
   made.minFilter = THREE.LinearMipmapLinearFilter; made.magFilter = THREE.LinearFilter;

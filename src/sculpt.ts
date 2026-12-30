@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { atOnce } from './slices';
 
 /** What a surface is made of; the numbers are read by the shader in matter.ts. */
 export const KIND = { plain: 0, cloth: 1, skin: 2, chain: 3, hair: 4, wicker: 5, knit: 6, lamp: 7 };
@@ -123,16 +124,20 @@ export function noise(x: number, y: number, z: number): number {
 const SHADES = [[0.35, 0.6], [1, 0.4]];
 export type Paint = (x: number, y: number, z: number, color: THREE.Color, finish: number[]) => void;
 /** Turns the skin of a distance field into a mesh with cells of the given size (surface nets). `shade` is how far away hollows darken. */
-export function cast(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint?: Paint, shade = 0.02): THREE.BufferGeometry {
+export function cast(...how: Parameters<typeof casting>): THREE.BufferGeometry { return atOnce(casting(...how)); }
+/** The same in slices, for pieces with so many cells that the page would stand still: a break after every 200 blocks, every 1000 corners, and between the steps. */
+export function* casting(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint?: Paint, shade = 0.02): Generator<void, THREE.BufferGeometry> {
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
-  const d = new Float32Array(nx * ny * nz), B = 4, safe = B * cell * 0.87 * 1.8, near: number[] = [];
+  const d = new Float32Array(nx * ny * nz), B = 4, safe = B * cell * 0.87 * 1.8, near: number[] = []; let blocks = 0;
   // Most of the box is empty or solid: ask once per block and look closer only near the skin.
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
     const mid = f(lo[0] + (i + B / 2) * cell, lo[1] + (j + B / 2) * cell, lo[2] + (k + B / 2) * cell), skip = Math.abs(mid) > safe;
     if (!skip) near.push(i, j, k);
     for (let c = k; c < Math.min(nz, k + B); c++) for (let b = j; b < Math.min(ny, j + B); b++) for (let a = i; a < Math.min(nx, i + B); a++)
       d[(c * ny + b) * nx + a] = skip ? mid : f(lo[0] + a * cell, lo[1] + b * cell, lo[2] + c * cell);
+    if (++blocks % 200 === 0) yield;
   }
+  yield;
   const id = new Int32Array(d.length).fill(-1), pos: number[] = [], index: number[] = [], step = [1, nx, nx * ny];
   const cells = (from: number, visit: (i: number, j: number, k: number) => void) => {
     for (let q = 0; q < near.length; q += 3) for (let k = Math.max(from, near[q + 2]); k < Math.min(nz - 1, near[q + 2] + B); k++) for (let j = Math.max(from, near[q + 1]); j < Math.min(ny - 1, near[q + 1] + B); j++)
@@ -151,6 +156,7 @@ export function cast(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint
     }
     id[o] = pos.length / 3; pos.push(lo[0] + (i + s[0] / n) * cell, lo[1] + (j + s[1] / n) * cell, lo[2] + (k + s[2] / n) * cell);
   });
+  yield;
   cells(1, (i, j, k) => {
     const o = (k * ny + j) * nx + i;
     for (let axis = 0; axis < 3; axis++) {
@@ -160,6 +166,7 @@ export function cast(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint
       if (u) index.push(a, b, c, a, c, e); else index.push(a, c, b, a, e, c);
     }
   });
+  yield;
   const n = pos.length / 3, nor = new Float32Array(n * 3), dark = new Float32Array(n), h = cell * 0.5;
   for (let i = 0; i < n; i++) {
     let x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
@@ -171,6 +178,7 @@ export function cast(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint
     pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; nor.set([gx, gy, gz], i * 3);
     let o = 0; for (const [r, w] of SHADES) { const s = shade * r; o += Math.max(0, 1 - f(x + gx * s, y + gy * s, z + gz * s) / s) * w; }
     dark[i] = 1 - 0.75 * Math.min(1, o);
+    if (i % 1000 === 999) yield;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(index);
@@ -180,6 +188,7 @@ export function cast(f: Field, lo: Vec, hi: Vec, cell: number, look: Look, paint
     c.fromBufferAttribute(color, i);
     if (paint) { const q = [finish.getX(i), finish.getY(i), finish.getZ(i), finish.getW(i)]; paint(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], c, q); finish.setXYZW(i, q[0], q[1], q[2], q[3]); }
     color.setXYZ(i, c.r * dark[i], c.g * dark[i], c.b * dark[i]);
+    if (i % 1000 === 999) yield;
   }
   return g;
 }
