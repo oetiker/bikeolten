@@ -14,11 +14,17 @@ const EARLY = 0.3;
 export class Spring {
   /** m/s upwards at most: 2.7 m high. The headset wants less. */
   most = 8;
+  /** Asked at every throw with the number of throws in a row; true: this one goes to space, and the mat gives only a short bounce for afterwards. */
+  thrown: (row: number) => boolean = () => false;
+  /** Throws since the last pause on the ground; -Infinity after one to space, so that nothing more is asked before such a pause. */
+  private row = 0;
   /** On a mat at the last look, coming down or standing. */
   private there = false; private asked = 0; private left = 0; private time = 0; private hit = 0;
 
+  private from: number;
+
   /** `from`: speed from which rolling or running onto a mat throws by itself. */
-  constructor(private from: number) {}
+  constructor(from: number) { this.from = from; }
 
   /** First thing in every step: hears the jump. */
   listen(dt: number, c: Controls) { this.asked = c.hop || c.hold ? EARLY : this.asked - dt; }
@@ -31,16 +37,20 @@ export class Spring {
   }
   /** Somebody comes down with this speed. True: the mat takes it, and `ride` follows. */
   catch(x: number, z: number, speed: number, brake: number): boolean {
-    this.there = onMat(x, z); if (!this.there || brake > 0.05 || speed * KEEP < CALM && this.asked <= 0) return false;
+    this.there = onMat(x, z); if (!this.there || brake > 0.05 || speed * KEEP < CALM && this.asked <= 0) { this.row = 0; return false; }
     this.press(speed); return true;
   }
   private press(speed: number) { this.hit = speed; this.time = this.left = 0.14 + 0.008 * speed; }
   /** The mat is pressed down. */
   get busy() { return this.left > 0; }
   /** Metres below the ground now; whoever leaves the mat to the side is let go at once. */
-  ride(dt: number, x: number, z: number): number { this.left = onMat(x, z) ? max(0, this.left - dt) : 0; return min(0.2, 0.035 * this.hit) * sin(PI * this.left / this.time); }
+  ride(dt: number, x: number, z: number): number { this.there = onMat(x, z); this.left = this.there ? max(0, this.left - dt) : 0; return min(0.2, 0.035 * this.hit) * sin(PI * this.left / this.time); }
   /** m/s upwards with which the mat lets go. */
-  toss(): number { const up = this.asked > 0 ? this.hit + PUSH : this.hit * KEEP; this.asked = 0; return min(this.most, up); }
+  toss(): number {
+    const up = this.asked > 0 ? this.hit + PUSH : this.hit * KEEP; this.asked = 0; this.row++;
+    if (this.there && this.thrown(this.row)) { this.row = -Infinity; return min(this.most, 3); }
+    return min(this.most, up);
+  }
   /** Put somewhere else. */
-  rest() { this.left = this.asked = 0; this.there = false; }
+  rest() { this.left = this.asked = this.row = 0; this.there = false; }
 }
