@@ -25,6 +25,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
     export BASE=http://127.0.0.1:5640/
     node tools/headset/trial.mjs          # the trial (?vr) from start to end; last line: ALL OK
+    node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr=neu; last line: ALL OK
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base

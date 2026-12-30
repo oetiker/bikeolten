@@ -42,6 +42,8 @@ const params = new URLSearchParams(location.search);
 const quest = /OculusBrowser/.test(navigator.userAgent);
 /** Trial with a headset (src/headset.ts), the drawing path of the phone and a memory of its own, so that it cannot change the next normal start. By itself on a Quest, unless the address says `flat`; elsewhere with `vr`. */
 export const vr = params.has('vr') || quest && !params.has('flat');
+/** The new headset mode (src/vr/) in place of the trial, as long as it is being built. */
+export const vrNew = params.get('vr') === 'neu';
 /** Whether glasses are at hand that this start is not made for. Phones say yes for a cardboard box, but have nothing to steer with. */
 export const glasses = async () => { if (vr || /Android/.test(navigator.userAgent) && !quest) return false; try { return await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { return false; } };
 const own = vr ? 'velo-vr' : 'velo', TRACE = own + '-trace', CRASH = own + '-crash', KEEP = own + '-level';

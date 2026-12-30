@@ -1,0 +1,51 @@
+/** What the game and its headset mode know of each other. Only types: the normal game loads nothing of it. */
+import type * as THREE from 'three';
+import type { Bike, Controls } from '../bike';
+import type { Ground } from '../ground';
+import type { Life } from '../life';
+import type { Nature } from '../nature';
+import type { Hour, Sky } from '../sky';
+
+/** The headset mode as main.ts calls it. */
+export interface Mode {
+  /** The headset draws. */
+  on: boolean;
+  /** The game waits, as it does under an open dialog. */
+  readonly paused: boolean;
+  /** First thing in every picture, also while the game waits: `controls` is not asked then. */
+  poll(dt: number): void;
+  /** Adds the controllers to keyboard and thumbs. */
+  controls(c: Controls): Controls;
+  /** After the camera of the game has its place. */
+  head(camera: THREE.PerspectiveCamera, dt: number): void;
+  /** In place of the picture on the page, while `on`. */
+  draw(camera: THREE.PerspectiveCamera): void;
+  /** After every picture, with the real time since the one before. True: the game leaves its own quality as it is. */
+  tick(real: number): boolean;
+  /** Before the first picture. */
+  prepare(camera: THREE.PerspectiveCamera): Promise<void>;
+  /** Hour, mist, season or snow changed; the sky is set already. */
+  mood(): void;
+}
+
+/** What the keys T, N and X change, without their notes. */
+export interface Switches { hour: Hour; mist: boolean; muted: boolean }
+
+/** What the game hands over. */
+export interface Game {
+  renderer: THREE.WebGLRenderer; scene: THREE.Scene; bike: Bike; sky: Sky; ground: Ground; nature: Nature; life: Life;
+  lamps: THREE.Light[]; snow: THREE.Group; buildings: THREE.Group; fronts: THREE.Object3D | undefined;
+  /** Gardens, and the crows: the first to be left out when the headset cannot keep up. */
+  extras: THREE.Object3D[]; folk: THREE.Object3D[];
+  /** Ends the opening flight and goes to the saddle. */
+  start(): void;
+  switches: Switches;
+  /** Back to the street, as with the key R. */
+  road(): void;
+  bell(): void;
+  /** Name of the street where the player is. */
+  street(): string;
+  firs(): [found: number, all: number];
+  /** Hears the notes of the page as well; null: no more. */
+  notes(f: ((title: string, text: string, seconds: number) => void) | null): void;
+}

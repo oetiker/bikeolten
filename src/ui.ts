@@ -78,7 +78,9 @@ export class Ui {
     }
   }
 
-  private count() { const all = this.world.data.finds.length; $('count').textContent = `🌲 ${all - this.open()} / ${all}`; }
+  /** Golden firs found, and all there are. */
+  get firs(): [found: number, all: number] { const all = this.world.data.finds.length; return [all - this.open(), all]; }
+  private count() { $('count').textContent = `🌲 ${this.firs.join(' / ')}`; }
 
   collect(name: string, text: string) {
     this.found.add(name); this.save(); this.count();
@@ -92,7 +94,10 @@ export class Ui {
   reset() { this.found.clear(); this.save(); this.count(); }
   private save() { try { localStorage.setItem(STORE, JSON.stringify([...this.found])); } catch { /* private mode: finds last for this visit */ } }
 
+  /** Hears every note as well, for whoever does not see the page. */
+  onToast: ((title: string, text: string, seconds: number) => void) | null = null;
   toast(title: string, text: string, seconds = 3) {
+    this.onToast?.(title, text, seconds);
     const t = $('toast'), b = document.createElement('b'); b.textContent = title;
     t.replaceChildren(b, text); t.classList.add('on');
     clearTimeout(this.toastTimer); this.toastTimer = window.setTimeout(() => t.classList.remove('on'), seconds * 1000);

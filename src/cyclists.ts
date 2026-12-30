@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BIKE, CODE, HANDS, INSTANCE, PART, WHEELS, beat, extras, lit, materials, shape } from './cyclist-shape';
 import { light } from './glass';
 import { random } from './kit';
-import { Stock, hash, type Streets } from './net';
+import { Stock, hash, surplus, type Streets } from './net';
 import { CLOSED, PEDESTRIAN, Ways, riders, type Mark } from './ways';
 import { type Season, current, onSeason } from './season';
 import type { Road, World } from './world';
@@ -87,7 +87,7 @@ export class Cyclists {
   /** How far to the right of its route somebody rides before a junction, for the lane of its turn, see signals.ts. */
   beside: (x: number, y: number, z: number, dx: number, dz: number, route: readonly Mark[], i: number) => number = () => 0;
   private rnd = random(2718); private ways: Ways; private clock = 0; private quiet = 0; private frame = 0;
-  private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private world: World;
+  private riding: Rider[] = []; private stops: Stop[] = []; private stock: Stock; private places: Stock; private part = 1; private world: World;
   private levels: { data: Float32Array; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.InstancedBufferGeometry; n: number }[] = [];
   private lamps: THREE.Mesh[] = [];
   private eye = new THREE.Vector3(1e9, 0, 0); private view = new THREE.Vector3(0, 0, 0);
@@ -168,17 +168,27 @@ export class Cyclists {
   /** Everybody around a place at once, for the start and after a jump. */
   fill(at: Spot, walkers: Spot[]) {
     const { me } = this; me.x = at.x; me.z = at.z; me.y = at.y ?? me.y; for (const c of this.riding) this.leave(c); for (const g of this.stops) this.lift(g);
-    this.stock.look(at.x, at.z, 0, true); this.places.look(at.x, at.z, 0, true); const want = min(this.riding.length, Math.round(this.stock.total));
-    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
+    this.stock.look(at.x, at.z, 0, true); this.places.look(at.x, at.z, 0, true); const want = this.stock.room(this.riding.length, this.part);
+    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90 && !this.enough; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
   }
   private lift(g: Stop) { g.x = g.z = 1e4; g.seg = -1; for (const c of g.all) c.x = c.z = c.still!.x = c.still!.z = 1e4; }
+
+  /** Whether as many groups rest as may, when there are fewer cyclists than usual. */
+  private get enough() { const { part, stops } = this; return part < 1 && stops.filter(g => g.seg >= 0).length >= this.places.room(stops.length, part); }
+  /** Fewer than usual, 0 to 1: who is too many goes at once, the furthest first. */
+  share(part: number) {
+    this.part = part; if (part >= 1) return;
+    for (const c of surplus(this.riding.filter(c => c.route.length), this.stock.room(this.riding.length, part), this.me, c => c)) this.leave(c);
+    for (const g of surplus(this.stops.filter(g => g.seg >= 0), this.places.room(this.stops.length, part), this.me, g => g)) this.lift(g);
+    this.draw();
+  }
 
   /** Who is too far away starts again nearer; as many as belong there. */
   private renew(walkers: Spot[], dt: number) {
     const { me } = this; this.stock.look(me.x, me.z, dt); this.places.look(me.x, me.z, dt); let on = 0, idle: Rider | undefined;
     for (const c of this.riding) { if (c.route.length && this.far(c.x, c.z, AWAY + HIDE - SIGHT)) this.leave(c); if (c.route.length) on++; else idle ??= c; }
-    if (idle && on < Math.round(this.stock.total)) this.enter(idle, HIDE, 3);
-    const g = this.stops[this.frame % this.stops.length]; if (g.seg >= 0) { if (this.far(g.x, g.z, AWAY)) this.lift(g); } else this.rest(g, HIDE, walkers);
+    if (idle && on < this.stock.room(this.riding.length, this.part)) this.enter(idle, HIDE, 3);
+    const g = this.stops[this.frame % this.stops.length]; if (g.seg >= 0) { if (this.far(g.x, g.z, AWAY)) this.lift(g); } else if (!this.enough) this.rest(g, HIDE, walkers);
   }
 
   /** Keeps at least 45 metres of route ahead. */

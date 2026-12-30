@@ -8,7 +8,7 @@ import { model, piece, random, tube } from './kit';
 import { Asphalt, Lane, footing } from './lane';
 import { bath } from './badi-plan';
 import { bays } from './bays';
-import { Follower, Net, Stock, Streets, WALL, WATER, hash, type Scout } from './net';
+import { Follower, Net, Stock, Streets, WALL, WATER, hash, surplus, type Scout } from './net';
 import { People, SEEN } from './people';
 import { Signals } from './signals';
 import type { Layer, Tile } from './tile';
@@ -62,6 +62,8 @@ export class Life {
   private traffic: Traffic; private people: People; private swans: Fleet; readonly cyclists: Cyclists; private trains: Trains;
   readonly signals: Signals; private streets: Streets; private asphalt: Asphalt; private nets: { drive: Net; line: Net; foot: Net }; private stock: { drive: Stock; line: Stock; foot: Stock; talk: Stock };
   private was = { x: 1e9, z: 0 }; private turn = 0;
+  /** How much of the usual traffic there is, and how many of the usual people, 0 to 1. */
+  private part = { cars: 1, people: 1 };
   private swim: { x: number; z: number; a: number }[] = [];
   /** Looks at the streets of every square that is loaded. */
   readonly layer: Layer = { attach: (t: Tile) => { this.signals.look(); return this.streets.check(t); }, detach: () => {} };
@@ -98,28 +100,47 @@ export class Life {
 
   /** Everybody around a place at once, for the start and after a jump. What is further away than HIDE comes in the next frames. */
   fill(x: number, z: number, y = this.world.terrain(x, z)) {
-    this.was = { x, z }; const { stock } = this, room = (s: Stock, most: number) => Math.min(most, Math.round(s.total)); for (const k of Object.values(stock)) k.look(x, z, 0, true);
-    this.cars.forEach((_, i) => this.park(i)); const cars = room(stock.drive, CARS - BUSES), buses = room(stock.line, BUSES);
+    this.was = { x, z }; const { stock, part } = this; for (const k of Object.values(stock)) k.look(x, z, 0, true);
+    this.cars.forEach((_, i) => this.park(i)); const cars = stock.drive.room(CARS - BUSES, part.cars), buses = stock.line.room(BUSES, part.cars);
     for (let i = 0; i < CARS; i++) if (i < BUSES ? i < buses : i - BUSES < cars) this.enter(i, 18, 30, HIDE + 20);
     this.walkers.forEach((_, i) => this.leave(i)); for (const g of this.people.groups) this.people.regroup(g, -1);
-    const feet = room(stock.foot, WALKERS); for (let i = 0; i < feet; i++) this.stroll(i, 6, 20);
-    for (let i = 0; i < 200; i++) { const g = this.people.groups.find(g => g.seg < 0); if (g) this.meet(g, 8); }
+    const feet = stock.foot.room(WALKERS, part.people); for (let i = 0; i < feet; i++) this.stroll(i, 6, 20);
+    for (let i = 0; i < 200 && !this.enough; i++) { const g = this.people.groups.find(g => g.seg < 0); if (g) this.meet(g, 8); }
     this.cyclists.fill({ x, y, z }, this.people.all);
     this.swim.forEach((s, i) => { s.x = 1e4; for (let n = 0; n < 40 && s.x > 5e3; n++) this.float(i, 6); });
   }
 
+  /** Whether as many groups talk as may, when there are fewer people than usual. */
+  private get enough() { const { part, people: { groups } } = this; return part.people < 1 && groups.filter(g => g.seg >= 0).length >= this.stock.talk.room(groups.length, part.people); }
+
+  /** Less traffic (cars, buses, cyclists) and fewer people than usual, 0 to 1. Who is too many goes at once, the furthest first, also out of a picture that stands still; new ones come from afar as always. */
+  share(cars: number, people: number) {
+    this.part = { cars, people }; const { stock, was, people: { all, groups } } = this;
+    if (cars < 1) {
+      const on = this.cars.flatMap((c, i) => c.on ? [i] : []), at = (i: number) => this.cars[i];
+      for (const i of [...surplus(on.filter(i => i < BUSES), stock.line.room(BUSES, cars), was, at), ...surplus(on.filter(i => i >= BUSES), stock.drive.room(CARS - BUSES, cars), was, at)]) this.park(i);
+      this.traffic.done();
+    }
+    this.cyclists.share(cars);
+    if (people < 1) {
+      for (const i of surplus(this.walkers.flatMap((w, i) => w.on ? [i] : []), stock.foot.room(WALKERS, people), was, i => all[i])) this.leave(i);
+      for (const g of surplus(groups.filter(g => g.seg >= 0), stock.talk.room(groups.length, people), was, g => g)) this.people.regroup(g, -1);
+      this.people.update(0, v.set(was.x, 0, was.z));
+    }
+  }
+
   /** As many of everybody as belong around the rider; who has got too far away begins again nearer. A few in every frame. */
   private renew(dt: number) {
-    const { stock, was } = this, turn = this.turn++; for (const s of Object.values(stock)) s.look(was.x, was.z, dt);
+    const { stock, was, part } = this, turn = this.turn++; for (const s of Object.values(stock)) s.look(was.x, was.z, dt);
     let cars = 0, buses = 0, idle = -1, bus = -1, feet = 0, still = -1;
     this.cars.forEach((c, i) => {
       if (c.on && (this.far(c.x, c.z, CAR.away, 0) || (this.far(c.x, c.z, HIDE) && !this.ready(c)))) this.park(i);
       if (i < BUSES) { if (c.on) buses++; else bus = i; } else if (c.on) cars++; else if (idle < 0 || (i * 29 + turn) % 7 === 0) idle = i;
     });
-    if (bus >= 0 && buses < Math.round(stock.line.total) && turn % 7 === 0) this.enter(bus, HIDE, 4); else if (idle >= 0 && cars < Math.round(stock.drive.total)) this.enter(idle, HIDE, 4);
+    if (bus >= 0 && buses < stock.line.room(BUSES, part.cars) && turn % 7 === 0) this.enter(bus, HIDE, 4); else if (idle >= 0 && cars < stock.drive.room(CARS - BUSES, part.cars)) this.enter(idle, HIDE, 4);
     this.walkers.forEach((w, i) => { if (!w.on) { still = i; return; } const p = this.people.all[i]; if (this.far(p.x, p.z, WALK.away, 0) || (this.far(p.x, p.z, SEEN, 0) && !this.world.ready(p.x, p.z))) this.leave(i); else feet++; });
-    if (still >= 0 && feet < Math.round(stock.foot.total)) for (let n = 0; n < 2 && !this.walkers[still].on; n++) this.stroll(still, HIDE, 3);
-    const g = this.people.groups[turn % this.people.groups.length]; if (g.seg < 0) this.meet(g, SEEN); else if (this.far(g.x, g.z, WALK.away, 0)) this.people.regroup(g, -1);
+    if (still >= 0 && feet < stock.foot.room(WALKERS, part.people)) for (let n = 0; n < 2 && !this.walkers[still].on; n++) this.stroll(still, HIDE, 3);
+    const g = this.people.groups[turn % this.people.groups.length]; if (g.seg < 0) { if (!this.enough) this.meet(g, SEEN); } else if (this.far(g.x, g.z, WALK.away, 0)) this.people.regroup(g, -1);
     const i = turn % SWANS, s = this.swim[i]; if (this.far(s.x, s.z, SWIM.away, 0)) this.float(i, HIDE);
   }
 

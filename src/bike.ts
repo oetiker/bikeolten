@@ -332,10 +332,10 @@ export class Bike implements Body {
     if (!this.parked) this.limbs.done();
   }
 
-  /** The view from the saddle keeps bike, hands and sleeves; the rest of the rider only casts its shadow. */
-  firstPerson(on: boolean) {
+  /** The view from the saddle keeps bike, hands and sleeves, with `shoes` the feet as well; the rest of the rider only casts its shadow. */
+  firstPerson(on: boolean, shoes = false) {
     this.first = on;
-    for (const m of this.body) m.material = on ? UNSEEN : this.skin;
+    for (const m of this.body) m.material = on && !(shoes && this.shoes.includes(m)) ? UNSEEN : this.skin;
     this.settle(0);
   }
   /** Looking over the shoulder the arms would hang in the air. */

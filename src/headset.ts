@@ -13,6 +13,7 @@ import type { Ground } from './ground';
 import { DETAIL, type Nature } from './nature';
 import { plants, scope } from './plants';
 import type { Sky } from './sky';
+import type { Mode } from './vr/types';
 
 /** What the game hands over. `extras` are drawn from level 2 on, `folk` from level 3 on. */
 interface Game { renderer: THREE.WebGLRenderer; scene: THREE.Scene; bike: Bike; sky: Sky; ground: Ground; nature: Nature; life: Life; lamps: THREE.Light[]; snow: THREE.Group; buildings: THREE.Group; fronts: THREE.Object3D | undefined; extras: THREE.Object3D[]; folk: THREE.Object3D[]; start: () => void }
@@ -44,9 +45,11 @@ const blank = (): Tally => ({ seconds: 0, frames: 0, worst: Infinity, calls: 0, 
 
 const params = new URLSearchParams(location.search), number = (key: string, low: number, high: number, or: number) => { const v = parseFloat(params.get(key) ?? ''); return Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : or; };
 
-export class Headset {
+export class Headset implements Mode {
   /** The headset draws. */
   on = false;
+  /** Only the new mode (src/vr/) makes use of these. */
+  readonly paused = false; poll() {} mood() {}
   level = number('level', 1, 4, 2) - 1 | 0; comfort = true;
   private session: XRSession | null = null; private rig = new THREE.Group(); private probe: THREE.PerspectiveCamera; private camera = new THREE.PerspectiveCamera();
   private centre = new THREE.Matrix4(); private wait = 0; private turn = 0; private pressed: Record<string, boolean> = {};

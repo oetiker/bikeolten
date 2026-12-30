@@ -8,7 +8,7 @@ import { Bike } from './bike';
 import { Character } from './character';
 import { Contact } from './contact';
 import { Crows } from './crows';
-import { device, fault, finish, glasses, mark, restart, showInfo, step, vr } from './device';
+import { device, fault, finish, glasses, mark, restart, showInfo, step, vr, vrNew } from './device';
 import { Eyes } from './eyes';
 import { FineParts } from './fine';
 import { Buildings } from './buildings';
@@ -25,7 +25,6 @@ import { Kerbs } from './kerbs';
 import { model, piece, tube } from './kit';
 import { Laendiweg, lights } from './laendiweg';
 import { hammer } from './hammer-look';
-import type { Headset } from './headset';
 import { lowRoof } from './church-roofs';
 import { Landmarks } from './landmarks';
 import { Riverfront } from './riverfront';
@@ -54,6 +53,7 @@ import { TrimbachStation, clearHut, stationLights } from './trimbach-station';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
 import { Ui } from './ui';
+import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -112,12 +112,14 @@ async function main() {
   let hour: Hour = 'Morgen', mist = false, firstPerson = false, playing = false, bumped = 0, edge = 0, flight = 0;
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffc57a, 0, 26, 1.6); scene.add(l); return l; });
   let headlamp = 0; tunnels.density = () => sky.fog.density;
+  let headset: Mode | null = null; // only with ?vr
   const mood = () => {
     sky.set(hour, mist);
     const dark = headlamp = Math.max(sky.night > 0.3 ? 1 : 0, mist ? 0.6 : 0);
     crows.time(hour); street.lampGlow.emissiveIntensity = dark * 4; life.trainWindows.emissiveIntensity = dark;
     bike.light.intensity = me.riding ? dark * 60 : 0; lamps.forEach(l => { l.intensity = (hour === 'Nacht' ? 1 : hour === 'Abend' ? 0.4 : 0) * 45; });
     document.querySelector('[data-do=hour]')!.textContent = { Morgen: '🌅', Tag: '☀️', Abend: '🌇', Nacht: '🌙' }[hour];
+    headset?.mood();
   };
   mood();
   const dress = (season: Season, snow: boolean) => {
@@ -133,7 +135,7 @@ async function main() {
   };
   quality(device.level);
 
-  let snap = true, away = false, headset: Headset | null = null; // trial, only with ?vr
+  let snap = true, away = false;
   const place = (x: number, z: number, y?: number) => { const r = world.nearestRoad(x, z, y); me.place(r.x, r.y, r.z, r.heading); snap = true; };
   const put = (x: number, z: number, y?: number, note?: () => void) => {
     if (away) return; if (jet.auto) { ui.toast('Der Jetpack steuert', 'Gleich kannst du wieder selber bestimmen.', 2.5); return; }
@@ -251,8 +253,9 @@ async function main() {
   };
 
   const frame = (dt: number) => {
+    headset?.poll(dt); // first, as it may let the game wait
     t += dt; edge -= dt; bumped -= dt;
-    const open = document.querySelector('dialog[open]') !== null;
+    const open = document.querySelector('dialog[open]') !== null || headset?.paused === true;
     if (open) input.release();
     if (playing && !open && !away) {
       const wet = badi.under > 0; if (!wet) me.update(dt, headset ? headset.controls(input.read()) : input.read()); ui.offer(me.offer(), me.riding || me.state === 'fly' && !touching(), me.state === 'fly' ? jet.left < 60 ? 0 : me.speed : me.speed, dt); ui.flight(jet.worn ? jet.left : -1, jet.height, jet.auto);
@@ -304,8 +307,11 @@ async function main() {
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
   renderer.setRenderTarget(post.target);
   await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
+  const switches: Switches = { get hour() { return hour; }, set hour(h) { hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
+  const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { begin(); flight = 0; if (!firstPerson) actions.view(); },
+    switches, road: actions.road, bell: actions.bell, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; } };
   if (vr) {
-    headset = new (await import('./headset')).Headset({ renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { begin(); flight = 0; if (!firstPerson) actions.view(); } }, camera.far);
+    headset = vrNew ? new (await import('./vr/mode')).HeadsetMode(game, camera.far) : new (await import('./headset')).Headset(game, camera.far);
     await headset.prepare(camera);
   }
   step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
@@ -330,7 +336,7 @@ async function main() {
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   });
   document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });

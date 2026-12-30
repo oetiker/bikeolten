@@ -136,6 +136,9 @@ export class Stock {
     this.total = sum;
   }
 
+  /** How many belong there now, of at most so many: a part of them, rounded up. */
+  room(most: number, part: number) { return Math.ceil(part * min(most, Math.round(this.total))); }
+
   /** A piece by chance, the busier the likelier; -1 where there is none. */
   pick(rnd: () => number): number {
     const { sums } = this, r = rnd() * this.total; let a = 0, b = sums.length - 1; if (b < 0) return -1;
@@ -143,6 +146,11 @@ export class Stock {
   }
   /** Forgets what belongs to a piece, because it turned out to be closed. */
   close(seg: number) { this.share[seg] = 0; }
+}
+
+/** Who has to go when only `keep` may stay: the furthest away from a place. */
+export function surplus<T>(list: T[], keep: number, from: { x: number; z: number }, at: (one: T) => { x: number; z: number }): T[] {
+  const away = (one: T) => { const { x, z } = at(one); return hypot(x - from.x, z - from.z); }; return list.sort((a, b) => away(a) - away(b)).slice(keep);
 }
 
 export interface Scout { road: Road; i: number; dir: number }
