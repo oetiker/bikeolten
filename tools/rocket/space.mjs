@@ -11,7 +11,7 @@ const c = await chrome(Number(process.env.PORT ?? 5790), 'space-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
 
 await c.go(`${BASE}?season=summer&q=${kind}`);
-await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 60); await c.sleep(1500);
+console.log('     page asked for'); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 60); await c.sleep(1500); console.log('     the game stands');
 await c.run(async () => {
   const { renderer } = velo; renderer.setAnimationLoop(null);
   const [{ Space }, { ballHeight }] = await Promise.all([import('/src/space.ts'), import('/src/rocket-path.ts')]);
@@ -22,15 +22,17 @@ await c.run(async () => {
   T.look = high => { T.space.draw(high, camera); const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); return { w, h, d }; };
   T.sun = (azimuth, elevation, least) => { const a = azimuth * Math.PI / 180, e = elevation * Math.PI / 180, v = camera.position.clone().set(Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), Math.sin(e)); T.space.sun(v, least); };
 });
-const before = await c.run(() => T.count());
+const before = await c.run(() => T.count()); console.log('     modules there');
 // Without the picture there is no Space, and nothing stays behind.
 const refused = await c.run(async () => { const f = window.fetch; window.fetch = async () => new Response('', { status: 404 }); try { await T.Space.make(T.renderer); return ''; } catch (e) { return String(e); } finally { window.fetch = f; } });
 check(/404/.test(refused) && JSON.stringify(await c.run(() => T.count())) === JSON.stringify(before), `make rejects without the picture (${refused})`);
 const times = await c.run(async () => {
   const r = T.renderer, init = r.initTexture, up = [], ms = f => { const t = performance.now(); f(); return +(performance.now() - t).toFixed(1); }; r.initTexture = t => { up.push(ms(() => init.call(r, t))); };
-  const t = performance.now(); T.space = await T.Space.make(r); const all = Math.round(performance.now() - t); r.initTexture = init; T.sun(165, 48, .3); return { all, up, draws: [1, 2, 3].map(() => ms(() => T.look(400e3))) };
+  const t = performance.now(); T.space = await T.Space.make(r); const all = Math.round(performance.now() - t); r.initTexture = init; T.sun(165, 48, .3);
+  // What is still waiting for the card is not the fault of the first picture.
+  const wait = ms(() => T.gl.readPixels(0, 0, 1, 1, T.gl.RGBA, T.gl.UNSIGNED_BYTE, new Uint8Array(4))); await new Promise(f => setTimeout(f, 300)); return { all, up, wait, draws: [1, 2, 3].map(() => ms(() => T.look(400e3))) };
 });
-console.log(`     make ${times.all} ms, the textures ${times.up.join(' ')} ms; the first pictures with reading back ${times.draws.join(' ')} ms`);
+console.log(`     make ${times.all} ms, the textures ${times.up.join(' ')} ms, the card done after ${times.wait} ms more; the first pictures with reading back ${times.draws.join(' ')} ms`);
 const made = await c.run(() => T.count());
 check(made.textures === before.textures + 4 && made.programs === before.programs + 1 && made.geometries === before.geometries + 1, `make and draw: four textures, one program and one geometry more (${JSON.stringify(before)} ${JSON.stringify(made)})`);
 

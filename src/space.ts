@@ -86,6 +86,9 @@ export class Space {
       await picture();
       // The program differs between the screen and a target.
       const before = renderer.getRenderTarget(); renderer.setRenderTarget(null); const ready = renderer.compileAsync(space.quad, space.camera); renderer.setRenderTarget(before); await ready;
+      // Drawn once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall. The target takes colours as the screen does (see Post).
+      await picture(); const one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace }); one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+      space.draw(4e5, new THREE.PerspectiveCamera(), one); one.dispose();
       return space;
     } catch (e) { space.dispose(); throw e; }
   }
@@ -94,10 +97,10 @@ export class Space {
   sun(to: THREE.Vector3, least: number) { const u = this.quad.material.uniforms; u.sun.value.copy(to); u.least.value = least; }
 
   /** Straight down from `high` metres over the trampoline, north up, straight to the screen; of the camera only the opening counts. */
-  draw(high: number, camera: THREE.PerspectiveCamera) {
+  draw(high: number, camera: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget | null = null) {
     const { renderer, quad } = this, u = quad.material.uniforms, e = camera.projectionMatrix.elements, before = renderer.getRenderTarget();
     u.high.value = high / 1000; u.lens.value.set(1 / e[0], 1 / e[5]);
-    renderer.setRenderTarget(null); renderer.render(quad, this.camera); renderer.setRenderTarget(before);
+    renderer.setRenderTarget(target); renderer.render(quad, this.camera); renderer.setRenderTarget(before);
   }
 
   dispose() {
