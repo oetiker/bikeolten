@@ -155,12 +155,12 @@ export class Table {
   /** When something at a place begins to grow, as a share of the wave. */
   private begin(x: number, z: number) { const far = Math.hypot(x - this.at.x, z - this.at.z); return far < NEAR ? far / NEAR * MOST : MOST + Math.min(1, (far - NEAR) / (REACH - NEAR)) * (LAST - MOST); }
 
-  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; m.geometry = g; m.visible = true; }
+  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; if (m.geometry !== g) m.geometry.dispose(); m.geometry = g; m.visible = true; }
 
   /** Houses and trees of far.bin. Only those of the communes grow; the neighbours are not on the map either. */
   *town(file: TownFile): Generator<void> {
     const list = houses(file), some: number[] = []; for (let k = 0; k < list.n; k++) if (!list.beyond[k] || castleBox(list.x[k], list.z[k])) some.push(k);
-    yield;
+    yield; if (this.over) return;
     const n = some.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), wall = new Uint8Array(n * 4), roof = new Uint8Array(n * 4);
     // The roofs of the aerial picture are grey from haze. On paper they get back the red of their tiles, each as much as chance will have it.
     const paint = (to: Uint8Array, o: number, v: number, red: number, bright = 1) => {
@@ -171,17 +171,18 @@ export class Table {
       const k = some[i], o = i * 4, x = list.x[k], z = list.z[k];
       place.set([x, z, this.begin(x, z), list.turn[k]], o); size.set([list.long[k], list.wide[k], list.eaves[k], list.rise[k]], o);
       paint(wall, o, list.wall[k], 0); if (list.kind[k]) paint(roof, o, list.roof[k], 0.45 + k * 0.618 % 1 * 0.5); else paint(roof, o, list.roof[k], 0.12, 1.4); wall[o + 3] = list.kind[k] === 2 ? 255 : 0;
-      if (i % 2048 === 2047) yield;
+      if (i % 2048 === 2047) { yield; if (this.over) return; }
     }
     const base = shape(), g = new THREE.InstancedBufferGeometry(); g.setIndex(base.index); g.setAttribute('position', base.getAttribute('position')); g.setAttribute('corner', base.getAttribute('corner')); g.instanceCount = n;
     g.setAttribute('place', new THREE.InstancedBufferAttribute(place, 4)); g.setAttribute('size', new THREE.InstancedBufferAttribute(size, 4));
     g.setAttribute('wall', new THREE.InstancedBufferAttribute(wall, 4, true)); g.setAttribute('roof', new THREE.InstancedBufferAttribute(roof, 4, true));
     this.show('house', g); this.show('shade', g);
-    yield;
+    yield; if (this.over) return;
     // Phones: half of the trees, with fewer sides.
-    const half = device.kind !== 'full', trees = yield* treesInPieces(file, 4), step = half ? 2 : 1, m = Math.floor(trees.x.length / step), rows = new Float32Array(m * 4);
-    yield;
-    for (let i = 0; i < m; i++) { const k = i * step, x = trees.x[k], z = trees.z[k]; rows.set([x, z, trees.high[k], this.begin(x, z) + TREES], i * 4); if (i % 8192 === 8191) yield; }
+    const half = device.kind !== 'full', work = treesInPieces(file, 4); let part = work.next(); while (!part.done) { yield; if (this.over) return; part = work.next(); }
+    const trees = part.value, step = half ? 2 : 1, m = Math.floor(trees.x.length / step), rows = new Float32Array(m * 4);
+    yield; if (this.over) return;
+    for (let i = 0; i < m; i++) { const k = i * step, x = trees.x[k], z = trees.z[k]; rows.set([x, z, trees.high[k], this.begin(x, z) + TREES], i * 4); if (i % 8192 === 8191) { yield; if (this.over) return; } }
     const cone = new THREE.InstancedBufferGeometry(), sides = half ? 5 : 8, ring = Array.from({ length: sides }, (_, i) => [Math.sin(i / sides * 2 * Math.PI), 0, Math.cos(i / sides * 2 * Math.PI)]);
     cone.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 0, ...ring.flat()], 3)); cone.setIndex(ring.flatMap((_, i) => [0, i + 1, (i + 1) % sides + 1])); cone.instanceCount = m;
     cone.setAttribute('place', new THREE.InstancedBufferAttribute(rows, 4)); this.show('tree', cone);
@@ -191,10 +192,15 @@ export class Table {
   *marks(tiles: Iterable<Tile>, firs: [x: number, z: number][]): Generator<void> {
     // Phones take the walls out of the tiles soon: hold on to them now.
     const some = [...tiles].filter(t => t.buildings.some(b => b[5])).map(({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }) => ({ buildings, wallPos, wallId, roofPos, roofId, cx, cz, x0, z0, height }));
-    const at: number[] = [], paint: number[] = [], begin: number[] = [];
-    yield;
+    const at: number[] = [], paint: number[] = [], begin: number[] = [], normal: number[] = [];
+    /** Every triangle from corner `from` on is flat. Building by building, for all at once would hold up a picture. */
+    const flat = (from: number) => { for (let i = from * 3; i < at.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = at.slice(i, i + 9), ux = cx - bx, uy = cy - by, uz = cz - bz, vx = ax - bx, vy = ay - by, vz = az - bz;
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1; for (let k = 0; k < 3; k++) normal.push(x / l, y / l, z / l);
+    } };
+    yield; if (this.over) return;
     for (const t of some) for (const name of new Set(t.buildings.flatMap(b => b[5] ?? []))) {
-      const { position: p, color } = outlines(t, n => n === name); if (!p.length) continue;
+      const { position: p, color } = outlines(t, n => n === name), from = begin.length; if (!p.length) continue;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < p.length; i += 3) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 2]); z1 = Math.max(z1, p[i + 2]); }
       // Heights of the tile: every 2 m, centimetres, with a rim of one; the walls go down to the cellar.
       const x = t.cx + (x0 + x1) / 40, z = t.cz + (z0 + z1) / 40, ground = t.height[(Math.round((z - t.z0) / 2) + 1) * 131 + Math.round((x - t.x0) / 2) + 1] / 100, b = this.begin(x, z);
@@ -202,9 +208,9 @@ export class Table {
         const h = Math.max(0, p[i + 1] / 20 - ground); at.push(t.cx + p[i] / 20, h, t.cz + p[i + 2] / 20); begin.push(b);
         for (let k = 0; k < 3; k++) paint.push(Math.min(1, color[i + k] ** (1 / 2.2)) * 255); paint.push(h > 0 ? 255 : 0);
       }
-      yield;
+      flat(from); yield; if (this.over) return;
     }
-    const box = shape(), index = box.index!, corner = box.getAttribute('corner'), known = new Set(some.flatMap(t => t.buildings.map(b => b[5])));
+    const blocks = begin.length, box = shape(), index = box.index!, corner = box.getAttribute('corner'), known = new Set(some.flatMap(t => t.buildings.map(b => b[5])));
     for (const [x, z, long, wide, turn, foot, eaves, rise, wall, roof] of [...BRIDGES, ...Object.keys(CHURCHES).flatMap(name => known.has(name) ? [] : CHURCHES[name])]) {
       const c = Math.cos(turn * Math.PI / 180), s = Math.sin(turn * Math.PI / 180), b = this.begin(x, z);
       for (let i = 0; i < index.count; i++) {
@@ -212,10 +218,10 @@ export class Table {
         at.push(x + c * u + s * v, [foot, eaves, eaves + rise][level], z - s * u + c * v); paint.push(color >> 16, color >> 8 & 255, color & 255, level ? 255 : 0); begin.push(b);
       }
     }
-    yield;
+    flat(blocks); yield; if (this.over) return;
     if (at.length) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); yield; g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
-      yield; g.computeVertexNormals(); yield; this.show('mark', g); this.show('markShade', g);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); yield; if (this.over) return; g.setAttribute('paint', new THREE.Uint8BufferAttribute(paint, 4, true)); g.setAttribute('begin', new THREE.Float32BufferAttribute(begin, 1));
+      yield; if (this.over) return; g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3)); this.show('mark', g); this.show('markShade', g);
     }
     if (firs.length) {
       /** A fir on a bridge stands on top of it. */
@@ -257,6 +263,7 @@ export class Table {
   /** Gives everything back to the graphics card. After it `tick` draws nothing, and files that still come are ignored. */
   dispose() {
     for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
-    this.uniforms.map.value?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
+    // A picture that never got to the graphics card is still open (see `once`).
+    const map = this.uniforms.map.value; if (map?.onUpdate) (map.image as ImageBitmap).close(); map?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
   }
 }

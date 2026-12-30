@@ -51,6 +51,11 @@ window.bench = {
   /** Milliseconds of the main thread for each of `n` pictures. */
   time(n) { const list = []; for (let i = 0; i < n; i++) { const t = performance.now(); table.tick(now += 16.7); list.push(performance.now() - t); if (i % 30 === 29) read(); } return list; },
   dispose() { table.dispose(); table = null; return memory(); },
+  /** A table that ends before its first picture and in the middle of its building: whether the map is closed, and how many steps are done afterwards. */
+  async early() {
+    const table = new Table(renderer, post, at, false), map = await picture(), town = table.town(far), marks = table.marks(world.loaded, [[0, 0]]); table.map(map); town.next(); town.next(); marks.next(); marks.next(); table.dispose();
+    const left = work => { let n = 0; while (!work.next().done) n++; return n; }; return { open: map.width > 0, left: left(town) + left(marks), memory: memory() };
+  },
 };
 if (params.has('play')) {
   const long = (Number(params.get('play')) || 8) * 1000; let start = 0;

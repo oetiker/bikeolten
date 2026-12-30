@@ -31,6 +31,8 @@ if (what === 'memory') for (const [name, size] of Object.entries(SIZES)) {
     const [before, during, after] = await c.run(() => { window.bench.to(1, 3); const during = window.bench.memory(); return [window.bench.before, during, window.bench.dispose()]; });
     const same = JSON.stringify(before) === JSON.stringify(after); if (!same) bad++; console.log(name, same ? 'same' : 'DIFFERENT', JSON.stringify({ before, during, after })); await c.run(() => window.bench.load());
   }
+  const [before, early] = await c.run(async () => { window.bench.dispose(); return [window.bench.before, await window.bench.early()]; }), well = !early.open && !early.left && JSON.stringify(early.memory) === JSON.stringify(before);
+  if (!well) bad++; console.log(name, 'ended before its first picture:', well ? 'all given back' : 'FAILED', JSON.stringify(early));
 }
 if (what === 'time') for (const [name, size] of Object.entries(SIZES)) {
   await open(query('bridge', size), size); const steps = await c.run(() => window.bench.steps);
