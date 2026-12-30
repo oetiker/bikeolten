@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { once } from './device';
 import { random } from './kit';
+import { atOnce } from './slices';
 
 const N = 512;
 let shared: THREE.DataTexture | undefined;
@@ -17,22 +18,31 @@ function lattice(cells: number, seed: number) {
 }
 
 /** Plaster and stone grain, made here once: slope in red and green, soft blotches in blue, fine speckle in alpha. */
-export function grain(): THREE.DataTexture {
+export function grain(): THREE.DataTexture { return shared ?? atOnce(graining()); }
+/** The same in slices: `grain` finds it done afterwards, and whoever asks before makes it at once. */
+export function* graining(): Generator<void, THREE.DataTexture> {
   if (shared) return shared;
   const height = new Float32Array(N * N), out = new Uint8Array(N * N * 4), rnd = random(11);
   const fine = [[40, 0.9], [90, 0.8], [190, 0.6]].map(([c, k], i) => [lattice(c, i + 1), k] as const);
   const wide = [[4, 0.5], [9, 0.28], [21, 0.22]].map(([c, k], i) => [lattice(c, i + 20), k] as const);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let h = rnd() * 0.35;
-    for (const [f, k] of fine) h += f(x, y) * k;
-    height[y * N + x] = h;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let h = rnd() * 0.35;
+      for (const [f, k] of fine) h += f(x, y) * k;
+      height[y * N + x] = h;
+    }
+    if (y % 32 === 31) yield;
   }
   const at = (x: number, y: number) => height[(y & N - 1) * N + (x & N - 1)];
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let b = 0;
-    for (const [f, k] of wide) b += f(x, y) * k;
-    out.set([128 + (at(x - 1, y) - at(x + 1, y)) * 110, 128 + (at(x, y - 1) - at(x, y + 1)) * 110, Math.max(0, Math.min(255, (b - 0.5) * 420 + 128)), Math.min(255, at(x, y) / 2.65 * 255)], (y * N + x) * 4);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let b = 0;
+      for (const [f, k] of wide) b += f(x, y) * k;
+      out.set([128 + (at(x - 1, y) - at(x + 1, y)) * 110, 128 + (at(x, y - 1) - at(x, y + 1)) * 110, Math.max(0, Math.min(255, (b - 0.5) * 420 + 128)), Math.min(255, at(x, y) / 2.65 * 255)], (y * N + x) * 4);
+    }
+    if (y % 32 === 31) yield;
   }
+  if (shared) return shared; // somebody could not wait: all walls share one picture
   shared = once(new THREE.DataTexture(out, N, N));
   shared.wrapS = shared.wrapT = THREE.RepeatWrapping;
   shared.minFilter = THREE.LinearMipmapLinearFilter; shared.magFilter = THREE.LinearFilter;

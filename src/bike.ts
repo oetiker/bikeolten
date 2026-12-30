@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { buildHands, GRIP, WRIST } from './hands';
+import { parts } from './bike-parts';
+import { GRIP, WRIST } from './hands';
 import { gloveMaterial, matter, matterMaterial } from './matter';
 import type { Body } from './character';
-import { ANKLE, buildHead, buildScarf, buildShoe, buildTrunk, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
+import { ANKLE, FORE, HIP, Limbs, NECK, SHIN, SHOULDER, STANCE, THIGH, UPPER } from './rider';
 import { mirror, stretch } from './sculpt';
-import { BOTTOM, buildCranks, buildFrame, buildFront, buildWheel, CRANK, FRONT, HEAD, PAINT, RAKE, REAR, STAND, WHEEL } from './velo';
+import { BOTTOM, CRANK, FRONT, HEAD, PAINT, RAKE, REAR, STAND, WHEEL } from './velo';
 import { onSite, rideOn } from './pumptrack-plan';
 import { rearLight } from './rear-light';
 import { stair, tread } from './school-terrace';
@@ -65,25 +66,25 @@ export class Bike implements Body {
   }
 
   private build() {
-    const material = matterMaterial();
+    const material = matterMaterial(), made = parts();
     const solid = (g: THREE.BufferGeometry, to: THREE.Object3D) => { const o = new THREE.Mesh(g, material); o.castShadow = o.receiveShadow = true; to.add(o); return o; };
-    this.chassis = solid(buildFrame(), this.frame);
-    const rear = solid(buildWheel(true), this.frame); rear.position.set(0, WHEEL, REAR);
+    this.chassis = solid(made.frame, this.frame);
+    const rear = solid(made.rear, this.frame); rear.position.set(0, WHEEL, REAR);
     // Everything that turns with the handlebar swings around the tilted steering axis; the parts are built upright and moved there.
     this.rake.position.set(...HEAD); this.rake.rotation.x = -RAKE; this.rake.updateMatrix();
     const inverse = this.rake.matrix.clone().invert(), upright = new THREE.Group();
     inverse.decompose(upright.position, upright.quaternion, upright.scale);
     this.frame.add(this.rake); this.rake.add(this.front); this.front.add(upright);
-    this.fork = solid(buildFront(), upright);
-    this.hands = solid(buildHands(), upright); this.hands.morphTargetInfluences = [0, 0];
-    const fw = solid(buildWheel(false), upright); fw.position.set(0, WHEEL, FRONT); this.wheels = [rear, fw];
-    this.cranks = solid(buildCranks(), this.frame); this.cranks.position.set(...BOTTOM);
-    const shoe = buildShoe(); this.shoes = [solid(shoe, this.frame), solid(mirror(shoe), this.frame)];
-    const trunk = solid(buildTrunk(), this.trunk), head = solid(buildHead(), this.head);
+    this.fork = solid(made.front, upright);
+    this.hands = solid(made.hands, upright); this.hands.morphTargetInfluences = [0, 0];
+    const fw = solid(made.wheel, upright); fw.position.set(0, WHEEL, FRONT); this.wheels = [rear, fw];
+    this.cranks = solid(made.cranks, this.frame); this.cranks.position.set(...BOTTOM);
+    const { shoe } = made; this.shoes = [solid(shoe, this.frame), solid(mirror(shoe), this.frame)];
+    const trunk = solid(made.trunk, this.trunk), head = solid(made.head, this.head);
     this.head.position.set(...NECK); this.trunk.add(this.head); this.frame.add(this.trunk);
     this.arms = solid(this.limbs.geometry, this.frame); this.arms.frustumCulled = false;
     // Winter: a scarf, and knitted gloves over the hands.
-    const scarf = solid(buildScarf(), this.trunk), glove = gloveMaterial(), skin = this.skin = material;
+    const scarf = solid(made.scarf, this.trunk), glove = gloveMaterial(), skin = this.skin = material;
     const wrap = (s: Season) => { scarf.visible = s === 'winter'; this.hands.material = s === 'winter' ? glove : skin; }; wrap(current().season); onSeason(wrap);
     this.body = [trunk, head, scarf, ...this.shoes];
     // On its stand: the same numbers, without what belongs to the rider and with the leg of the stand folded out.
