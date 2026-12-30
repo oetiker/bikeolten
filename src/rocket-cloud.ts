@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { NEAR, SLICES } from './rocket-path';
 import { linked, picture, sheet } from './space';
 
-/** Pixels of the noise, which is drawn once by the graphics card and repeats without a seam: density, light from the upper left, a second density. */
+/** Pixels of the noise, which is drawn once by the graphics card and repeats without a seam: density, and light from the upper left. */
 const SIDE = 512;
 const HASH = /* glsl */`uvec3 mixed(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
 vec3 dice(ivec2 c, int n){ return vec3(mixed(uvec3(uvec2(c), uint(n))) >> 12u) / 1048575.; }`;
@@ -35,7 +35,7 @@ float cloud(vec2 p, int seed){
 }
 void main(){
   vec2 p = at_ * .5 + .5; float d = cloud(p, 1);
-  gl_FragColor = vec4(d, clamp(.5 + 2.6 * (d - cloud(p + vec2(-.012, .014), 1)), 0., 1.), cloud(p, 40), 1.);
+  gl_FragColor = vec4(d, clamp(.5 + 2.6 * (d - cloud(p + vec2(-.012, .014), 1)), 0., 1.), 0., 1.);
 }`;
 
 const n = SLICES.length, float = (x: number) => x.toFixed(3);
@@ -45,19 +45,19 @@ const float R = 6371.; // km, as all lengths here
 ${HASH}
 vec2 ray, ahead, across; float pixel;
 // The noise at a place that lies \`far\` away, \`tile\` km to a side; drawn out towards the middle by what it moved since the last picture, as a camera would.
-vec3 look(vec2 at, float far, float tile, vec2 by){
+vec2 look(vec2 at, float far, float tile, vec2 by){
   float own = pixel * far, run = length(ray) * high * moved;
-  return textureGrad(noise, at / tile + by, ahead * max(own, run) / tile, across * max(own, run / 12.) / tile).rgb;
+  return textureGrad(noise, at / tile + by, ahead * max(own, run) / tile, across * max(own, run / 12.) / tile).rg;
 }
 vec2 place(int k){ return dice(ivec2(k + 64, 7), 3).xy; }
 // Fields of cloud as large as the view needs them, fixed to the ground. Every doubling of the distance the next size takes over, little by little.
-vec3 fields(vec2 at, float far, int k){
-  float tile = 2.6 * exp2(float(k)); vec2 by = place(k); vec3 fine = look(mat2(.86, .51, -.51, .86) * at, far, tile * .19, by.yx); // turned, so that nothing repeats
+vec2 fields(vec2 at, float far, int k){
+  float tile = 2.6 * exp2(float(k)); vec2 by = place(k); vec2 fine = look(mat2(.86, .51, -.51, .86) * at, far, tile * .19, by.yx); // turned, so that nothing repeats
   return .7 * look(at, far, tile, by) + .3 * fine;
 }
 
 // How light it is: heaps lit from the side, dark in the hollows between them.
-float body(vec3 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
+float body(vec2 c){ return clamp((c.g - .5) * 1.3 + .1 + .85 * c.r, 0., 1.); }
 
 void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
@@ -66,7 +66,7 @@ void main(){
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
-    vec3 c = look(ray * far, far, .9, place(i));
+    vec2 c = look(ray * far, far, .9, place(i));
     float edge = mix(-.3, .56, smoothstep(.9, .5, z)); // torn below, whole further up
     a *= smoothstep(edge, edge + .3, c.r) * .85;
     sum += left * a * mix(shade, light, clamp(body(c) * 1.4 - .3, 0., 1.) * .85 + .15 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
@@ -78,7 +78,7 @@ void main(){
     float m = (R + far) * length(d.xy), b = -(R + far) * d.z;
     if (m < R) {
       float t = far * (2. * R + far) / (b + sqrt((R - m) * (R + m))); vec3 p = normalize(vec3(t * d.xy, R + far + t * d.z)); vec2 at = 2. * R * p.xy / (1. + p.z);
-      float size = log2(far), k = floor(size), f = size - k; vec3 c = mix(fields(at, far, int(k)), fields(at, far, int(k) + 1), f);
+      float size = log2(far), k = floor(size), f = size - k; vec2 c = mix(fields(at, far, int(k)), fields(at, far, int(k) + 1), f);
       c = .5 + (c - .5) / sqrt(f * f + (1. - f) * (1. - f)); // two at once are paler than one
       float edge = .85 - 1.2 * pow(cover, 1.6), a = deck * smoothstep(edge, edge + .35, c.r) * smoothstep(0., .25, cover);
       sum += a * mix(shade, light, body(c)); left -= a;
