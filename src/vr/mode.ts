@@ -60,7 +60,7 @@ export class HeadsetMode implements Mode {
 
   constructor(readonly game: Game, private far: number) {
     let reached: string | null = null; if (!HELD) try { reached = localStorage.getItem(REACHED); } catch { /* private window: every start is the first */ }
-    this.memory = recall(reached, MOST); this.level = Math.floor(number('level', 1, MOST, this.memory.level)) - 1; this.pace = new Pace(this.level);
+    this.memory = recall(reached, MOST, Date.now()); this.level = Math.floor(number('level', 1, MOST, this.memory.level)) - 1; this.pace = new Pace(this.level);
     this.settings = new Menu(() => this.choices, game.map, () => game.bike.position); this.view = new View(game.renderer, game.scene, game.snow, far, () => !game.ground.far['fading'].size); this.levels = new Levels(game, this.view.camera);
     game.scene.add(this.board.mesh, this.view.rig); this.view.rig.add(this.settings.group);
     try { this.chosen = parse(localStorage.getItem(STORE)); } catch { /* private window: chosen anew for every visit */ } delete this.chosen.season; delete this.chosen.snow; this.stored = JSON.stringify(this.chosen);
@@ -82,7 +82,7 @@ export class HeadsetMode implements Mode {
   /** The graphics card gave up during a session. Counted at once, since the page is dead and may be closed: the next start is a new load, and a lighter one. */
   private lose() {
     if (HELD || this.lost || !this.session) return; const { position: { x, z }, heading: h } = this.game.bike;
-    this.lost = { at: this.on ? { x, z, h } : undefined }; this.remember(fell(this.memory, this.level + 1)); lighter(true);
+    this.lost = { at: this.on ? { x, z, h } : undefined }; this.remember(fell(this.memory, this.level + 1, Date.now())); lighter(true);
   }
   /** Into the game without glasses. */
   private way() {
