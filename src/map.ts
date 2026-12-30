@@ -45,7 +45,7 @@ export class Atlas {
   private sheets = new Map<Tile, HTMLCanvasElement>();
   private squares = new Map<number, { roads: number[]; rails: number[] }>();
   private all: Lines | null = null; private named: Named[] | null = null; private border: Path2D | null = null; private beyond: Path2D | null = null;
-  private outline: Outline | null; private hills: HTMLCanvasElement | null = null;
+  private outline: Outline | null; private hills: { picture: HTMLCanvasElement; around: boolean } | null = null; // `around`: with the hills around the town
   private picture: ImageBitmap | null = null; private asked: Promise<void> | null = null; private open = false; private done: (() => void) | null = null;
 
   constructor(private world: World, private root: string) {
@@ -145,14 +145,14 @@ export class Atlas {
 
   /** Light from the north-west on the hills, as a transparent picture. */
   private shade(): HTMLCanvasElement {
-    if (this.hills) return this.hills;
+    const around = !!this.world.array('backHeight'); if (this.hills?.around === around) return this.hills.picture; // once before the hills around the town have come, and once with them
     const { cols, rows, x0, z0, step } = this.ground, [c, g] = canvas(cols, rows), img = g.createImageData(cols, rows), h = new Float32Array(cols * rows);
     for (let r = 0; r < rows; r++) for (let i = 0; i < cols; i++) h[r * cols + i] = this.world.coarse(x0 + (i + 0.5) * step, z0 + (r + 0.5) * step);
     for (let r = 1; r < rows - 1; r++) for (let i = 1; i < cols - 1; i++) {
       const k = r * cols + i, a = (h[k + 1] - h[k - 1] + h[k + cols] - h[k - cols]) / (2 * step), v = Math.max(-1, Math.min(1, a * 1.1)); // rising to the south-east is lit
       img.data.set(v > 0 ? [255, 255, 240, v * 95] : [40, 50, 60, -v * 95], k * 4);
     }
-    g.putImageData(img, 0, 0); if (this.world.array('backHeight')) this.hills = c; return c; // before the hills around the town have come it is not kept
+    g.putImageData(img, 0, 0); this.hills = { picture: c, around }; return c;
   }
 
   /** The large map. */

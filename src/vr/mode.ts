@@ -80,7 +80,7 @@ export class HeadsetMode implements Mode {
   async prepare(camera: THREE.PerspectiveCamera) {
     this.camera = camera; blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) { this.settings.prepare(); this.button.disabled = false; } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+    if (able) { try { this.settings.prepare(); } catch { /* it only saves time later; thrown on, it would tell the visitor that Olten could not be loaded */ } this.button.disabled = false; } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
 
   private async enter() {
@@ -179,8 +179,9 @@ export class HeadsetMode implements Mode {
   private browse(dt: number) {
     const { settings, view, pads } = this; if (this.again > 0 && --this.again === 0) settings.open(view.rig, view.camera); // straight ahead was set anew: it comes along
     const side = pads.right ? 'right' : 'left'; if (side !== this.side) { this.side = side; this.buttons.hush(); settings.hush(); } // what the other one holds was not meant for the menu
+    const blind = view.numbers.dark === 1; if (blind) settings.hush(); // nobody sees what a pull in the dark would hit
     const w = this.buttons.read({ left: null, right: pads[side] }, dt, true); if (w.menu) { this.shut(); return; }
-    const place = settings.work(pads[side], dt); if (place) { this.shut(); this.go(...place); return; } if (!w.hop) return;
+    const place = settings.work(pads[side], dt); if (place) { this.shut(); this.go(...place); return; } if (!w.hop || blind) return;
     const cell = settings.choose(); if (!cell) return;
     // The glasses show the last picture until a new one is ready, and new shaders take their time: that picture has to be a dark one already.
     if (cell.set && !cell.on && DARK.includes(cell.group!)) { this.next = cell.set; view.dim(); } else if (cell.set) this.set(cell.set);

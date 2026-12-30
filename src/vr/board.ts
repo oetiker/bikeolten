@@ -125,10 +125,10 @@ export class Menu {
   /** In every picture while the menu is open. The hand that points moves the map with the trigger and brings it nearer with the stick; returned is the place to jump to. */
   work(hand: Hand | null, dt: number): [x: number, z: number] | null {
     if (this.page !== 'map') return null;
-    const { at, chart: { box } } = this, { x, z } = this.me(); if (Math.hypot(x - this.own.x, z - this.own.y) > 1) { this.home(); this.stale = true; this.since = 0; } // opened while the town at the end of a jump was still being fetched; drawn a little later, when the arrow has turned as well
+    const { at, chart: { box } } = this, { x, z } = this.me(); if (Math.hypot(x - this.own.x, z - this.own.y) > 1) { this.home(); this.hush(); this.stale = true; this.since = 0; } // opened while the town at the end of a jump was still being fetched; drawn a little later, when the arrow has turned as well
     if (!hand) this.hush(); // not `update`: that would take it for a trigger let go
     else {
-      const { drag, jump } = this.grip.update(hand.trigger, at), near = dead(-hand.y); if (jump) return place(this.section, ...jump, MAP);
+      const { drag, jump } = this.grip.update(hand.trigger, at), near = hand.trigger ? 0 : dead(-hand.y); if (jump) return place(this.section, ...jump, MAP); // no zoom while the trigger is held: it would move the place that the pull aims at
       if (drag) this.show(moved(this.section, ...drag, box, MAP)); if (near) this.show(zoomed(this.section, near, dt, ...(at ?? [MAP.w / 2, MAP.h / 2] as At), box, MAP));
     }
     this.paint(dt); return null;
