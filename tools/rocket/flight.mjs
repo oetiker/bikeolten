@@ -101,7 +101,7 @@ if (['off', 'bike', 'foot', 'eyes', 'row', 'skip'].some(does)) {
     for (const t of [0.5, 2.0, 2.45, 4, 7, 9.5, 11]) {
       if (!await flight()) { check(false, `skip at ${t}: no flight`); continue; } await pass(t); await down('KeyW'); let s = 0, n = 0;
       while (s < 13 && await c.run(() => flying())) { s += await pass(.25, '() => !flying()'); if (++n % 2) await again('KeyW'); }
-      check(t < 1.5 ? Math.abs(s + t - 12.8) < .4 : s <= 1.8 + .04, `skip at ${t} s: ${t < 1.5 ? 'nothing' : 'on the mat'} after ${s.toFixed(2)} s more`);
+      check(t < 1.5 ? Math.abs(s + t - 12.4) < .4 : s <= 1.8 + .04, `skip at ${t} s: ${t < 1.5 ? 'nothing' : 'on the mat'} after ${s.toFixed(2)} s more`);
       for (let i = 0; i < 6; i++) { await pass(.5); await again('KeyW'); }
       const r = await c.run(() => ({ speed: velo.me.speed, held: velo.input.held('KeyW'), air: velo.me.body.airborne })); check(r.speed === 0 && !r.held && !r.air, `skip at ${t} s: W held for 3 s after the landing does not ride (${r.speed})`);
       await up('KeyW'); await down('KeyW'); await pass(.6); const v = await c.run(() => velo.me.speed); await up('KeyW'); check(v > .5, `skip at ${t} s: let go and pressed again it rides (${v.toFixed(2)} m/s)`);

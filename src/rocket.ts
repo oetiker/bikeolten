@@ -1,7 +1,6 @@
 /** The rocket from the trampoline: the third bounce in a row leads through the clouds up to where the Earth is a small ball, and back onto the same mat.
  * The game stands still meanwhile (`away` in main.ts), only its camera is moved: below the clouds the town is drawn as ever, above them src/space.ts.
- * The clouds between lie over both
- * (src/rocket-cloud.ts). How high and how cloudy it is says src/rocket-path.ts. This file is fetched at the first bounce, and nothing of a flight is left after the landing. */
+ * The clouds between lie over both (src/rocket-cloud.ts). How high and how cloudy it is says src/rocket-path.ts. This file is fetched at the first bounce, and nothing of a flight is left after the landing. */
 import * as THREE from 'three';
 import type { Body } from './character';
 import { fault } from './device';

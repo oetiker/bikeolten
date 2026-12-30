@@ -30,7 +30,7 @@ export function ballHeight(fov: number, aspect: number): number {
 }
 
 /** Seconds of the stages: up over the town, through the clouds, up to the ball, stillness, down to the clouds, through them, down to the mat. */
-const RISE = 2.3, PASS = 1.3, OUT = 3.2, STILL = 1.1, BACK = 2.35, DIP = 1.05, FALL = 1.5;
+const RISE = 2.3, PASS = 1.05, OUT = 3.2, STILL = 1.1, BACK = 2.35, DIP = 0.95, FALL = 1.5;
 const IN = RISE + PASS, BALL = IN + OUT, TURN = BALL + STILL, SINK = TURN + BACK, DROP = SINK + DIP, END = DROP + FALL;
 /** A skip: seconds until one stands on the mat. */
 const HURRY = 1.6;
@@ -92,8 +92,9 @@ export class Path {
     const since = h ? END : t, near = min(since, left);
     return {
       above, high, over,
-      cloud: smooth(600, 1300, high) * (1 - smooth(log(12e3), log(1500e3), log(high + 1))),
-      down: smooth(0.3, 0.9, since) * smooth(0, 0.6, left),
+      cloud: smooth(600, 1300, high) * (1 - smooth(log(8e3), log(1500e3), log(high + 1))),
+      // After a skip one falls faster: the view waits until the last shreds of cloud, which are drawn straight down, are behind.
+      down: smooth(0.3, 0.9, since) * smooth(0, h ? 0.5 : 0.6, left),
       lift: near < 0.3 ? 90 * near * near : Infinity,
       wind: above ? 12 * (1 - smooth(160e3, 1500e3, high)) : 12 * smooth(0, 200, high),
     };

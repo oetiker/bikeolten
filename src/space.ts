@@ -80,6 +80,14 @@ export async function linked(renderer: THREE.WebGLRenderer, quad: Sheet, camera:
   if (gl.isContextLost() || !currentProgram || !gl.getProgramParameter(currentProgram.program, gl.LINK_STATUS)) throw new Error('shader of the rocket ' + (currentProgram ? gl.getAttachedShaders(currentProgram.program)?.map(s => gl.getShaderInfoLog(s)).join('').slice(0, 300) : ''));
 }
 
+/** Draws once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall. */
+export function rehearse(draw: (one: THREE.WebGLRenderTarget) => void) {
+  const one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
+  // The target takes colours as the screen does (see Post).
+  one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+  try { draw(one); } finally { one.dispose(); }
+}
+
 export class Space {
   private quad: Sheet;
   private camera = new THREE.Camera();
@@ -105,17 +113,9 @@ export class Space {
       }
       whole?.close(); await picture();
       await linked(renderer, quad, camera, null);
-      await picture(); space.rehearse();
+      await picture(); rehearse(one => space.draw(4e5, new THREE.PerspectiveCamera(), one));
       return space;
     } catch (e) { space.dispose(); throw e; } finally { clearTimeout(late); whole?.close(); }
-  }
-
-  /** Draws once where nobody sees it: only then is all of it really on the card, and the first picture of the flight does not stall.*/
-  private rehearse() {
-    const one = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
-    // The target takes colours as the screen does (see Post).
-    one.texture.internalFormat = 'RGBA8'; (one as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
-    try { this.draw(4e5, new THREE.PerspectiveCamera(), one); } finally { one.dispose(); }
   }
 
   /** Unit vector to the sun, x east, y north, z up over Olten; `least`: light on the dark side, 0 to 1. */

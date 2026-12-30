@@ -3,17 +3,18 @@
  * and soft, at once grow smaller and sharper below, and then a white deck that goes on shrinking until the Earth shows between its fields; on the way down
  * just the reverse. Nothing here grows or shrinks by itself: all movement is that of the eye. */
 import * as THREE from 'three';
-import { NEAR, SLICES } from './rocket-path';
-import { linked, picture, sheet } from './space';
+import { device } from './device';
+import { NEAR, SLICES, TOP } from './rocket-path';
+import { linked, picture, rehearse, sheet } from './space';
 
 /** Pixels of the noise, which is drawn once by the graphics card and repeats without a seam: density, and light from the upper left. */
-const SIDE = 512;
+const SIDE = device.kind === 'full' ? 1024 : 512;
 const HASH = /* glsl */`uvec3 mixed(uvec3 v){ v = v * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
 vec3 dice(ivec2 c, int n){ return vec3(mixed(uvec3(uvec2(c), uint(n))) >> 12u) / 1048575.; }`;
 
 const NOISE = /* glsl */`
 varying vec2 at_; ${HASH}
-ivec2 wrap(ivec2 c, int n){ return ((c % n) + n) % n; }
+ivec2 wrap(ivec2 c, int n){ return (c + 64 * n) % n; } // the rest of a negative number is not defined
 // Heaps: 1 in the middle of a round, 0 between them; n fields to a side.
 float heaps(vec2 p, int n, int seed){
   p *= float(n); ivec2 c = ivec2(floor(p)); vec2 f = p - floor(p); float near = 1.;
@@ -44,16 +45,17 @@ uniform sampler2D noise; uniform vec2 lens; uniform float high, cover, moved; un
 const float R = 6371.; // km, as all lengths here
 ${HASH}
 vec2 ray, ahead, across; float pixel;
-// The noise at a place that lies \`far\` away, \`tile\` km to a side; drawn out towards the middle by what it moved since the last picture, as a camera would.
-vec2 look(vec2 at, float far, float tile, vec2 by){
-  float own = pixel * far, run = length(ray) * high * moved;
-  return textureGrad(noise, at / tile + by, ahead * max(own, run) / tile, across * max(own, run / 12.) / tile).rg;
+// The noise at a place that lies \`far\` away, \`tile\` km to a side and turned by an angle: from near by the pixels of the noise are large, and where they all
+// lie the same way one sees upright stripes. Drawn out towards the middle by what it moved since the last picture, as a camera would.
+vec2 look(vec2 at, float far, float tile, vec2 by, float angle){
+  float own = pixel * far, run = length(ray) * high * moved, s = sin(angle), c = cos(angle); mat2 turn = mat2(c, s, -s, c) / tile;
+  return textureGrad(noise, turn * at + by, turn * ahead * max(own, run), turn * across * max(own, run / 12.)).rg;
 }
 vec2 place(int k){ return dice(ivec2(k + 64, 7), 3).xy; }
 // Fields of cloud as large as the view needs them, fixed to the ground. Every doubling of the distance the next size takes over, little by little.
 vec2 fields(vec2 at, float far, int k){
-  float tile = 2.6 * exp2(float(k)); vec2 by = place(k); vec2 fine = look(mat2(.86, .51, -.51, .86) * at, far, tile * .19, by.yx); // turned, so that nothing repeats
-  return .7 * look(at, far, tile, by) + .3 * fine;
+  float tile = 2.6 * exp2(float(k)); vec2 by = place(k); float angle = by.x - .5;
+  return .7 * look(at, far, tile, by, angle) + .3 * look(at, far, tile * .19, by.yx, angle + .53); // turned, so that nothing repeats
 }
 
 // How light it is: heaps lit from the side, dark in the hollows between them.
@@ -66,8 +68,8 @@ void main(){
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
-    vec2 c = look(ray * far, far, .9, place(i));
-    float edge = mix(-.3, .56, smoothstep(.9, .5, z)); // torn below, whole further up
+    vec2 c = look(ray * far, far, .9, place(i), .17 * float(i) - .42);
+    float edge = mix(.56, -.3, smoothstep(.5, .9, z)); // torn below, whole further up
     a *= smoothstep(edge, edge + .3, c.r) * .85;
     sum += left * a * mix(shade, light, clamp(body(c) * 1.4 - .3, 0., 1.) * .85 + .15 * smoothstep(${float(SLICES[0])}, ${float(SLICES[n - 1])}, z)); left *= 1. - a;
   }
@@ -84,8 +86,9 @@ void main(){
       sum += a * mix(shade, light, body(c)); left -= a;
     }
   }
-  // Haze closes what the slices leave open: at 1 nothing at all is seen of what lies below.
-  float haze = left * smoothstep(.35, 1., cover) * (cover >= 1. ? 1. : high > ${float(SLICES[n - 1])} ? smoothstep(.8, 1., cover) : 1.);
+  // Haze closes what the slices leave open: at 1 nothing at all is seen of what lies below. Far above it goes at once, or it would lie between the fields. The two
+  // meet at the height where town and Earth change, as \`cover\` is 1 there: anywhere else the town would flash up for a moment.
+  float haze = left * smoothstep(.35, 1., cover) * (cover >= 1. ? 1. : high > ${float(TOP / 1000)} ? smoothstep(.8, 1., cover) : 1.);
   sum += haze * mix(shade, light, .6); left -= haze;
   gl_FragColor = vec4(sum + (dice(ivec2(gl_FragCoord.xy), 1).x - .5) / 255. * (1. - left), cover >= 1. ? 1. : 1. - left);
 }`;
@@ -94,16 +97,17 @@ export class Clouds {
   private quad; private noise; private camera = new THREE.Camera(); private last = 0;
 
   private constructor(private renderer: THREE.WebGLRenderer) {
-    this.noise = new THREE.WebGLRenderTarget(SIDE, SIDE, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
+    this.noise = new THREE.WebGLRenderTarget(SIDE, SIDE, { depthBuffer: false, format: THREE.RGFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8 });
     this.quad = sheet(FRAGMENT, { noise: { value: this.noise.texture }, lens: { value: new THREE.Vector2() }, high: { value: 0 }, cover: { value: 0 }, moved: { value: 0 }, tint: { value: new THREE.Vector3(1, 1, 1) } }, { transparent: true, premultipliedAlpha: true });
   }
 
-  /** Brings the shader and its noise to the graphics card. Rejects when it cannot, and leaves nothing behind then. */
+  /** Brings the shader and its noise to the graphics card, and draws once unseen. Rejects when it cannot, and leaves nothing behind then. */
   static async make(renderer: THREE.WebGLRenderer): Promise<Clouds> {
     const clouds = new Clouds(renderer), { quad, camera, noise } = clouds, make = sheet(NOISE, {});
     try {
       await linked(renderer, make, camera, noise); await linked(renderer, quad, camera, null); await picture();
       const before = renderer.getRenderTarget(); try { renderer.setRenderTarget(noise); renderer.render(make, camera); } finally { renderer.setRenderTarget(before); }
+      await picture(); rehearse(one => clouds.draw(2300, 1, new THREE.PerspectiveCamera(), one)); // here slices and deck are both drawn
       return clouds;
     } catch (e) { clouds.dispose(); throw e; } finally { make.geometry.dispose(); make.material.dispose(); }
   }
@@ -112,12 +116,12 @@ export class Clouds {
   tint(color: string) { const c = new THREE.Color(color).getRGB(new THREE.Color(), THREE.SRGBColorSpace); this.quad.material.uniforms.tint.value.set(c.r, c.g, c.b); this.last = 0; }
 
   /** Over what is on the screen, from `high` metres straight down; `cover` as in src/rocket-path.ts. Costs nothing where there is no cloud. */
-  draw(high: number, cover: number, camera: THREE.PerspectiveCamera) {
+  draw(high: number, cover: number, camera: THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget | null = null) {
     const { renderer, quad, last } = this, u = quad.material.uniforms, e = camera.projectionMatrix.elements, before = renderer.getRenderTarget(), clear = renderer.autoClear; this.last = high;
     if (cover <= 0) return;
     // The shutter is open for half of the time between two pictures.
     u.high.value = high / 1000; u.cover.value = cover; u.lens.value.set(1 / e[0], 1 / e[5]); u.moved.value = last ? Math.min(0.15, Math.abs(Math.log(high / last)) / 2) : 0;
-    try { renderer.autoClear = false; renderer.setRenderTarget(null); renderer.render(quad, this.camera); } finally { renderer.autoClear = clear; renderer.setRenderTarget(before); }
+    try { renderer.autoClear = false; renderer.setRenderTarget(target); renderer.render(quad, this.camera); } finally { renderer.autoClear = clear; renderer.setRenderTarget(before); }
   }
 
   dispose() { this.noise.dispose(); this.quad.geometry.dispose(); this.quad.material.dispose(); }

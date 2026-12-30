@@ -88,7 +88,7 @@ for (const ball of [BALL, ballHeight(62, 9 / 19.5)]) test(`one uninterrupted mov
 });
 
 test('a skip turns round once, and then everything grows until one stands on the mat', () => {
-  for (let at = DEAF; at < 11; at += 0.1) {
+  for (let at = DEAF; at < 10.7; at += 0.1) {
     const { all, skipped } = fly(1 / 60, at); assert.equal(skipped, true, `at ${at}`); const from = all.findIndex(m => m.t > at + 1e-9); let turned = false, was;
     for (let i = from; i < all.length; i++) {
       const v = Math.log((all[i].high + 10) / (all[i - 1].high + 10)) * 60; if (v < -1e-6) turned = true; else if (v > 1e-6) assert.ok(!turned, `rises again at ${all[i].t}, skipped at ${at}`);

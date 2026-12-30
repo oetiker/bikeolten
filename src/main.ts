@@ -326,7 +326,9 @@ async function main() {
     }
     if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
     ground.update(camera.position, dt); school.update(dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, rocket?.on ? rocket.reach : playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
-    contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
+    // The rocket lifts only what is drawn of a body, and hides it.
+    const drawn = (b: Bike | Walker) => rocket?.on ? { position: b.group.position, heading: b.heading } : b;
+    contact.update(drawn(bike), world, bike.shown && (me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90)); soles.update(drawn(walker), world, !me.riding && !firstPerson && jet.height < 1 && walker.group.visible); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
     if (headset?.paused) quiet(); else if (rocket?.on) sound.update(0, rocket.wind, false, Infinity); else sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
     if (headset?.on) headset.draw(camera); else { if (rocket?.above) rocket.draw(camera); else post.render(scene, camera); rocket?.veil(camera); }
