@@ -1,5 +1,4 @@
 /** How far the start is, as one number: for the wave over the table (src/prologue.ts) and for the bar on the first page. */
-import { REST, type Break } from './slices';
 
 /**
  * How long each step takes, in ms. Only the proportions count. The middle of a first visit whose shaders the graphics card knows and one where all are new to it, on a
@@ -17,8 +16,3 @@ export function reached(step: Step, share = 0): number {
 
 /** Tells every number that is higher than all before it: files that turn out to be more than was thought must not take anything back. */
 export function rising(tell: (share: number) => void): (share: number) => void { let most = 0; return share => { if (share > most) tell(most = share); }; }
-
-/** Passes on what a generator does and tells after each piece which share is done; about `pieces` are expected. Waiting is not a piece. */
-export function* counted<T>(work: Generator<Break, T>, pieces: number, tell: (share: number) => void): Generator<Break, T> {
-  for (let n = 0; ;) { const { done, value } = work.next(); if (done) return value; if (value !== REST) tell(Math.min(1, ++n / pieces)); yield value; }
-}

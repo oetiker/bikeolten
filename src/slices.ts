@@ -29,3 +29,8 @@ export async function inSlices<T>(work: Generator<Break, T>, budget = 12): Promi
 
 /** The same without a break, for tests, the robot and jumps. Not for what rests. */
 export function atOnce<T>(work: Generator<void, T>): T { for (;;) { const { done, value } = work.next(); if (done) return value; } }
+
+/** Passes on what a generator does and tells after each piece which share is done; about `pieces` are expected. Waiting is not a piece. */
+export function* counted<T>(work: Generator<Break, T>, pieces: number, tell: (share: number) => void): Generator<Break, T> {
+  for (let n = 0; ;) { const { done, value } = work.next(); if (done) return value; if (value !== REST) tell(Math.min(1, ++n / pieces)); yield value; }
+}

@@ -1,6 +1,6 @@
 // How far the start is (src/progress.ts): one number from 0 to 1 that never goes back.
 import assert from 'node:assert/strict'; import { test } from 'node:test';
-import { STEPS, counted, reached, rising } from '../../../src/progress.ts'; import { REST } from '../../../src/slices.ts';
+import { STEPS, reached, rising } from '../../../src/progress.ts'; import { REST, counted } from '../../../src/slices.ts';
 const names = Object.keys(STEPS), near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} ${b}`);
 
 test('from 0 to 1, each step begins where the one before ended', () => {
