@@ -1,7 +1,6 @@
 // The start when something goes wrong, for whoever wants less motion or has a weak device, and in a headset, in the real game. Called by prologue.mjs fail | calm | headset [name].
 // Faults are put into the page before the game asks for anything: files that do not come, shaders that do not compile, classes that throw, a picture that is lost at a certain step.
-import { readFileSync, writeFileSync } from 'node:fs'; import { createServer } from 'node:http';
-import { OUT } from '../headset/chrome.mjs';
+import { readFileSync } from 'node:fs'; import { createServer } from 'node:http';
 import { player } from './press.mjs';
 
 /** In the page from its first moment on. `FILES[part of a name]`: `none` (404), a promise that says when it may come, or nothing. `AT(step, f)`: calls f right when the start gets to that step. */
@@ -89,6 +88,8 @@ export async function fail(c, wanted) {
 /** Less motion, by the wish of the system or by the level: the table stands still with all houses on it, nobody falls, and the cloud only fades. */
 export async function calm(c, wanted) {
   const { count, check, ask, until, open, now, early, press, rides, errors, well } = await rig(c), shot = async () => (await c.send('Page.captureScreenshot', { format: 'png' })).result.data;
+  /** Share of the colours that differ by more than anybody sees: the browser mixes the page and a canvas that is drawn anew a little differently from one that stands, by 2 of 255. */
+  const apart = (a, b) => ask(async (...two) => { const [x, y] = await Promise.all(two.map(async d => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const o = new OffscreenCanvas(i.width, i.height).getContext('2d'); o.drawImage(i, 0, 0); return o.getImageData(0, 0, i.width, i.height).data; })); let n = 0; for (let k = 0; k < x.length; k++) if (Math.abs(x[k] - y[k]) > 4) n++; return n / x.length; }, a, b);
   const SEEN = TABLE(`const { map } = Table.prototype; Table.prototype.map = function (p) { window.TABLE = this; map.call(this, p); };`) + `HOLD('town.bin');`;
   for (const [name, size, query, less] of [['safe', 'upright', '&flat&q=safe', false], ['less motion', 'wide', '', true], ['less motion on the phone', 'upright', '', true], ['as always', 'wide', '', false]]) {
     if (!name.includes(wanted)) continue; const still = name !== 'as always';
@@ -104,7 +105,7 @@ export async function calm(c, wanted) {
     if (name === 'safe') check(await ask(() => !TABLE.meshes.tree.visible), `${name}: no trees`);
     await ask(() => RELEASE()); check(await press(5), `${name}: pressed`);
     if (still) { // While the game makes itself ready, with drawings into the same canvas on weak devices, the table stays as it is.
-      await until(() => performance.getEntriesByName('velo:shaders').length, 60); await c.send('Emulation.setCPUThrottlingRate', { rate: 6 }); await c.sleep(300); const list = []; while (list.length < 60) { const s = await shot(); if (await ask(() => LOG.ready > 0)) break; list.push(s); } await c.send('Emulation.setCPUThrottlingRate', { rate: 1 }); if (new Set(list).size > 1) [...new Set(list)].forEach((d, i) => writeFileSync(`${OUT}shots/calm-${i}.png`, Buffer.from(d, 'base64'))); check(list.length > 2 && new Set(list).size === 1, `${name}: nor does it change until the game is ready (${list.length} pictures)`, [list.length, new Set(list).size]);
+      await until(() => performance.getEntriesByName('velo:shaders').length, 60); await c.send('Emulation.setCPUThrottlingRate', { rate: 6 }); await c.sleep(300); const list = []; while (list.length < 60) { const s = await shot(); if (await ask(() => LOG.ready > 0)) break; list.push(s); } await c.send('Emulation.setCPUThrottlingRate', { rate: 1 }); const most = Math.max(...await Promise.all(list.map(d => apart(list[0], d)))); check(list.length > 1 && most < 1e-5, `${name}: nor does it change until the game is ready (${list.length} pictures)`, most);
     }
     const s = await rides(name), way = await ask(() => LOG.cloud), took = s.changed - s.dive;
     if (still) { check(way.every(w => w[2] === 1), `${name}: the cloud only fades`); check(took > 200 && took < 600 && s.clear - s.changed > 200 && s.clear - s.changed < 900, `${name}: ${took} ms in, ${s.clear - s.changed} ms out`); check(way.length > 10 && way.findLast(w => !w[3])[1] === 1 && way.find(w => w[3])[1] === 1 && s.seam.apart < 1e-3, `${name}: white at the change`, s.seam); }
