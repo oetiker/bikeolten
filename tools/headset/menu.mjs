@@ -27,6 +27,8 @@ const load = async (query = '', script = undefined) => {
       p.yaw = Math.atan2(-d.x, -d.z) * 180 / Math.PI; p.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180 / Math.PI;
     };
     T.away = side => { XR[side].pose.yaw += 180; };
+    /** Many pictures: read back now and then, or headless Chrome stalls for ever. */
+    T.steps = (n, each = () => {}) => { const gl = velo.renderer.getContext(); for (let i = 0; i < n; i++) { each(); XR.step(1); if (i % 30 === 29) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } };
     /** Shaders built since the last time. */
     const known = new WeakSet(); T.built = () => velo.renderer.info.programs.filter(p => !known.has(p) && known.add(p)).length;
     T.state = () => { const { choices } = h, l = velo.life; return { ...choices, season: T.season.current().season, snow: T.season.current().snow, leaves: T.season.SEASON.autumn.value, lies: T.season.SEASON.snow.value, night: velo.game.sky.night, fog: velo.game.sky.fog.density, sky: velo.game.switches.hour, cars: l.cars.filter(o => o.on).length, folk: l.people.all.length, part: { ...l.part }, muted: velo.sound.muted, dark: h.numbers.view.dark }; };
@@ -124,7 +126,7 @@ const run = {
     ok('Blick drehen: by a step, or smoothly', Math.abs(seen.steps[0] - Math.PI / 6) < 1e-6 && Math.abs(seen.steps[1] - Math.PI / 6) < 1e-6 && seen.smooth[0] < 0.05 && seen.smooth[1] > 0.3, seen);
     for (const follow of ['steps', 'smooth']) { await open(); await pick('follow', follow); await shut(); seen[follow] = await c.run(() => { XR.step(60); const b = velo.bike, off = () => Math.abs(b.heading - velo.headset.numbers.view.heading), h = b.heading; b.heading = h + 0.2; XR.step(60); const out = off(); b.heading = h; XR.step(60); return out; }); }
     ok('Velo dreht den Blick: in steps it waits for the next one, smoothly it follows', seen.steps > 0.19 && seen.smooth < 0.01, seen);
-    for (const edge of [0, 1, 2]) { await open(); await pick('edge', edge); await shut(); seen[edge] = await c.run(() => { for (let i = 0; i < 200; i++) { velo.bike.speed = 7; XR.step(1); } const { edge } = velo.headset.numbers.view; velo.bike.speed = 0; XR.step(100); return edge; }); }
+    for (const edge of [0, 1, 2]) { await open(); await pick('edge', edge); await shut(); seen[edge] = await c.run(() => { T.steps(200, () => { velo.bike.speed = 7; }); const { edge } = velo.headset.numbers.view; velo.bike.speed = 0; T.steps(100); return edge; }); }
     ok('Rand abdunkeln: none, a little, much', seen[0] === 0 && seen[1] > 0.1 && seen[2] > seen[1] * 1.5, seen);
     const { AIMS } = await import('../../src/vr/pace.ts'); for (const picture of ['fluent', 'rich', 'balanced']) { await open(); await pick('picture', picture); await shut(); seen[picture] = (await choices()).picture; } ok('Bild: the aim of the pace is the chosen one', Object.keys(AIMS).every(p => seen[p] === p), seen);
   },
