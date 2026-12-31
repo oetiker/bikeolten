@@ -168,7 +168,7 @@ async function main() {
     if (!asked) { asked = true; void import('./rocket').then(m => m.Rocket.make(renderer)).then(r => { rocket = r; }, () => { asked = false; }); }
     if (!rocket || rocket.on || row % 3 || show || flight > 0) return false;
     away = true; ui.hush(); document.body.classList.add('rocket'); step('rocket');
-    rocket.start({ body: me.body, show: on => { if (me.riding) bike.show(on); else walker.group.visible = on; }, eyes: firstPerson, hour, land }, camera); return true;
+    rocket.start({ body: me.body, show: on => { if (me.riding) bike.show(on); else walker.group.visible = on; }, eyes: firstPerson, hour, fog: sky.fog, land }, camera); return true;
   };
   if (!vr) bike.spring.thrown = walker.spring.thrown = thrown;
 

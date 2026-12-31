@@ -49,7 +49,8 @@ void main(){
   c = mix(c, c * vec3(.4, .36, .3) + vec3(.002, .009, .026), sea);
   c = 1. - exp(-c * 1.9);
   c = mix(dot(c, vec3(.3, .6, .1)) * vec3(.4, .7, 1.4), c, .15 + .85 * day) * light;
-  float back = max(0., dot(p, normalize(sun - d))); c += sea * day * vec3(.88, .96, 1.) * (.07 * pow(back, 50.) + .16 * pow(back, 500.));
+  // A wide shine that gets brighter towards its middle, warm when the sun is low: one step of brightness alone looks like a grey spot.
+  float back = max(0., dot(p, normalize(sun - d))); c += sea * day * mix(vec3(1., .66, .4), vec3(1., .97, .88), smoothstep(.15, .6, sun.z)) * (.05 * pow(back, 24.) + .1 * pow(back, 160.) + .3 * pow(back, 1400.));
   c = mix(c, AIR * light, .25 * exp(-high / 400.) + .6 * pow(slant, 3.));
   float out_ = max(0., m - R) / (.015 * R); // 1 where the air ends
   vec3 sky = AIR * light * .7 * exp(-3. * out_) * (1. - smoothstep(.5, 1., out_));

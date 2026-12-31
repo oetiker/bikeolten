@@ -15,6 +15,9 @@ const { min } = Math;
 const TINT: Record<Hour, string> = { Morgen: '#f1ebe6', Tag: '#f5f8fa', Abend: '#dcbfae', Nacht: '#161d2e' };
 /** Seconds after which the picture of the Earth is given up; the next first bounce asks again. */
 const PATIENCE = 35;
+/** How much fog there is at most between the eye and the town, as density times metres. It lies low, so whoever is above it sees the town as if through a veil;
+ * three.js would make it thicker with every metre, until nothing but the lamps of the cars was left. */
+const VEIL = 0.9;
 /** Milliseconds within which the click of a finger comes that has just been lifted. */
 const CLICK = 600;
 
@@ -25,6 +28,7 @@ export interface Trip {
   /** First person: the body is hidden at once. */
   eyes: boolean;
   hour: Hour;
+  fog: THREE.FogExp2;
   /** Called once, whatever ends the flight. */
   land: () => void;
 }
@@ -63,7 +67,7 @@ const pushed = () => new Set([...navigator.getGamepads?.() ?? []].flatMap(p => p
 
 export class Rocket {
   on = false;
-  private trip!: Trip; private path!: Path; private now!: Moment; private ear?: Ear; private pads = new Set<string>(); private off = new AbortController();
+  private trip!: Trip; private path!: Path; private now!: Moment; private ear?: Ear; private pads = new Set<string>(); private thick = 0; private off = new AbortController();
   private from = new THREE.Vector3(); private view_ = new THREE.Quaternion(); private below = new THREE.Quaternion(); private basis = new THREE.Matrix4(); private ahead = new THREE.Vector3(); private side = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
 
   /** Lies over the page, clear, and takes the taps. */
@@ -90,7 +94,7 @@ export class Rocket {
   get reach() { return 130 + 1.25 * this.high; }
 
   start(trip: Trip, camera: THREE.PerspectiveCamera) {
-    this.trip = trip; this.on = true;
+    this.trip = trip; this.thick = trip.fog.density; this.on = true;
     try {
       this.path = new Path(ballHeight(camera.fov, camera.aspect)); this.now = this.path.step(0); this.clouds.tint(TINT[trip.hour]); this.canvas.after(this.pane);
       // Over Olten x is east, y north and z up; in the town y is up and z south.
@@ -111,6 +115,7 @@ export class Rocket {
       const pads = pushed(); if ([...pads].some(b => !this.pads.has(b))) this.path.skip(); this.pads = pads;
       const { above, down, lift, over } = this.now = this.path.step(dt), { body, eyes, show } = this.trip, p = body.position, high = this.high;
       if (over) { this.end(); return; }
+      this.trip.fog.density = min(this.thick, VEIL / (high + 1));
       const seen = lift !== Infinity && !above && !eyes; show(seen);
       // Together with the camera and ahead of it: so it leaves the picture upwards, and comes back into it from there. Not from its own eyes, which are taken from where it stands.
       body.group.position.y = p.y + (seen ? high + lift : 0);
@@ -135,7 +140,7 @@ export class Rocket {
   private end() {
     if (!this.on) return; this.on = false;
     const { body, show, land } = this.trip;
-    for (const put of [() => this.ear?.close(), () => this.off.abort(), () => show(true), () => { body.group.position.y = body.position.y; }, () => this.pane.remove(), () => this.space.dispose(), () => this.clouds.dispose()]) try { put(); } catch (e) { fault(`rocket end ${String(e)}`); }
+    for (const put of [() => this.ear?.close(), () => this.off.abort(), () => show(true), () => { this.trip.fog.density = this.thick; }, () => { body.group.position.y = body.position.y; }, () => this.pane.remove(), () => this.space.dispose(), () => this.clouds.dispose()]) try { put(); } catch (e) { fault(`rocket end ${String(e)}`); }
     land();
   }
 }

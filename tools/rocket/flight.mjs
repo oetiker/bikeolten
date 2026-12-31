@@ -1,20 +1,22 @@
 // The whole rocket (src/rocket.ts) in the game: bouncing with real keys and fingers, the flight, the landing, skipping, and when there is none.
 // The clock of the page is driven by hand, so nothing depends on the speed of the computer. Needs a development server of its own, then from the root of the checkout:
 //   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5690
-//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=270 node tools/rocket/flight.mjs [off] [bike] [foot] [eyes] [row] [skip] [touch] [vr] [broken] [pictures]
+//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=400 node tools/rocket/flight.mjs [off] [bike] [foot] [eyes] [row] [skip] [touch] [vr] [broken] [fail] [pictures]
 // Without a name all parts but the last; PORT is the debugging port of its headless Chrome. `pictures`: twelve looks at one flight by bike by day, as the
 // browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT); TIMES=2.1,2.2 other moments, in seconds after the start, in flight-times.jpg.
 import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
 const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
-const PARTS = ['off', 'bike', 'foot', 'eyes', 'row', 'skip', 'touch', 'vr', 'broken'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
+const PARTS = ['off', 'bike', 'foot', 'eyes', 'row', 'skip', 'touch', 'vr', 'broken', 'fail'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
 if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
 const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
 const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|rocket-cloud|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
 
 /** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
-const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
+const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }
+  // The picture of the Earth as the part \`fail\` wants it: 'refuse', 'wait' until let go, or by itself.
+  { const own = window.fetch; window.fetched = 0; window.fetch = (url, more) => { if (!String(url).includes('earth.webp')) return own(url, more); fetched++; if (window.earth === 'refuse') return Promise.reject(new TypeError('refused by the test')); if (window.earth === 'wait') return new Promise(go => { window.letGo = () => go(own(url)); }); return own(url, more); }; }`;
 let clocked = false, scripted = false, size = [640, 400], fingers = false;
 /** What the game has noted as faults, on this page. */
 const faults = () => c.run(() => ['velo-trace', 'velo-vr-trace'].flatMap(k => JSON.parse(localStorage.getItem(k))?.errors ?? []));
@@ -165,6 +167,42 @@ if (does('broken')) {
     const go = s => c.run(s => { try { pass(s, () => rows.some(r => r[1]) && !flying()); return ''; } catch (e) { return String(e); } }, s); threw += await go(12); if (name === 'end') threw += await go(16); await up('Space');
     const lands = await c.run(() => { const l = JSON.parse(localStorage.getItem('velo-trace')).steps.map(s => s[1]); return l.slice(l.lastIndexOf('rocket') + 1).filter(s => s === 'ride').length; }); await pass(4); await down('KeyW'); await pass(.6); await up('KeyW');
     const r = await c.run(() => ({ rocket: !!velo.rocket(), look: look(), speed: velo.me.speed })), noted = await faults(); check(!threw && !r.rocket && !r.look.rocket && lands === 1 && r.speed > .5 && noted.some(f => f.includes(`rocket ${name}`)), `broken at the ${name}: landed ${lands} times, rides on with ${r.speed.toFixed(2)} m/s, noted ${JSON.stringify(noted)} ${threw}`);
+  }
+}
+if (does('fail')) {
+  // The picture does not come, comes late, or comes the second time; the page is hidden, turned or loses its graphics memory in the middle.
+  scripted = false; fingers = false; size = [640, 400]; await open('q=full'); const wait = () => c.sleep(120), bounce = async n => { for (let i = 0; i < n; i++) { const had = await c.run(() => rows.length); await pass(12, `() => rows.length > ${had} || flying()`); await pass(.1); await wait(); } return c.run(() => ({ rows: rows.map(r => r[0] + (r[1] ? '!' : '')).join(' '), fetched: window.fetched, on: flying() })); };
+  await c.run(() => { earth = 'refuse'; mat(); }); await down('Space'); let r = await bounce(7); check(!r.on && r.fetched >= 3 && !(await faults()).length && !c.seen.errors.length, `fail: refused, ordinary bounces (${r.rows}), asked ${r.fetched} times, nothing noted`);
+  await up('Space'); await pass(12, '() => !velo.me.body.airborne && !velo.me.body.spring.busy'); await c.run(() => { earth = ''; fetched = 0; rows.length = 0; }); check(await flight(), `fail: refused first, in the next row it flies`); await pass(16, '() => !flying()');
+  await open('q=full'); await c.run(() => { earth = 'wait'; mat(); }); await down('Space'); r = await bounce(4); check(!r.on && r.fetched === 1, `fail: not there at the third bounce, an ordinary one (${r.rows})`);
+  await c.run(() => letGo()); for (let i = 0; i < 100 && !await c.run(() => !!velo.rocket?.()); i++) { await c.run(() => STEP(1, 0)); await c.sleep(50); } r = await bounce(2); check(r.on && /6!$/.test(r.rows) && r.fetched === 1, `fail: it has come, the sixth starts it (${r.rows})`); await up('Space'); await pass(16, '() => !flying()');
+  /** Rides again as ever? */
+  const rides = async () => { await pass(3, '() => !velo.me.body.airborne'); await down('KeyW'); await pass(.8); await up('KeyW'); return c.run(() => ({ speed: velo.me.speed, shown: shown(), up: velo.me.body.group.position.y - velo.me.position.y, look: look() })); };
+  const TIMES = [1, 2.4, 5, 9.7], well = r => r.speed > .5 && r.shown && Math.abs(r.up) < .3 && !r.look.rocket && !r.look.cloud && !r.look.dialog, wind = () => c.run(() => velo.sound.wind?.gain.value ?? -1);
+  for (const t of TIMES) {
+    if (!await flight()) { check(false, `hidden at ${t}: no flight`); continue; } await pass(t); await c.sleep(300); const blown = await wind(); await c.run(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    const at = await c.run(() => ({ on: flying(), all: look() })); await c.sleep(1200); const still = await wind(); await c.run(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }); const r = await rides();
+    check(!at.on && well(r) && still >= 0 && still < .002, `hidden at ${t} s: down at once, wind ${blown.toFixed(3)} and then ${still.toFixed(4)}, rides on with ${r.speed.toFixed(2)} m/s`);
+  }
+  const turn = async (w, h) => { await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await c.sleep(200); await c.run(() => STEP(1, 0)); };
+  /** Width and height of all that is brighter than the stars around the middle of the screen. */
+  const ball = async () => { await c.sleep(100); const { data } = (await c.send('Page.captureScreenshot', { format: 'png' })).result; return c.run(async src => { const i = new Image(); i.src = 'data:image/png;base64,' + src; await i.decode(); const w = i.width, h = i.height, g = new OffscreenCanvas(w, h).getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, w, h).data, lit = (x, y) => { const k = (y * w + x) * 4; return d[k] + d[k + 1] + d[k + 2] > 24; }, run = (dx, dy) => { let n = 0, dark = 0; for (let x = w >> 1, y = h >> 1; x >= 0 && y >= 0 && x < w && y < h && dark < 6; x += dx, y += dy, n++) dark = lit(x, y) ? 0 : dark + 1; return n - dark; }; return { w, h, across: run(1, 0) + run(-1, 0), along: run(0, 1) + run(0, -1) }; }, data); };
+  for (const t of [...TIMES, 6.5]) {
+    await turn(400, 640); if (!await flight()) { check(false, `turned at ${t}: no flight`); continue; } await pass(t); await turn(640, 400); const b = t === 6.5 ? await ball() : null, s = await pass(16, '() => !flying()'), r = await rides();
+    check(well(r) && Math.abs(s + t - 12.4) < .5 && (!b || Math.abs(b.across / b.along - 1) < .04 && b.across > 60 && b.across < 400), `turned from upright to wide at ${t} s: goes on for ${s.toFixed(1)} s, rides on with ${r.speed.toFixed(2)} m/s ${b ? `the ball is round, ${b.across} by ${b.along} of ${b.w} x ${b.h}` : ''}`);
+  }
+  // The graphics memory is taken away: in the flight, and while the rocket is being made (k: pictures since the file has come). Every time a page of its own.
+  const lose = () => c.run(() => { velo.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); });
+  for (const [name, t, k] of [...TIMES.map(t => [`context lost at ${t} s`, t]), ...[0, 2, 4, 6, 8, 11].map(k => [`context lost ${k} pictures after the file came`, 0, k])]) {
+    scripted = false; await open('q=full'); c.seen.errors.length = 0; let on = true;
+    if (k === undefined) { on = await flight(); await pass(t); } else { await c.run(() => { earth = 'wait'; mat(); }); await down('Space'); await pass(4, '() => rows.length >= 1'); await pass(.1); await wait(); await c.run(() => letGo()); await c.sleep(150); for (let i = 0; i < k; i++) { await c.run(() => STEP(1, 0)); await c.sleep(30); } }
+    const made = await c.run(() => !!velo.rocket?.()); await lose(); await c.sleep(400); if (k !== undefined) await up('Space');
+    const r = await c.run(() => { const d = document.getElementById('lost'), hit = b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; }; return { text: d?.querySelector('h2')?.textContent, open: !!d?.open, hit: [...d?.querySelectorAll('button') ?? []].map(hit), on: flying(), pane: !!document.getElementById('pane') }; }), wrong = c.seen.errors.filter(e => !/context/i.test(e)); c.seen.errors.length = 0;
+    check(on && r.text === 'Das Bild ist weg' && r.open && r.hit.length === 2 && r.hit.every(Boolean) && !r.on && !r.pane && !wrong.length, `${name}${k === undefined ? '' : made ? ' (it was there)' : ' (half way)'}: ${r.text}, buttons ${r.hit}, ${wrong.join(' | ') || 'no error'}`);
+    if (t === 5) { // and its button brings one back to the same place
+      const b = await c.run(() => { const r = [...document.querySelectorAll('#lost button')].at(-1).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: b[0], y: b[1], button: 'left', clickCount: 1 });
+      await c.sleep(1500); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); const p = await c.run(() => [velo.me.position.x, velo.me.position.z]); check(Math.hypot(p[0] - 900.35, p[1] - 552.9) < 1, `its button starts the game anew on the mat (${p.map(x => x.toFixed(1))})`); c.seen.errors.length = 0;
+    }
   }
 }
 console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 4).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); console.log(`     ${Math.round(performance.now() / 1000)} s in all`); process.exit(bad || c.seen.errors.length ? 1 : 0);
