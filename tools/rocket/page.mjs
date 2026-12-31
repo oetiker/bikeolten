@@ -1,8 +1,8 @@
-// For film.mjs and look.mjs: the game beside the mats, the clock of the page in our hands, and the three bounces that start the rocket.
+// For film.mjs, look.mjs and flight.mjs (its clock): the game beside the mats, the clock of the page in our hands, and the three bounces that start the rocket.
 import { spawnSync } from 'node:child_process';
 
 /** STEP(n, ms) draws n pictures that lie so far apart. */
-const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
+export const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }`;
 export const key = (c, type) => c.send('Input.dispatchKeyEvent', { type, code: 'Space', key: ' ', windowsVirtualKeyCode: 32 });
 
 /** On the mat, by day unless told otherwise. foot: got off the bike; eyes: as the player sees it; before: called in the opening flight. A page keeps its clock, so this is for the first page of a browser only. */

@@ -23,7 +23,7 @@ const CLICK = 600;
 
 export interface Trip {
   body: Body;
-  /** Shows or hides one's own body, without touching any light. */
+  /** Shows or hides one's own body; the number of lights stays, or all materials would be made anew. */
   show: (on: boolean) => void;
   /** First person: the body is hidden at once. */
   eyes: boolean;

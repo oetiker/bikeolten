@@ -1,20 +1,20 @@
 // The whole rocket (src/rocket.ts) in the game: bouncing with real keys and fingers, the flight, the landing, skipping, and when there is none.
 // The clock of the page is driven by hand, so nothing depends on the speed of the computer. Needs a development server of its own, then from the root of the checkout:
 //   node node_modules/vite/bin/vite.js --config tools/headset/vite.config.mjs --port 5690
-//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=400 node tools/rocket/flight.mjs [off] [bike] [foot] [eyes] [row] [skip] [touch] [vr] [broken] [fail] [pictures]
+//   BASE=http://127.0.0.1:5690/ PORT=5790 LIMIT=400 node tools/rocket/flight.mjs [off] [bike] [mist] [foot] [eyes] [row] [skip] [touch] [vr] [broken] [fail] [pictures]
 // Without a name all parts but the last; PORT is the debugging port of its headless Chrome. `pictures`: twelve looks at one flight by bike by day, as the
 // browser shows the page, in data/raw/work/rocket/flight-sheet.jpg (OUT); TIMES=2.1,2.2 other moments, in seconds after the start, in flight-times.jpg.
 import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
-const { BASE, OUT, chrome } = await import('../headset/chrome.mjs');
-const PARTS = ['off', 'bike', 'foot', 'eyes', 'row', 'skip', 'touch', 'vr', 'broken', 'fail'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
+const { BASE, OUT, chrome } = await import('../headset/chrome.mjs'), { CLOCK } = await import('./page.mjs');
+const PARTS = ['off', 'bike', 'mist', 'foot', 'eyes', 'row', 'skip', 'touch', 'vr', 'broken', 'fail'], asked = process.argv.slice(2), wanted = asked.length ? asked : PARTS, does = p => wanted.includes(p);
 if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
 const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
 const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|rocket-cloud|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
 
 /** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
-const CLOCK = `{ let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = (n, ms) => { for (let i = 0; i < n; i++) { const l = q; q = []; t += ms; l.forEach(f => f(t)); } }; }
+const SCRIPT = CLOCK + `
   // The picture of the Earth as the part \`fail\` wants it: 'refuse', 'wait' until let go, or by itself.
   { const own = window.fetch; window.fetched = 0; window.fetch = (url, more) => { if (!String(url).includes('earth.webp')) return own(url, more); fetched++; if (window.earth === 'refuse') return Promise.reject(new TypeError('refused by the test')); if (window.earth === 'wait') return new Promise(go => { window.letGo = () => go(own(url)); }); return own(url, more); }; }`;
 let clocked = false, scripted = false, size = [640, 400], fingers = false;
@@ -25,7 +25,7 @@ async function open(query) {
   if (scripted) await clean();
   await c.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: fingers }); await c.send('Emulation.setTouchEmulationEnabled', { enabled: fingers, maxTouchPoints: 5 });
   console.log(`     ${Math.round(performance.now() / 1000)} s: opens ${query}`);
-  c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (clocked) await c.go(url); else await c.go(url, CLOCK); clocked = scripted = true; await c.sleep(300);
+  c.seen.requests.length = 0; const url = `${BASE}?x=901&z=552&season=summer&${query}`; if (clocked) await c.go(url); else await c.go(url, SCRIPT); clocked = scripted = true; await c.sleep(300);
   await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); console.log('     ready'); for (let i = 0; i < 12; i++) { await c.run(() => STEP(2, 16)); await c.sleep(100); }
   await c.run(() => {
     const { me, renderer } = velo, gl = renderer.getContext(); velo.begin(); velo.land(); velo.game.switches.hour = 'Tag'; STEP(1, 16);
@@ -33,10 +33,12 @@ async function open(query) {
     window.pass = (s, stop = () => false, ms = 1000 / 30) => { let n = 0; const most = Math.round(s * 1000 / ms); while (n < most && !stop()) { STEP(1, ms); if (++n % 30 === 0) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } return n * ms / 1000; };
     const all = l => l.map(o => [+o.x.toFixed(4), +o.z.toFixed(4)]);
     window.state = () => ({ x: me.position.x, y: me.position.y, z: me.position.z, heading: me.heading, speed: me.speed, state: me.state, fuel: velo.jet.left, folk: JSON.stringify([all(velo.life.cars), all(velo.life.people.all)]) });
+    /** What the rocket changes of the town and has to put back: density of the fog, height of the front lamp, and whether the shadows right below bike and feet are drawn. */
+    const shades = velo.scene.children.filter(o => o.material?.uniforms?.strength && o.geometry.parameters?.width === 1.1); window.marks = () => JSON.stringify([velo.scene.fog.density, velo.bike.light.position.y, ...shades.map(o => o.visible)]);
     /** What the mats were asked, and how the world stood when one of them said yes. */
     window.rows = []; window.at = null;
     for (const s of new Set([velo.bike.spring, velo.walker.spring])) { const own = s.thrown; s.thrown = row => { const yes = own(row); rows.push([row, yes]); if (yes) at = state(); return yes; }; }
-    window.mat = (speed = 0) => { const y = velo.world.surface(900.35, 552.9, me.position.y); me.place(900.35, y, 552.9, 1); me.speed = speed; rows.length = 0; STEP(1, 16); };
+    window.mat = (speed = 0) => { const y = velo.world.surface(900.35, 552.9, me.position.y); me.place(900.35, y, 552.9, 1); me.speed = speed; rows.length = 0; STEP(1, 16); window.marked = marks(); };
     window.flying = () => !!velo.rocket?.()?.on;
     window.shown = () => me.riding ? velo.bike.frame.visible : velo.walker.group.visible;
     window.look = () => ({ dialog: !!document.querySelector('dialog[open]'), more: !document.getElementById('more').hidden, state: me.state, hour: velo.game.switches.hour, bare: document.body.classList.contains('bare'), flying: flying(), rocket: document.body.classList.contains('rocket'), cloud: !!document.getElementById('pane') });
@@ -56,23 +58,26 @@ async function rise() {
 /** Bounces with a real key until it flies; the key is let go then, unless it is to stay. */
 async function flight(keep = false, speed = 0) { await c.run(s => mat(s), speed); await down('Space'); const on = await rise(); if (!keep) await up('Space'); return on; }
 
+/** Are fog, lamp and shadows as they were on the mat? */
+const back = async name => { const [a, b] = await c.run(() => [marked, marks()]); check(a === b && JSON.parse(a).length === 4, `${name}: fog, lamp and shadows as before ${a}${a === b ? '' : ` ${b}`}`); };
 async function whole(name) {
   const before = fetched(); await c.run(() => mat(.1)); await down('Space'); await pass(.3); check(!before.length && !fetched().length, `${name}: nothing fetched before the first throw ${fetched()}`);
   const on = await rise(), seen = await c.run(() => rows); check(on && seen.length === 3 && seen[2][0] === 3 && seen[2][1] && !seen[0][1] && !seen[1][1], `${name}: the third throw in a row starts, not before: ${JSON.stringify(seen)}`); if (!on) { await up('Space'); return; }
   check(fetched().some(u => /earth/.test(u)) && fetched().some(u => /src\/rocket\.ts/.test(u)), `${name}: fetched ${fetched().length} files at the first one`);
   const r = await c.run(() => {
-    const lights = () => { let n = 0; velo.scene.traverseVisible(o => { if (o.isLight) n++; }); return n; }, camera = velo.camera, all = []; let above = 0, was = false, hidden = false, most = 0, lit = new Set(), left = 0;
-    const s = pass(16, () => { if (!flying()) return true; const r = velo.rocket(); if (r.above && !was) above++; was = r.above; hidden ||= !shown(); most = Math.max(most, camera.position.y - at.y); lit.add(lights()); all.push(camera.position.x - at.x, camera.position.z - at.z); if (document.body.classList.contains('rocket')) left++; return false; });
-    return { s, above, hidden, most, lights: [...lit, lights()], at, now: state(), rise: velo.me.body.rise, high: velo.me.body.group.position.y - velo.me.position.y, shown: shown(), air: velo.me.body.airborne, look: look(), eye: camera.position.distanceTo(velo.me.position), ear: velo.rocket() };
+    const lights = () => { let n = 0; velo.scene.traverseVisible(o => { if (o.isLight) n++; }); return n; }, camera = velo.camera, all = []; let above = 0, was = false, hidden = false, most = 0, lit = new Set(), left = 0, thin = 9, lamp = 0, shade = true;
+    const s = pass(16, () => { if (!flying()) return true; const r = velo.rocket(); if (r.above && !was) above++; was = r.above; hidden ||= !shown(); const [fog, high, ...under] = JSON.parse(marks()); if (r.now.high > 1000) { thin = Math.min(thin, fog); lamp = Math.max(lamp, high); shade &&= under[velo.me.riding ? 0 : 1]; } most = Math.max(most, camera.position.y - at.y); lit.add(lights()); all.push(camera.position.x - at.x, camera.position.z - at.z); if (document.body.classList.contains('rocket')) left++; return false; });
+    return { s, above, hidden, most, thin, lamp, shade, lights: [...lit, lights()], at, now: state(), rise: velo.me.body.rise, high: velo.me.body.group.position.y - velo.me.position.y, shown: shown(), air: velo.me.body.airborne, look: look(), eye: camera.position.distanceTo(velo.me.position), ear: velo.rocket() };
   });
   check(r.s > 11 && r.s < 13, `${name}: on the mat again after ${r.s.toFixed(2)} s`); check(r.above === 1, `${name}: once above the clouds (${r.above})`); check(r.hidden && r.shown && Math.abs(r.high) < 1e-6, `${name}: the body is away and back in its place (${r.high})`);
   check(r.most > 1400 && r.most < 1502, `${name}: up to ${r.most.toFixed(0)} m over the town`); check(new Set(r.lights).size === 1, `${name}: always as many lights (${[...new Set(r.lights)]})`);
   const { at, now } = r; check(Math.hypot(at.x - now.x, at.z - now.z) < .001 && at.heading === now.heading && at.speed === now.speed && at.state === now.state && at.fuel === now.fuel, `${name}: place, heading, speed ${now.speed.toFixed(3)}, state ${now.state} as before`);
   check(at.folk === now.folk && at.folk.length > 1000, `${name}: all people and cars where they were`); check(r.rise <= 3 && r.rise > 0 && r.air && r.eye < 9, `${name}: goes on with ${r.rise.toFixed(1)} m/s, the camera ${r.eye.toFixed(1)} m away`);
-  check(r.ear === null && !r.look.cloud && !r.look.rocket, `${name}: nothing left of it`); await up('Space');
+  check(r.ear === null && !r.look.cloud && !r.look.rocket, `${name}: nothing left of it`); await back(name);
+  check(!r.shade && r.lamp > (name === 'foot' ? 0 : 100) && (name !== 'mist' || r.thin < .001), `${name}: up there no shadow of one's own on the mat, the lamp ${r.lamp.toFixed(0)} m high, fog ${r.thin}`); await up('Space');
 }
 
-if (['off', 'bike', 'foot', 'eyes', 'row', 'skip'].some(does)) {
+if (['off', 'bike', 'mist', 'foot', 'eyes', 'row', 'skip'].some(does)) {
   await open('q=full'); console.log('     the game stands');
   if (does('off')) {
     const media = less => c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: less ? 'reduce' : 'no-preference' }] }); await media(true);
@@ -81,9 +86,10 @@ if (['off', 'bike', 'foot', 'eyes', 'row', 'skip'].some(does)) {
     const pack = await c.run(() => { const { jet } = velo, was = jet.dock; jet.dock = 0; const all = [1, 2, 3, 4, 5, 6].map(r => velo.walker.spring.thrown(r)); jet.dock = was; return all; }); await c.sleep(200); check(pack.every(y => !y) && !fetched().length, 'off: with the jetpack on the back none');
   }
   if (does('bike')) await whole('bike');
+  if (does('mist')) { if (does('bike')) await open('q=full'); await c.run(() => { velo.game.switches.mist = true; STEP(2, 16); }); await whole('mist'); if (['foot', 'eyes', 'row', 'skip'].some(does)) await open('q=full'); }
   if (does('foot')) {
     const walk = async () => { await c.run(() => { mat(); if (velo.me.riding) velo.me.getOff(); pass(2); }); return c.run(() => velo.me.state); };
-    if (does('bike')) await open('q=full'); check(await walk() === 'walk', 'foot: got off'); await whole('foot'); await open('q=full');
+    if (does('bike') && !does('mist')) await open('q=full'); check(await walk() === 'walk', 'foot: got off'); await whole('foot'); await open('q=full');
   }
   if (does('eyes')) for (const by of ['bike', 'foot']) {
     await c.run(foot => { mat(); if (foot) { velo.me.getOff(); pass(2); } velo.actions.view(); pass(.5); }, by === 'foot'); check(await flight(), `eyes, ${by}: it flies`);
@@ -166,7 +172,7 @@ if (does('broken')) {
     await c.run(() => mat()); await down('Space'); await loaded(); await c.run(plant); let threw = '';
     const go = s => c.run(s => { try { pass(s, () => rows.some(r => r[1]) && !flying()); return ''; } catch (e) { return String(e); } }, s); threw += await go(12); if (name === 'end') threw += await go(16); await up('Space');
     const lands = await c.run(() => { const l = JSON.parse(localStorage.getItem('velo-trace')).steps.map(s => s[1]); return l.slice(l.lastIndexOf('rocket') + 1).filter(s => s === 'ride').length; }); await pass(4); await down('KeyW'); await pass(.6); await up('KeyW');
-    const r = await c.run(() => ({ rocket: !!velo.rocket(), look: look(), speed: velo.me.speed })), noted = await faults(); check(!threw && !r.rocket && !r.look.rocket && lands === 1 && r.speed > .5 && noted.some(f => f.includes(`rocket ${name}`)), `broken at the ${name}: landed ${lands} times, rides on with ${r.speed.toFixed(2)} m/s, noted ${JSON.stringify(noted)} ${threw}`);
+    const r = await c.run(() => ({ rocket: !!velo.rocket(), look: look(), speed: velo.me.speed })), noted = await faults(); check(!threw && !r.rocket && !r.look.rocket && lands === 1 && r.speed > .5 && noted.some(f => f.includes(`rocket ${name}`)), `broken at the ${name}: landed ${lands} times, rides on with ${r.speed.toFixed(2)} m/s, noted ${JSON.stringify(noted)} ${threw}`); await back(`broken at the ${name}`);
   }
 }
 if (does('fail')) {
@@ -182,22 +188,23 @@ if (does('fail')) {
   for (const t of TIMES) {
     if (!await flight()) { check(false, `hidden at ${t}: no flight`); continue; } await pass(t); await c.sleep(300); const blown = await wind(); await c.run(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
     const at = await c.run(() => ({ on: flying(), all: look() })); await c.sleep(1200); const still = await wind(); await c.run(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }); const r = await rides();
-    check(!at.on && well(r) && still >= 0 && still < .002, `hidden at ${t} s: down at once, wind ${blown.toFixed(3)} and then ${still.toFixed(4)}, rides on with ${r.speed.toFixed(2)} m/s`);
+    check(!at.on && well(r) && still >= 0 && still < .002, `hidden at ${t} s: down at once, wind ${blown.toFixed(3)} and then ${still.toFixed(4)}, rides on with ${r.speed.toFixed(2)} m/s`); await back(`hidden at ${t} s`);
   }
   const turn = async (w, h) => { await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await c.sleep(200); await c.run(() => STEP(1, 0)); };
   /** Width and height of all that is brighter than the stars around the middle of the screen. */
   const ball = async () => { await c.sleep(100); const { data } = (await c.send('Page.captureScreenshot', { format: 'png' })).result; return c.run(async src => { const i = new Image(); i.src = 'data:image/png;base64,' + src; await i.decode(); const w = i.width, h = i.height, g = new OffscreenCanvas(w, h).getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, w, h).data, lit = (x, y) => { const k = (y * w + x) * 4; return d[k] + d[k + 1] + d[k + 2] > 24; }, run = (dx, dy) => { let n = 0, dark = 0; for (let x = w >> 1, y = h >> 1; x >= 0 && y >= 0 && x < w && y < h && dark < 6; x += dx, y += dy, n++) dark = lit(x, y) ? 0 : dark + 1; return n - dark; }; return { w, h, across: run(1, 0) + run(-1, 0), along: run(0, 1) + run(0, -1) }; }, data); };
   for (const t of [...TIMES, 6.5]) {
     await turn(400, 640); if (!await flight()) { check(false, `turned at ${t}: no flight`); continue; } await pass(t); await turn(640, 400); const b = t === 6.5 ? await ball() : null, s = await pass(16, '() => !flying()'), r = await rides();
-    check(well(r) && Math.abs(s + t - 12.4) < .5 && (!b || Math.abs(b.across / b.along - 1) < .04 && b.across > 60 && b.across < 400), `turned from upright to wide at ${t} s: goes on for ${s.toFixed(1)} s, rides on with ${r.speed.toFixed(2)} m/s ${b ? `the ball is round, ${b.across} by ${b.along} of ${b.w} x ${b.h}` : ''}`);
+    check(well(r) && Math.abs(s + t - 12.4) < .5 && (!b || Math.abs(b.across / b.along - 1) < .04 && b.across > 60 && b.across < 400), `turned from upright to wide at ${t} s: goes on for ${s.toFixed(1)} s, rides on with ${r.speed.toFixed(2)} m/s ${b ? `the ball is round, ${b.across} by ${b.along} of ${b.w} x ${b.h}` : ''}`); await back(`turned at ${t} s`);
   }
+  await clean(); // late, hidden and turned; a lost picture is noted by the game itself
   // The graphics memory is taken away: in the flight, and while the rocket is being made (k: pictures since the file has come). Every time a page of its own.
   const lose = () => c.run(() => { velo.renderer.getContext().getExtension('WEBGL_lose_context').loseContext(); });
   for (const [name, t, k] of [...TIMES.map(t => [`context lost at ${t} s`, t]), ...[0, 2, 4, 6, 8, 11].map(k => [`context lost ${k} pictures after the file came`, 0, k])]) {
     scripted = false; await open('q=full'); c.seen.errors.length = 0; let on = true;
     if (k === undefined) { on = await flight(); await pass(t); } else { await c.run(() => { earth = 'wait'; mat(); }); await down('Space'); await pass(4, '() => rows.length >= 1'); await pass(.1); await wait(); await c.run(() => letGo()); await c.sleep(150); for (let i = 0; i < k; i++) { await c.run(() => STEP(1, 0)); await c.sleep(30); } }
     const made = await c.run(() => !!velo.rocket?.()); await lose(); await c.sleep(400); if (k !== undefined) await up('Space');
-    const r = await c.run(() => { const d = document.getElementById('lost'), hit = b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; }; return { text: d?.querySelector('h2')?.textContent, open: !!d?.open, hit: [...d?.querySelectorAll('button') ?? []].map(hit), on: flying(), pane: !!document.getElementById('pane') }; }), wrong = c.seen.errors.filter(e => !/context/i.test(e)); c.seen.errors.length = 0;
+    const r = await c.run(() => { const d = document.getElementById('lost'), hit = b => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b; }; return { text: d?.querySelector('h2')?.textContent, open: !!d?.open, hit: [...d?.querySelectorAll('button') ?? []].map(hit), on: flying(), pane: !!document.getElementById('pane') }; }), wrong = c.seen.errors.filter(e => !/^THREE\.WebGLRenderer: Context Lost\.?$/.test(e)).concat((await faults()).filter(f => /rocket/.test(f))); c.seen.errors.length = 0;
     check(on && r.text === 'Das Bild ist weg' && r.open && r.hit.length === 2 && r.hit.every(Boolean) && !r.on && !r.pane && !wrong.length, `${name}${k === undefined ? '' : made ? ' (it was there)' : ' (half way)'}: ${r.text}, buttons ${r.hit}, ${wrong.join(' | ') || 'no error'}`);
     if (t === 5) { // and its button brings one back to the same place
       const b = await c.run(() => { const r = [...document.querySelectorAll('#lost button')].at(-1).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: b[0], y: b[1], button: 'left', clickCount: 1 });

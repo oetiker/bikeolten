@@ -4,7 +4,8 @@
 // what is one of LOOKS, a sheet of 18 pictures as the browser shows them, to be looked at: data/raw/work/rocket/look-<what>.jpg (OUT). With seconds only those, each in full size.
 //   time [phone]: what a picture costs during the rise, against the opening flight at 500 m; allowed is a fifth more.
 //   play [phone]: a flight by night by the real clock: the longest standstills, and new shaders. Both by themselves on the computer, or the times say nothing.
-//   memory: textures, shaders, meshes, elements of the page and tiles after three flights as before the first one.
+//   memory: five flights. The first one draws houses and shadows of the town that nobody has looked at before; from then on textures, shaders, elements of the page and
+//   tiles stay the same, and every new mesh is one of the town, named by its place in the scene. What a flight left behind would be in no scene.
 import { writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/rocket', import.meta.url));
 const { BASE, OUT, chrome } = await import('../headset/chrome.mjs'), { fly, key, open, sheet } = await import('./page.mjs');
@@ -48,23 +49,39 @@ if (what === 'play') {
   await c.run(() => {
     velo.begin(); velo.land(); velo.game.switches.hour = 'Nacht'; const { me } = velo, y = velo.world.surface(900.35, 552.9, me.position.y); me.place(900.35, y, 552.9, 1); me.speed = 0;
     window.flying = () => !!velo.rocket?.()?.on; window.log = []; window.thrown = 0; const { spring } = velo.bike, own = spring.thrown; spring.thrown = row => { thrown++; return own(row); };
-    let last = 0; const each = now => { if (last) log.push([now - last, thrown, flying(), velo.renderer.info.programs.length, velo.rocket?.()?.now?.high ?? 0]); last = now; requestAnimationFrame(each); }; requestAnimationFrame(each);
+    let last = 0; const each = now => { if (last) log.push([now - last, thrown, flying(), Math.max(...velo.renderer.info.programs.map(p => p.id)), velo.rocket?.()?.now?.high ?? 0]); last = now; requestAnimationFrame(each); }; requestAnimationFrame(each);
   });
   await c.sleep(4000); await key(c, 'keyDown'); await c.until(() => flying(), 60); await key(c, 'keyUp'); await c.until(() => !flying(), 30); await c.sleep(1500);
   const l = await c.run(() => log), start = l.findIndex(r => r[2]), end = l.findLastIndex(r => r[2]), wide = (name, part) => { const s = part.map(r => r[0]).sort((a, b) => b - a); console.log(`     ${name}: ${part.length} pictures, usually ${middle(s).toFixed(0)} ms apart, at most ${s.slice(0, 5).map(x => x.toFixed(0)).join(' ')}`); return s[0]; };
-  const usual = wide('on the mat', l.filter(r => !r[1]).slice(20)); wide('bounces', l.slice(0, start).filter(r => r[1])); check(Math.max(...l.slice(0, start).filter(r => r[1]).map(r => r[0])) < Math.max(50, usual), 'no standstill of 50 ms while the rocket is fetched');
+  wide('on the mat', l.filter(r => !r[1]).slice(20)); wide('bounces', l.slice(0, start).filter(r => r[1])); check(Math.max(...l.slice(0, start).filter(r => r[1]).map(r => r[0])) < 50, 'no standstill of 50 ms while the rocket is fetched');
   wide('flight', l.slice(start, end + 1)); console.log('     slow ones (ms at metres):', l.slice(start, end + 32).filter(r => r[0] > 40).map(r => `${r[0].toFixed(0)} at ${r[4].toFixed(0)}`).join(', ') || 'none');
+  // Counted by their numbers, which only go up: the rocket gives two back on landing, and new ones must not hide behind them.
   const made = (a, b) => l[Math.min(l.length - 1, b)][3] - l[a][3]; check(made(start - 1, start + 30) <= 0 && made(end, end + 30) <= 0, `new shaders in the 30 pictures after the start ${made(start - 1, start + 30)}, after the landing ${made(end, end + 30)}`);
 }
 
 if (what === 'memory') {
   await open(c, BASE, WIDE); const state = () => c.run(() => ({ ...velo.renderer.info.memory, programs: velo.renderer.info.programs.length, elements: document.querySelectorAll('*').length, loaded: velo.tiles.info().loaded, attached: velo.tiles.info().attached }));
-  // three.js counts what has been drawn once: from above one sees houses that nobody has looked at before. And the place is new to the page: its tiles are still coming.
-  const over = async () => { for (const h of [8, 30, 90, 275, 700, 1500]) { await c.run(h => { velo.look([900.35, 552.9, h], [900.35, 552.8, 0], 74); STEP(3, 16); }, h); await c.sleep(100); } await c.run(() => { velo.look(); STEP(3, 16); }); };
-  await over();
+  // What is on the graphics card, by name: three.js listens for the end of every mesh and texture it has brought there.
+  await c.run(async () => {
+    const { BufferGeometry, Texture } = await import(performance.getEntriesByType('resource').map(e => e.name).find(n => /\/deps\/three\.js/.test(n))), here = window.here = new Map();
+    const where = g => { let found = ''; velo.game.scene.traverse(o => { if (o.geometry === g && !found) { const path = []; for (let a = o; a; a = a.parent) path.unshift(a.name || `${a.type}${a.parent ? ` ${a.parent.children.indexOf(a)}` : ''}`); found = `${path.join(' / ')} (${o.material?.name || o.material?.type})`; } }); return found || 'not in the scene'; };
+    const holder = t => { let found = ''; velo.game.scene.traverse(o => { for (const m of [o.material].flat()) if (m && !found) for (const [k, v] of [...Object.entries(m), ...Object.entries(m.uniforms ?? {}).map(([k, u]) => [k, u?.value])]) if (v === t) found = `${k} of ${o.name || o.type} (${m.name || m.type})`; }); return found || 'of no material'; };
+    window.named = () => [...here.values()].map(o => o.isTexture ? `texture ${o.name} ${o.image?.width}x${o.image?.height} ${holder(o)}` : `mesh ${o.name || o.type}, ${o.attributes.position?.count} corners: ${where(o)}`);
+    for (const { prototype: p } of [BufferGeometry, Texture]) { const { addEventListener: add, removeEventListener: remove } = p;
+      p.addEventListener = function (type, f) { if (type === 'dispose') here.set(this.uuid, this); add.call(this, type, f); }; p.removeEventListener = function (type, f) { if (type === 'dispose') here.delete(this.uuid); remove.call(this, type, f); }; }
+    window.kinds = () => velo.renderer.info.programs.map(p => `shader ${p.name} ${p.id}`);
+  });
+  const names = () => c.run(() => [...named(), ...kinds()]);
+  // The place is new to the page: its tiles are still coming.
   let steady = 0, was = ''; for (let i = 0; i < 200 && steady < 25; i++) { await c.run(() => STEP(3, 16)); await c.sleep(200); const now = JSON.stringify(await state()); steady = now === was ? steady + 1 : 0; was = now; }
-  const before = await state(), each = []; for (let i = 0; i < 3; i++) { if (!await fly(c)) process.exit(1); await c.run(() => { for (let i = 0; i < 60 && flying(); i++) { STEP(10, 1000 / 30); velo.renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); } STEP(300, 1000 / 30); }); each.push(await state()); }
-  console.log('     after each flight (geometries, textures, programs):', each.map(e => `${e.geometries} ${e.textures} ${e.programs}`).join(', '));
-  const after = await state(); check(JSON.stringify(before) === JSON.stringify(after), `after three flights as before: ${JSON.stringify(before)} ${JSON.stringify(after)}`);
+  const each = [await state()], lists = [await names()], town = n => !/not in the scene|of no material/.test(n); console.log(`     before: ${JSON.stringify(each[0])}`);
+  for (let i = 0; i < 5; i++) {
+    if (!await fly(c)) process.exit(1); await c.run(() => { for (let i = 0; i < 60 && flying(); i++) { STEP(10, 1000 / 30); velo.renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); } STEP(300, 1000 / 30); }); each.push(await state()); lists.push(await names());
+    const left = [...lists[i]], come = lists[i + 1].filter(n => { const k = left.indexOf(n); if (k < 0) return true; left.splice(k, 1); return false; }), [was, now] = each.slice(-2), rest = s => JSON.stringify({ ...s, geometries: 0 });
+    console.log(`     flight ${i + 1}: ${JSON.stringify(now)}`); for (const n of come) console.log(`       + ${n}`); for (const n of left) console.log(`       - ${n}`);
+    const more = now.geometries - was.geometries, named = come.filter(n => n.startsWith('mesh') && town(n)).length - left.filter(n => n.startsWith('mesh') && town(n)).length;
+    if (i) check(rest(was) === rest(now) && come.every(town) && more === named, `flight ${i + 1} leaves nothing behind: ${more ? `${more} meshes more, ${named} of them of the town, seen for the first time` : 'all as after the one before'}`);
+  }
+  check(each[5].textures === each[1].textures && each[5].programs === each[1].programs, `after flight 5 as many textures and shaders as after flight 1: ${each[5].textures}, ${each[5].programs}`);
 }
 console.log('errors', c.seen.errors.length, c.seen.errors.slice(0, 3).join('\n')); console.log(bad || c.seen.errors.length ? `FAILED ${bad}` : 'ALL OK'); process.exit(bad || c.seen.errors.length ? 1 : 0);
