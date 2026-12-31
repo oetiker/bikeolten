@@ -123,8 +123,11 @@ export class HeadsetMode implements Mode {
     this.camera = camera; if (hopeless(this.memory)) { this.button.hidden = true; this.say(TWICE); this.box.append(this.way()); return; } // no shaders for glasses either
     blocks(this.game.fronts); await this.shaders();
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) { try { this.settings.prepare(); } catch { /* it only saves time later; thrown on, it would tell the visitor that Olten could not be loaded */ } this.button.disabled = false; if (device.kind === 'safe') this.say('Vor Kurzem ging das Bild verloren. Das Spiel ist darum bis morgen einfacher.'); } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
+    if (able) { try { this.settings.prepare(); } catch { /* it only saves time later; thrown on, it would tell the visitor that Olten could not be loaded */ } this.able = true; if (device.kind === 'safe') this.say('Vor Kurzem ging das Bild verloren. Das Spiel ist darum bis morgen einfacher.'); } else if (!params.has('vr')) this.box.hidden = true; /* nobody asked for it */ else { this.button.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
+
+  private able = false;
+  offer() { if (this.able) this.button.disabled = false; }
 
   private async enter() {
     if (this.session || this.button.disabled) return;

@@ -1,4 +1,6 @@
 // Stand-in for a headset: two views side by side on the canvas of the page, driven step by step.
+// Somebody in a hurry presses the button of the headset as soon as it lets them, which must not be before the game is ready: `EARLY` counts.
+window.EARLY = 0; { const hurry = setInterval(() => { if (document.body?.classList.contains('ready')) return clearInterval(hurry); const b = document.querySelector('#headset button'); if (b && !b.disabled && !b.hidden) { window.EARLY++; b.click(); } }, 1); }
 (() => {
   const rad = Math.PI / 180, T = d => Math.tan(d * rad), W = 840, H = 880;
   const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };

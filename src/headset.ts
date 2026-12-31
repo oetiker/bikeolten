@@ -109,10 +109,12 @@ export class Headset implements Mode {
     this.lights(false); const lean = renderer.compileAsync(scene, camera); this.lights(true); await lean; await renderer.compileAsync(scene, camera);
     this.board.visible = this.veil.visible = this.black.visible = false;
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
-    if (able) this.button.disabled = false;
+    if (able) this.able = true;
     else if (!params.has('vr')) this.box.hidden = true; // nobody asked for it
     else { this.button.hidden = this.copy.hidden = true; this.say('Dieser Browser kann keine 3D-Brille ansteuern. Bitte öffne diese Seite im Browser der Meta Quest.\nOhne Brille geht es mit «Losfahren» wie gewohnt.'); }
   }
+  private able = false;
+  offer() { if (this.able) this.button.disabled = false; }
   private lights(on: boolean) { const { sky, lamps, bike } = this.game; sky.sun.castShadow = on; bike.light.visible = on; for (const l of lamps) l.visible = on; }
 
   private async enter() {

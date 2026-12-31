@@ -18,10 +18,13 @@ const kind = (o: Drawn, m: THREE.Material | THREE.Material[] = o.material) => {
 const dressed = (o: Drawn, material: THREE.Material): Drawn => Object.create(o, { material: { value: material } }) as Drawn;
 /** Which side counts for a shadow, as three.js has it (WebGLShadowMap.js). */
 const BEHIND = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
-/** The material with which three.js draws the shadow of something made of `m`. It has one of its own for that and shows it to nobody, but equal materials share their program. */
-function shade(m: THREE.Material): THREE.MeshDepthMaterial {
+/**
+ * Dresses `dark` for the shadow of something made of `m`, as three.js does it before every drawing. With a material of the game's own (`customDepthMaterial`) it writes the same into that one, so it has to be there
+ * before the shader is asked for, or another one is made. For everything else it has a material that it shows to nobody, but equal materials share their program.
+ */
+function shade(m: THREE.Material, dark: THREE.Material = new THREE.MeshDepthMaterial()): THREE.MeshDepthMaterial {
   const { map, alphaMap, alphaTest, alphaToCoverage, displacementMap, wireframe } = m as THREE.MeshStandardMaterial;
-  return Object.assign(new THREE.MeshDepthMaterial(), { side: m.shadowSide ?? BEHIND[m.side], map: map ?? null, alphaMap: alphaMap ?? null, alphaTest: alphaToCoverage ? 0.5 : alphaTest, displacementMap: displacementMap ?? null, wireframe: wireframe ?? false });
+  return Object.assign(dark as THREE.MeshDepthMaterial, { side: m.shadowSide ?? BEHIND[m.side], map: map ?? null, alphaMap: alphaMap ?? null, alphaTest: alphaToCoverage ? 0.5 : alphaTest, displacementMap: displacementMap ?? null, wireframe: wireframe ?? false });
 }
 
 /** Some objects as if they were a part of the scene without lights: `compile` counts those of the part and of the scene, and with a lamp counted twice there would be other shaders. */
@@ -36,13 +39,14 @@ class Few extends THREE.Object3D {
  * The shaders of the shadows come along. `compile` of three.js leaves them out, and they would be made at the first picture, one after the other, while the page stands still.
  */
 export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, meanwhile?: Generator<Break>): Promise<void> {
-  const kinds = new Map<string, Drawn>(), shadows = new Map<string, Drawn>(), own: THREE.Material[] = [];
+  const kinds = new Map<string, Drawn>(), shadows = new Map<string, Drawn>(), looks = new Map<string, THREE.Material>(), own: THREE.Material[] = [];
   scene.traverse(o => { if (drawn(o) && o.material) { const k = kind(o); if (!kinds.has(k)) kinds.set(k, o); } });
   if (renderer.shadowMap.enabled) scene.traverseVisible(o => {
     if (!(o as THREE.Mesh).isMesh || !o.castShadow) return; const { customDepthMaterial, material } = o as THREE.Mesh;
-    const add = (k: string, m: () => THREE.Material) => { if (!shadows.has(k)) shadows.set(k, dressed(o as THREE.Mesh, m())); };
-    if (customDepthMaterial) add(kind(o as THREE.Mesh, customDepthMaterial), () => customDepthMaterial);
-    else for (const m of [material].flat()) { const d = shade(m), { side, map, alphaMap, alphaTest } = d; add(kind(o as THREE.Mesh, []) + [side, map?.uuid, alphaMap?.uuid, alphaTest > 0], () => { own.push(d); return d; }); }
+    for (const m of [material].flat()) {
+      const d = shade(m, customDepthMaterial), { side, map, alphaMap, alphaTest } = d, k = kind(o as THREE.Mesh, []) + [customDepthMaterial?.uuid, side, map?.uuid, alphaMap?.uuid, alphaTest > 0]; if (shadows.has(k)) continue;
+      shadows.set(k, dressed(o as THREE.Mesh, d)); if (customDepthMaterial) looks.set(k, m); else own.push(d);
+    }
   });
   // The shaders of a shadow know neither fog nor the colours of the screen: a target of its own, never drawn into.
   const map = new THREE.WebGLRenderTarget(1, 1);
@@ -52,7 +56,8 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   };
   function* starting(): Generator<Break> {
     const all = [...kinds.values()]; for (let i = 0; i < all.length; i += 4) { start(all.slice(i, i + 4), target); yield; }
-    const dark = [...shadows.values()]; for (let i = 0; i < dark.length; i += 4) { start(dark.slice(i, i + 4), map, true); yield; }
+    // One by one: a material of the game's own may serve things of two looks, and has to have the right one just then.
+    for (const [k, o] of shadows) { const m = looks.get(k); if (m) shade(m, o.material as THREE.Material); start([o], map, true); yield; }
   }
   await inSlices(starting()); if (meanwhile) await inSlices(meanwhile);
   // Not material by material: one that is used in two ways knows only the last of its programs.
@@ -69,13 +74,13 @@ const programs = (renderer: THREE.WebGLRenderer) => [...renderer.info.programs ?
  * So it begins with one object, and there are more as long as they are quick, as they are where nothing is new.
  */
 class Pace {
-  many = 1;
+  many = 1; private deaf = false;
   constructor(private gl: WebGL2RenderingContext) {}
-  /** Waits until everything is done. Not on a hidden page: nobody misses a picture there, and timers take a second. Nor for ever. */
+  /** Waits until everything is done. Not on a hidden page: nobody misses a picture there, and timers take a second. Nor for ever: where one fence does not report within 2 s, the others will not either, and nobody waits again. */
   *settled(): Generator<Break> {
-    const { gl } = this, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since = performance.now(); if (!sync) return; gl.flush();
+    const { gl } = this, since = performance.now(), sync = this.deaf ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!sync) return; gl.flush();
     while (!document.hidden && !gl.isContextLost() && performance.now() < since + 2000 && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) yield REST;
-    gl.deleteSync(sync); const took = performance.now() - since; if (took < 16) this.many *= 2; else if (took > 40) this.many = Math.max(1, this.many >> 1);
+    gl.deleteSync(sync); const took = performance.now() - since; this.deaf = took >= 2000; if (took < 16) this.many *= 2; else if (took > 40) this.many = Math.max(1, this.many >> 1);
   }
 }
 
@@ -93,11 +98,11 @@ export function* warming(renderer: THREE.WebGLRenderer, scene: THREE.Scene, came
     scene.traverse(o => { if (drawn(o)) { masks.set(o, o.layers.mask); o.layers.mask = 0; } }); draw(); yield;
     // Now matrices, distances and the light are up to date.
     const views = [new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))], first: Drawn[] = [], rest: Drawn[] = [], kinds = new Set<string>(), pictures = new Set<THREE.Texture>();
-    scene.traverseVisible(o => { if ((o as THREE.DirectionalLight).isLight && o.castShadow) views.push((o as THREE.DirectionalLight).shadow.getFrustum()); });
+    scene.traverseVisible(o => { if ((o as THREE.DirectionalLight).isLight && o.castShadow) { const shadow = (o as THREE.DirectionalLight).shadow as THREE.LightShadow & { getFrustum(map?: number): THREE.Frustum }; for (let i = 0; i < shadow.getViewportCount(); i++) views.push(shadow.getFrustum(i)); } }); // the sun has two maps, near and far
     scene.traverseVisible(o => {
       const m = o as Drawn; if (!masks.get(m) || m.frustumCulled && !views.some((v, i) => (!i || m.castShadow) && m.intersectsFrustum(v))) return;
       const k = kind(m); (kinds.has(k) ? rest : first).push(m); if (kinds.has(k)) return; kinds.add(k);
-      for (const a of [m.material].flat()) { const { uniforms, programs } = properties.get(a); if (uniforms && programs) for (const p of programs.values()) for (const name of Object.keys(p.getUniforms().map)) for (const t of [uniforms[name]?.value].flat()) if ((t as THREE.Texture | null)?.isTexture && !(t as THREE.DepthTexture).isDepthTexture && !(t as THREE.Texture).isRenderTargetTexture) pictures.add(t as THREE.Texture); }
+      for (const a of [m.material].flat()) { const { uniforms, programs } = properties.get(a); if (uniforms && programs) for (const p of programs.values()) for (const name of Object.keys(p.getUniforms().map)) for (const t of [uniforms[name]?.value ?? (a as unknown as Record<string, unknown>)[name]].flat()) /* `map` and its like go from the material to the uniform only when it is drawn */ if ((t as THREE.Texture | null)?.isTexture && !(t as THREE.DepthTexture).isDepthTexture && !(t as THREE.Texture).isRenderTargetTexture) pictures.add(t as THREE.Texture); }
     });
     yield; for (const t of pictures) { renderer.initTexture(t); yield; }
     // One of each kind first, then the others, which need nothing new.
