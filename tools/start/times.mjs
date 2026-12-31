@@ -1,5 +1,6 @@
 // How long the start takes, step by step, and how long the page stands still in it: first and second visit, the same way every time.
 // Usage: times.mjs <folder> [<folder to compare>] [--phone] [--runs=5] [--new-shaders] [--rate=<kB/s>] [--delay=<ms>] [--json[=<file>]] [--profile[=main,build,loadWorld]]; times.mjs --check. The folders hold production builds, see README.md.
+// PORT: the first of the two ports the pages are served on, 5650 without it.
 import { execFileSync } from 'node:child_process'; import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { SourceMap } from 'node:module'; import { cpus, loadavg } from 'node:os'; import { basename, dirname, join, resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url)), WORK = resolve(process.env.OUT ?? join(HERE, '../../data/raw/work/start')); process.env.OUT = WORK;
 const { chrome } = await import('../headset/chrome.mjs'), { serve } = await import('./serve.mjs');
@@ -82,7 +83,7 @@ function parts(cpu, site) {
 }
 
 const sites = [];
-for (const [i, folder] of folders.entries()) { const s = await serve(folder, 5650 + i, LINE), assets = join(folder, 'assets'); s.name = basename(resolve(folder)); s.visits = [[], []]; s.program = ['/index.html', ...[...readFileSync(join(folder, 'index.html'), 'utf8').matchAll(/(?:src|href)="\.?(\/assets\/[^"]+)"/g)].map(m => m[1])]; s.maps = new Map(); if (profile) for (const f of readdirSync(assets).filter(f => f.endsWith('.js.map'))) s.maps.set(f.slice(0, -4), new SourceMap(JSON.parse(readFileSync(join(assets, f), 'utf8')))); sites.push(s); }
+for (const [i, folder] of folders.entries()) { const s = await serve(folder, Number(process.env.PORT ?? 5650) + i, LINE), assets = join(folder, 'assets'); s.name = basename(resolve(folder)); s.visits = [[], []]; s.program = ['/index.html', ...[...readFileSync(join(folder, 'index.html'), 'utf8').matchAll(/(?:src|href)="\.?(\/assets\/[^"]+)"/g)].map(m => m[1])]; s.maps = new Map(); if (profile) for (const f of readdirSync(assets).filter(f => f.endsWith('.js.map'))) s.maps.set(f.slice(0, -4), new SourceMap(JSON.parse(readFileSync(join(assets, f), 'utf8')))); sites.push(s); }
 const battery = (() => { try { return /Battery Power/.test(execFileSync('pmset', ['-g', 'batt'], { encoding: 'utf8' })); } catch { return false; } })();
 console.log(`${sites.map(s => s.name).join(' against ')}, ${phone ? 'imitated phone' : 'Mac'}, ${LINE.rate ? `${LINE.rate} kB/s, ${LINE.delay} ms` : 'line without limit'}, shaders ${option('new-shaders') ? 'new to' : 'known to'} the system, ${runs} runs${profile ? ', with the profiler: slower than without' : ''}${battery ? '; ON BATTERY' : ''}; load ${loadavg().map(n => n.toFixed(1)).join(' ')}, ${new Date().toISOString()}`);
 await empty(sites);
