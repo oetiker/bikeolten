@@ -133,7 +133,7 @@ export class HeadsetMode implements Mode {
   }
   /** The other set, a few shaders at a time, for as long as no session is being started or runs. Then the page has its lights, whatever it had before. */
   private async others() {
-    this.working = true; try { await this.follow(); } finally { this.working = false; }
+    if (this.working || this.whole) return; this.working = true; try { await this.follow(); } finally { this.working = false; }
   }
   private working = false;
   private async follow() {
