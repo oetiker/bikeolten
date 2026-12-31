@@ -65,7 +65,7 @@ void main(){
   ray = at_ * lens; float len = max(length(ray), 1e-5); ahead = ray / len; across = vec2(-ahead.y, ahead.x); pixel = fwidth(at_.y) * lens.y;
   vec3 light = mix(tint, mix(vec3(.55, .72, 1.), vec3(1.), tint.b), .13 + .47 * tint.b * tint.b), shade = mix(tint, vec3(.365, .451, .569) * (.25 + .75 * tint.b), .5), sum = vec3(0.); float left = 1.; // left: what still shines through
   float deck = smoothstep(1.5, 3.2, high); // the slices grow into one deck
-  light *= 1. + (1. - tint.b) * (1. - tint.b) * smoothstep(8., 100., high); // from above, at night, the moon shines on them: brighter than the land
+  light *= 1. + (1. - tint.b) * (1. - tint.b) * smoothstep(8., 30., high) * (1. - smoothstep(.45, .9, cover)); // from above, at night, the moon shines on them: brighter than the land, but only as they part, or the whole picture would light up
   if (deck < 1.) for (int i = 0; i < ${n}; i++) {
     float z = float[${n}](${[...SLICES].reverse().map(float).join(', ')})[i], far = high - z; if (far <= 0.) continue;
     float a = smoothstep(${NEAR.map(float).join(', ')}, far / high); if (a <= 0.) continue;
