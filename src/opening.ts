@@ -14,17 +14,14 @@ import type { World } from './world';
 const FADE = 300;
 
 export class Opening {
-  /** Settles when the map and the houses are here, or will not come: then the line is free for what is needed later. */
-  readonly files: Promise<unknown>;
   private table: Table | null = null; private failed = false; private shown = false;
 
   constructor(private renderer: THREE.WebGLRenderer, post: Post, root: string, at: { x: number; z: number }, far: Promise<TownFile>) {
     try {
       const table = this.table = new Table(renderer, post, at, matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
-      this.files = Promise.allSettled([map, far]);
       for (const work of [map, far.then(f => inSlices(table.town(f)))]) work.catch(this.fail);
       renderer.setAnimationLoop(this.tick);
-    } catch (e) { this.fail(e); this.files = Promise.resolve(); }
+    } catch (e) { this.fail(e); }
   }
 
   /** The table stops and the bar is back. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
