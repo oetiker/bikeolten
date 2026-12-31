@@ -105,23 +105,43 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   // Not material by material: one that is used in two ways knows only the last of its programs.
   await readied(renderer, programs(renderer)); release.set(renderer, done);
 }
+/** Draws into one pixel of the canvas. The page shows the canvas after a break, so the next picture has to cover it. */
+export function speck(renderer: THREE.WebGLRenderer, draw: () => void) {
+  const before = renderer.getRenderTarget(), was = renderer.getScissor(new THREE.Vector4()), on = renderer.getScissorTest(); renderer.setRenderTarget(null); renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);
+  try { draw(); } finally { renderer.setScissor(was); renderer.setScissorTest(on); renderer.setRenderTarget(before); }
+}
+/** A layer of three.js that nothing else uses, for `trickled`. */
+const ALONE = 29;
 /**
- * Shaders for another state of the scene, on a page that is in use: a few are begun, and only when they are ready the next. `as` puts the scene into that state while it does something, and back.
+ * Shaders for another state of the scene, on a page that is in use: a few are begun, and only when they are ready the next. Then each is drawn with once, as in `warming`, or the first picture that needs
+ * them all would stop everything for seconds. `as` puts the scene into that state while it does something, and back.
  * `free` is asked before each step and may take its time; false: enough. True if everything has its shaders; then `last` was called, with the materials of the shadows still there.
  */
-export async function trickled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, as: <T>(work: () => T) => T, free: () => Promise<boolean>, last: () => void): Promise<boolean> {
-  const seen = new Set<string>(), done: (() => void)[] = [];
+export async function trickled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, as: <T>(work: () => T) => T, free: () => Promise<boolean>, last: () => void): Promise<boolean> {
+  const seen = new Set<string>(), done: (() => void)[] = [], pace = new Pace(renderer.getContext() as WebGL2RenderingContext), eye = new THREE.PerspectiveCamera(), none: Portion = { few: [], shadow: true };
   try {
     for (;;) { // until nothing new has come meanwhile
-      if (!await free()) return false; const { list, begin, release } = as(() => portions(renderer, scene, camera, null, 2, seen)); done.push(release); if (!list.length) { last(); return true; }
+      if (!await free()) return false; const { list, begin, release } = as(() => portions(renderer, scene, camera, null, 2, seen)), queue: Portion[] = []; done.push(release); if (!list.length) { last(); return true; }
       for (const p of list) {
         if (!await free()) return false; const before = new Set(programs(renderer)); as(() => begin(p));
         // Begun once more as the page has it, where nothing is new: otherwise its next picture would wait for these shaders, and draw its shadows with the wrong number of lights.
-        const fresh = programs(renderer).filter(q => !before.has(q)); begin(p.shadow ? { few: [], shadow: true } : p); if (!fresh.length) { await breath(); continue; }
+        const fresh = programs(renderer).filter(q => !before.has(q)); begin(p.shadow ? none : p); if (!fresh.length) { await breath(); continue; }
         await readied(renderer, fresh); if (!await free()) return false; for (const q of fresh) q.getUniforms(); // as in `warming`
+        if (!p.shadow) queue.push(p);
+      }
+      // After all of them, because the shadow of an object is drawn along with it.
+      const there = new Map<string, Drawn>(); if (queue.length) as(() => scene.traverseVisible(o => { if (drawn(o) && (o as THREE.InstancedMesh).count !== 0) { const k = kind(o); if (!there.has(k)) there.set(k, o); } }));
+      for (const p of queue) {
+        const few = p.few.flatMap(o => there.get(kind(o)) ?? []); if (!few.length) continue; if (!await free()) return false;
+        as(() => { begin(none); eye.copy(camera, false); eye.layers.set(ALONE); alone(scene, few, () => speck(renderer, () => renderer.render(scene, eye))); }); begin(p); await inSlices(pace.settled(false));
       }
     }
   } finally { for (const f of done) f(); }
+}
+/** Only these objects, wherever they are, and the lights are on the layer ALONE while `draw` runs. */
+function alone(scene: THREE.Scene, few: Drawn[], draw: () => void) {
+  const culled = few.map(o => o.frustumCulled), on: THREE.Object3D[] = [...few]; scene.traverseVisible(o => { if ((o as THREE.Light).isLight) on.push(o); });
+  try { for (const o of on) o.layers.enable(ALONE); for (const o of few) o.frustumCulled = false; draw(); } finally { for (const o of on) o.layers.disable(ALONE); few.forEach((o, i) => { o.frustumCulled = culled[i]; }); }
 }
 /** The materials of the shadows hold their programs until three.js has taken them for its own, which is after the first picture. */
 const release = new WeakMap<THREE.WebGLRenderer, () => void>();

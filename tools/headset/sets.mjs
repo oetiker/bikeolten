@@ -12,11 +12,13 @@ const links = () => c.run(() => LINKS), stored = () => c.run(() => JSON.parse(lo
 const lights = () => c.run(() => { const { sky: { sun }, lamps, renderer } = velo.game; return { casts: sun.castShadow, strength: sun.shadow.intensity, drawn: renderer.shadowMap.autoUpdate, lamps: lamps.filter(l => l.visible).length, glow: lamps.every(l => l.color.r > 0.1), shadow: velo.headset.numbers.shadow }; });
 const usual = l => l.casts && l.strength === 1 && l.drawn && l.lamps === 4 && l.glow, plain = l => !l.casts && l.lamps === 0;
 const start = () => c.run(async () => { document.querySelector('#headset button').click(); for (let i = 0; i < 100 && !velo.headset.on; i++) await new Promise(f => setTimeout(f, 100)); XR.step(20); return velo.headset.on; });
-const end = async () => { await c.run(() => { XR.session.end(); }); await c.sleep(500); }, whole = () => c.until(() => velo.headset.whole === true, 40);
+const end = async () => { await c.run(() => { XR.session.end(); }); await c.sleep(500); }, whole = () => c.both();
 /** Seconds with so many pictures each, in slices that the graphics process can take. */
 const ride = async (seconds, rate) => { for (let n = Math.round(seconds * rate); n > 0; n -= 36) await c.run((n, r) => { XR.step(n, 1 / r); }, Math.min(36, n), rate); };
-/** Through these levels, from 1, some pictures on each; what each of them linked. */
-const through = async (...levels) => { const out = []; for (const l of levels) out.push(await c.run(l => { const n = LINKS, h = velo.headset; h.choose(l - 1); h.pace.level = h.level; XR.step(40); return LINKS - n; }, l)); return out; }, nothing = list => list.every(n => n === 0);
+/** Through these levels, from 1, some pictures on each; what each of them linked. The richest one fetches more of the town, and what comes with it may be of a kind never seen before, like the first sign of a
+ * place: that is no matter of the level, and would be the same on a ride there. So programs that only things which have just come have are printed, not counted. */
+const through = async (...levels) => { const out = []; for (const l of levels) out.push(await c.run(l => { const n = LINKS, h = velo.headset, { info: { programs }, properties } = velo.renderer, had = new Set(programs), there = new Set(), came = new Set(); velo.scene.traverse(o => { there.add(o); }); h.choose(l - 1); h.pace.level = h.level; XR.step(40);
+  if (LINKS === n) return 0; velo.scene.traverse(o => { if (!there.has(o)) for (const m of [o.material ?? []].flat()) for (const p of properties.get(m).programs?.values() ?? []) came.add(p); }); const own = programs.filter(p => !had.has(p) && !came.has(p)).length, all = LINKS - n; return own || all - programs.filter(p => !had.has(p)).length ? all : 'with something new: ' + all; }, l)); return out; }, nothing = list => list.every(n => typeof n === 'string' || n === 0);
 /** The page alone for a while. */
 const quiet = async () => { const n = await links(); await c.sleep(1500); return await links() - n; };
 

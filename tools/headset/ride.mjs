@@ -9,7 +9,7 @@ if (wanted.length !== 1) {
 const part = wanted[0]; if (!PARTS.includes(part)) { console.log('parts:', PARTS.join(' ')); process.exit(1); }
 console.log(`---------- ${part}`);
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, typeof more === 'string' ? more : JSON.stringify(more, (_, x) => typeof x === 'number' ? +x.toFixed(4) : x)); };
-await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.first();
+await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.first(); await c.both();
 await c.run(() => {
   const T = window.T = {}, { bike, camera, life } = velo, n = () => velo.headset.numbers, wrap = T.wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   /** How far the view points away from the bike, and where the eye is, measured from the place it belongs to: 40 cm behind the middle of the bike and 1.6 m above. */

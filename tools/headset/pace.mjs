@@ -8,7 +8,7 @@ await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new
 const level = () => c.run(() => velo.headset.numbers.level), ride = async (seconds, rate) => { for (let n = Math.round(seconds * rate); n > 0; n -= 36) await c.run((n, r) => { XR.step(n, 1 / r); const gl = velo.renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, Math.min(36, n), rate); }, press = i => c.run(i => { XR.right.buttons[i] = { pressed: true, value: 1 }; XR.step(2); XR.right.buttons[i] = { pressed: false, value: 0 }; XR.step(1); }, i);
 
 if (part('level')) {
-  await c.go(`${BASE}?vr&season=summer`); await c.first();
+  await c.go(`${BASE}?vr&season=summer`); await c.first(); await c.both();
   await c.run(async () => { document.querySelector('#headset button').click(); for (let i = 0; i < 100 && !velo.headset.on; i++) await new Promise(f => setTimeout(f, 200)); });
   ok('starts on the second level', await level() === 2, await level());
   // The glasses put down for two minutes, then a part of the town that is fetched during a jump: neither is riding.
@@ -45,7 +45,7 @@ if (part('lost')) {
   const shown = id => c.run(id => { const b = document.getElementById(id); if (!b || b.hidden) return null; const free = [...b.querySelectorAll('button, a')].filter(e => { const r = e.getBoundingClientRect(); return r.width && !e.disabled && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; }); return { words: [...b.querySelectorAll('h2, p, pre')].filter(e => !e.hidden).map(e => e.textContent).join(' '), ways: free.map(e => e.textContent), href: free.find(e => e.href)?.href ?? '' }; }, id), click = (id, tag) => c.run((id, tag) => { document.querySelector(`#${id} ${tag}`).click(); }, id, tag);
   const plain = href => { const q = new URL(href || BASE).searchParams; return q.has('flat') && !q.has('vr'); };
 
-  if (part('level')) await c.run(() => localStorage.clear()); await load(); const usual = await loaded(); ok('the first start of all: the usual town', usual.kind === 'phone' && usual.fronts, usual); await start(); ok('on the second level, nothing stored yet', await level() === 2 && await stored() === null);
+  if (part('level')) await c.run(() => localStorage.clear()); await load(); const usual = await loaded(); ok('the first start of all: the usual town', usual.kind === 'phone' && usual.fronts, usual); await c.both(); await start(); ok('on the second level, nothing stored yet', await level() === 2 && await stored() === null);
   await ride(16, 72); ok('up to the third', await level() === 3); ok('stored at once', same(await stored(), { level: 3, lost: 0 }), await stored()); await end(); await load(); await start(); ok('the next start begins there', await level() === 3, await level()); await end();
   for (const text of ['rubbish', '{"level":9,"lost":"x"}']) { await c.run((k, t) => { localStorage.setItem(k, t); localStorage.setItem('velo-vr-level', t); }, STORE, text); await load(); const { kind } = await loaded(); await start(); ok('rubbish stored: as at the first start', kind === 'phone' && await level() === 2, text); await end(); }
   await load('vr&season=summer&refused'); await start(); ok('no memory at all: as at the first start', await c.run(() => { try { localStorage.getItem('x'); return false; } catch { return true; } }) && await level() === 2); await lose(); ok('and a lost picture has its dialog', (await shown('lost'))?.ways.length === 1, await shown('lost'));

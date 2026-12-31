@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { linked } from './warm';
+import { linked, speck } from './warm';
 import { device } from './device';
 
 const VERTEX = 'varying vec2 uv_; void main(){ uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -116,7 +116,7 @@ export class Post {
    */
   dry(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const { renderer } = this, before = renderer.getRenderTarget();
-    if (this.direct) { this.times++; const was = renderer.getScissor(new THREE.Vector4()), on = renderer.getScissorTest(); renderer.setRenderTarget(null); renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); try { renderer.render(scene, camera); } finally { renderer.setScissor(was); renderer.setScissorTest(on); renderer.setRenderTarget(before); } return; }
+    if (this.direct) { this.times++; speck(renderer, () => renderer.render(scene, camera)); return; }
     if (!this.small) { this.small = this.scene_.clone(); this.small.setSize(4, 4); (this.small as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true; }
     renderer.setRenderTarget(this.small); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(before); }
   }

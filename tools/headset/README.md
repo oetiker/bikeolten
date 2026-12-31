@@ -28,6 +28,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/trial.mjs          # the first trial (?vr=alt) from start to end; last line: ALL OK
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr; last line: ALL OK
     node tools/headset/door.mjs           # the button into the glasses while the game loads, and after 'Losfahren' was pressed too early; last line: ALL OK
+    node tools/headset/sets.mjs           # one set of shaders before the button works, the other one afterwards: programs linked and when, levels while only one is there, the page after it; last line: ALL OK. sets.mjs plain: only this part, also rich, middle, none
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
     node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; three browsers side by side, half a minute; last line: ALL OK. map.mjs jump hand: only these parts
@@ -51,7 +52,7 @@ Pictures of the canvas (`eyes`) show dark dots around distant pale trees that ar
 
 `map.mjs look` prints two times for every slow drawing of the map: what the script takes to note it, and the whole picture until its pixels can be read, because the graphics card draws the canvas only then. On the headset both take several times as long. Wait for the pictures before (`gl.readPixels`) when measuring, or their backlog is counted too.
 
-`chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page), and `first`, which waits for the very first moment in which the button of the headset can be pressed. Whatever does not work yet then is a fault of the game: its first pictures are dark, and in the dark no choice of the menu is taken.
+`chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page), and `first`, which waits for the very first moment in which the button of the headset can be pressed. Whatever does not work yet then is a fault of the game: its first pictures are dark, and in the dark no choice of the menu is taken. At that moment there is only one set of shaders, so half of the levels; whoever checks all of them waits for `both` after it.
 
 ## The normal game must stay as it is
 

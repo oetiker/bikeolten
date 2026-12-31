@@ -145,3 +145,25 @@ test('a limit below the aim: neither above it at the start nor by climbing', () 
   const p = new Pace(1, 2); assert.equal(run(p, 72, 60, 'rich'), 2); assert.equal(run(new Pace(0, 0), 72, 60), 0);
   assert.equal(run(new Pace(1), 72, 60, 'rich'), 3); // without one as before
 });
+
+test('without its shaders a level is not reached, but asked for', () => {
+  const p = new Pace(1, 3, 1);
+  assert.equal(run(p, 65, 12), 1); assert.equal(p.more, false);
+  assert.equal(run(p, 65, 1), 1); assert.equal(p.more, true);
+  assert.equal(run(p, 55, 60), 1); assert.equal(p.more, true); // it holds
+  p.limit = 3; assert.equal(run(p, 65, 10), 2); assert.equal(p.more, false);
+});
+
+test('whoever falls has no claim to more', () => {
+  const p = new Pace(1, 3, 1); run(p, 65, 13); assert.equal(p.more, true);
+  assert.equal(run(p, 30, 2), 0); assert.equal(p.more, false);
+});
+
+test('more is not asked for beyond the aim, after a loss, or with another picture', () => {
+  const p = new Pace(1, 1, 1); run(p, 90, 60); assert.equal(p.more, false);
+  const q = new Pace(1, 3, 1); run(q, 65, 13); q.second(65, 'fluent'); assert.equal(q.more, false);
+});
+
+test('a start above what is there keeps its claim', () => {
+  const p = new Pace(2, 3, 1); assert.equal(p.level, 1); assert.equal(p.more, true); run(p, 55, 5); assert.equal(p.more, true);
+});

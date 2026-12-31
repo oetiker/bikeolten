@@ -133,6 +133,10 @@ export class HeadsetMode implements Mode {
   }
   /** The other set, a few shaders at a time, for as long as no session is being started or runs. Then the page has its lights, whatever it had before. */
   private async others() {
+    this.working = true; try { await this.follow(); } finally { this.working = false; }
+  }
+  private working = false;
+  private async follow() {
     const { game: { renderer, scene }, levels, camera, door } = this, other = levels.built.rich ? 'plain' : 'rich', gone = () => !!this.lost || renderer.getContext().isContextLost();
     const free = async () => {
       while (!gone() && (this.session || !door.works || renderer.xr.isPresenting)) await new Promise(go => { setTimeout(go, 200); });
@@ -320,7 +324,7 @@ export class HeadsetMode implements Mode {
   }
 
   tick(real: number): boolean {
-    if (!this.on) { if (!this.ridden && !this.stays && !this.session && !document.body.classList.contains('intro')) this.door.box.hidden = true; return false; } // rides without glasses
+    if (!this.on) { if (!this.ridden && !this.stays && !this.session && !document.body.classList.contains('intro')) this.door.box.hidden = true; return this.working; } // rides without glasses; while shaders are made, the pictures say nothing about the page
     const { pace } = this; if (!pace.frame(real, !this.paused && !document.body.classList.contains('away'))) return true; // away: a part of the town is still being fetched
     const { more } = pace, level = HELD ? this.level : pace.second(pace.rate, this.choices.picture), changed = level !== this.level; if (changed) this.choose(level); if (changed || pace.more && !more) this.remember({ ...this.memory, level: level + (pace.more ? 2 : 1) });
     // Numbers of pictures only for whoever asks with ?info.
