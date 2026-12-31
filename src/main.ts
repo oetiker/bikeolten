@@ -98,7 +98,7 @@ async function main() {
   // The parts of the town, one after the other; at every `yield` the page may answer. A part that takes long by itself comes in as a generator, with `yield*`.
   // What can happen in between: the window changes its size, the picture is lost, files arrive, keys are pressed, for which nobody waits yet. `tiles.update` must not run before the fronts stand: they take their signs out of the tiles.
   function* build() {
-    const sky = new Sky(scene, renderer); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; yield* graining(); const tunnels = new Tunnels(world); yield;
+    const sky = new Sky(scene, renderer); yield; sky.rehearse(); yield; const ground = new Ground(world, renderer); yield; const buildings = new Buildings(world); yield; const street = new Street(world); yield; const kerbs = new Kerbs(world); yield; const busStops = new BusStops(world, street.lampGlow); yield; yield* graining(); const tunnels = new Tunnels(world); yield;
     yield* painting(); yield* growing(); const nature = new Nature(world); yield; const gardens = new Gardens(world); yield;
     yield* modelling(); yield* forming(); const streets = new Streets(world); yield; const ways = new Ways(streets); yield; const life = new Life(world, streets, ways); yield;
     const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; yield* preparing(); const bike = new Bike(world); yield;

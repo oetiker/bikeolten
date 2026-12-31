@@ -118,11 +118,23 @@ export class Sky {
 
   /** The sky as it is now, for everything that mirrors it. */
   mirror() {
-    const bare = new THREE.Scene(), old = this.dome.position.clone(), u = this.dome.material.uniforms;
-    bare.add(this.dome); this.dome.position.set(0, 0, 0); u.probe.value = 1;
+    const old = this.dome.position.clone(), u = this.dome.material.uniforms, bare = this.bare();
     this.mirrored?.dispose(); this.mirrored = this.pmrem.fromScene(bare, 0, 1, 20000); // the target, not only its texture, or its memory stays
     this.scene.environment = this.mirrored.texture;
-    this.scene.add(this.dome); this.dome.position.copy(old); u.probe.value = 0;
+    this.scene.add(this.dome); this.dome.position.copy(old); u.probe.value = 0; this.rehearsed?.(); this.rehearsed = null;
+  }
+  /** The dome alone, as it is mirrored; whoever takes it brings it back. */
+  private bare() { const bare = new THREE.Scene(); bare.add(this.dome); this.dome.position.set(0, 0, 0); this.dome.material.uniforms.probe.value = 1; return bare; }
+  private rehearsed: (() => void) | null = null;
+  /**
+   * Has the three shaders of `mirror` made beforehand, beside other work: three.js offers no way to it and would wait for each, 0.3 s in one piece where they are new.
+   * So it goes through the same motions once with a renderer that compiles instead of drawing. What that has made is kept until `mirror` has found the programs.
+   */
+  rehearse() {
+    const { renderer, dome, scene } = this, old = dome.position.clone();
+    const pmrem = new THREE.PMREMGenerator(new Proxy(renderer, { get: (r, k) => { if (k === 'render') return (o: THREE.Object3D, c: THREE.Camera) => { r.compile(o, c); }; const v = Reflect.get(r, k) as unknown; return typeof v === 'function' ? v.bind(r) as unknown : v; } }));
+    const target = pmrem.fromScene(this.bare(), 0, 1, 20000); scene.add(dome); dome.position.copy(old); dome.material.uniforms.probe.value = 0;
+    this.rehearsed = () => { target.dispose(); pmrem.dispose(); };
   }
 
   /** `reach`: how far away shadows are needed, in metres. */

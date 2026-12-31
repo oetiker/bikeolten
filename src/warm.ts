@@ -56,18 +56,27 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   }
   await inSlices(starting()); if (meanwhile) await inSlices(meanwhile);
   // Not material by material: one that is used in two ways knows only the last of its programs.
-  await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!p.isReady()) yield REST; }());
+  // And all of them before anybody uses the first: a question about one waits until the browser has done with every other, 2 s where they are new, and the page stands still.
+  const lost = () => renderer.getContext().isContextLost(); await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!p.isReady() && !lost()) yield REST; }());
   release.set(renderer, () => { for (const m of own) m.dispose(); map.dispose(); });
 }
 /** The materials of the shadows hold their programs until three.js has taken them for its own, which is after the first picture. */
 const release = new WeakMap<THREE.WebGLRenderer, () => void>();
 const programs = (renderer: THREE.WebGLRenderer) => [...renderer.info.programs ?? []] as unknown as Program[];
 
-/** Whether the graphics card has done all that was asked of it up to now. Nobody waits for it on a hidden page, where timers take a second, nor for ever. */
-function* settled(gl: WebGL2RenderingContext): Generator<Break> {
-  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), limit = performance.now() + 2000; if (!sync) return; gl.flush();
-  while (!document.hidden && !gl.isContextLost() && performance.now() < limit && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) yield REST;
-  gl.deleteSync(sync);
+/**
+ * How much may be asked of the graphics card before the page waits for it. It does one thing after the other, also for the browser: whatever it has not done yet holds up every picture of the page.
+ * So it begins with one object, and there are more as long as they are quick, as they are where nothing is new.
+ */
+class Pace {
+  many = 1;
+  constructor(private gl: WebGL2RenderingContext) {}
+  /** Waits until everything is done. Not on a hidden page: nobody misses a picture there, and timers take a second. Nor for ever. */
+  *settled(): Generator<Break> {
+    const { gl } = this, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since = performance.now(); if (!sync) return; gl.flush();
+    while (!document.hidden && !gl.isContextLost() && performance.now() < since + 2000 && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) yield REST;
+    gl.deleteSync(sync); const took = performance.now() - since; if (took < 16) this.many *= 2; else if (took > 40) this.many = Math.max(1, this.many >> 1);
+  }
 }
 
 /**
@@ -77,7 +86,7 @@ function* settled(gl: WebGL2RenderingContext): Generator<Break> {
  * What is not to be drawn yet is on no layer. `visible` stays as it is: the distances of an LOD change it in the middle of drawing.
  */
 export function* warming(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, draw: () => void): Generator<Break> {
-  const gl = renderer.getContext() as WebGL2RenderingContext, { properties } = renderer as unknown as { properties: { get(m: THREE.Material): { uniforms?: Record<string, THREE.IUniform>; programs?: Map<string, Program> } } };
+  const pace = new Pace(renderer.getContext() as WebGL2RenderingContext), { properties } = renderer as unknown as { properties: { get(m: THREE.Material): { uniforms?: Record<string, THREE.IUniform>; programs?: Map<string, Program> } } };
   for (const p of programs(renderer)) { p.getUniforms(); yield; } // asks for errors and for the names of everything, and each question waits for all that was drawn before: so before anything is
   const masks = new Map<Drawn, number>();
   try {
@@ -91,12 +100,10 @@ export function* warming(renderer: THREE.WebGLRenderer, scene: THREE.Scene, came
       for (const a of [m.material].flat()) { const { uniforms, programs } = properties.get(a); if (uniforms && programs) for (const p of programs.values()) for (const name of Object.keys(p.getUniforms().map)) for (const t of [uniforms[name]?.value].flat()) if ((t as THREE.Texture | null)?.isTexture && !(t as THREE.DepthTexture).isDepthTexture && !(t as THREE.Texture).isRenderTargetTexture) pictures.add(t as THREE.Texture); }
     });
     yield; for (const t of pictures) { renderer.initTexture(t); yield; }
-    // As many at once as the graphics card can take without being missed: one kind at the beginning, more as long as it is quick.
-    const queue = [...first, ...rest];
-    for (let i = 0, many = 1; i < queue.length;) {
-      const few = queue.slice(i, i += i < first.length ? Math.min(many, first.length - i) : Math.max(40, many)); for (const o of few) o.layers.mask = masks.get(o)!;
-      draw(); for (const o of few) o.layers.mask = 0; yield;
-      const since = performance.now(); yield* settled(gl); const took = performance.now() - since; many = took < 12 ? many * 2 : took > 40 ? Math.max(1, many >> 1) : many;
+    // One of each kind first, then the others, which need nothing new.
+    const queue = [...first, ...rest]; for (let i = 0; i < queue.length;) {
+      const few = queue.slice(i, i += i < first.length ? Math.min(pace.many, first.length - i) : Math.max(40, pace.many)); for (const o of few) o.layers.mask = masks.get(o)!;
+      draw(); for (const o of few) o.layers.mask = 0; yield; yield* pace.settled();
     }
   } finally { for (const [o, mask] of masks) o.layers.mask = mask; release.get(renderer)?.(); release.delete(renderer); }
 
