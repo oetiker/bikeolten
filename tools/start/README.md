@@ -118,3 +118,21 @@ Where it goes, `--profile` on the Mac, second visit, medians of three runs. All 
 The parts of the town are made by `build` inside of `main`. Other functions are called `build`, too, and their children stand in the same list (`buildHead`, `computeVertexNormals`). What runs in slices (`inSlices`) hangs at the root after its first break, so `world.put` shows there and not below `loadWorld`.
 
 At the root of a profile, `(program)` is what the browser does itself or waits for, and `c.port1.onmessage` is the message that measures the standstills.
+
+## What the first picture is made of
+
+`src/warm.ts` and `Life.filling` take it apart. In one piece it was 426 ms, on the development server with the profiler, shaders known, medians of four starts between `first picture` and `ready`:
+
+| Part | ms | Now |
+| --- | --- | --- |
+| the town is peopled (`Life.fill`) | 152 | `filling`, while the graphics card is at the shaders |
+| first use of every program (`onFirstUse`) | 139 | one by one, before anything is drawn |
+| pictures | 22 | one by one |
+| corners | 13 | with the objects, a few at a time |
+| the rest of the drawing | 67 | the same |
+| small map; ground | 3 each | as before |
+
+Trees around the camera are under 2 ms. Where the shaders are new, the parts are others:
+
+- `getProgramInfoLog` blocks, not because of its own program: it waits until the browser has done with everything asked of it before. While others are still being linked that is all of them (2.0 to 2.4 s), after a drawing it is what the drawing needs. So all programs are waited for with `COMPLETION_STATUS` first, then asked, then drawn.
+- The first drawing with a program costs the graphics card 80 ms, up to 0.3 s for some, one after the other, 5 to 6 s in all. Nothing but drawing brings it about, and it cannot be split below one kind of object with its shadow. It holds up no script any more, but every picture of the page: `Pace` waits after each few objects with a fence, so gaps between two pictures stay at that length.
