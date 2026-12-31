@@ -8,7 +8,7 @@ const WATCH = `(() => {
   const log = window.LOG = { ready: 0, playing: 0, dive: 0, changed: 0, changes: 0, clear: 0, toasts: [], sounds: [], texts: [], cloud: [], seam: null }, t = () => Math.round(performance.now());
   let toast = 0, text = ''; new MutationObserver(() => {
     const { body } = document, go = document.getElementById('go'), note = document.getElementById('toast'); if (!body) return;
-    if (!log.ready && body.classList.contains('ready')) log.ready = t(); if (!log.playing && log.ready + log.changes && !body.classList.contains('intro')) log.playing = t();
+    if (!log.ready && body.classList.contains('ready')) log.ready = Math.floor(performance.getEntriesByName('velo:ready')[0]?.startTime ?? t()); if (!log.playing && log.ready + log.changes && !body.classList.contains('intro')) log.playing = t();
     if (go && go.textContent !== text) log.texts.push(text = go.textContent); const b = note?.firstElementChild; if (b && b !== toast) { toast = b; log.toasts.push([t(), b.textContent]); }
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
   const Own = window.AudioContext; window.AudioContext = class extends Own { constructor() { super(); log.sounds.push({ at: t(), first: this.state, context: this }); } };
@@ -75,9 +75,17 @@ export async function press(c, what, wanted) {
       await ask(() => { localStorage.removeItem('velo-olten-funde'); localStorage.removeItem('velo-olten-gold'); });
     },
     async hidden(name) {
-      const away = async ms => { await c.send('Page.setWebLifecycleState', { state: 'frozen' }); await c.sleep(ms); await c.send('Page.setWebLifecycleState', { state: 'active' }); };
+      // Another tab in front. Page.setWebLifecycleState freezes the page as well, but a headless Chrome never shows it again afterwards.
+      const targets = async () => (await c.send('Target.getTargets')).result.targetInfos.filter(t => t.type === 'page'), [{ targetId: own }] = await targets();
+      const away = async ms => { const { targetId } = (await c.send('Target.createTarget', { url: 'about:blank' })).result; await c.sleep(ms / 2); const seen = await ask(() => document.visibilityState); await c.sleep(ms / 2); await c.send('Target.closeTarget', { targetId }); await c.send('Target.activateTarget', { targetId: own }); check(seen === 'hidden', `${name}: nobody saw it for ${ms / 1000} s`); };
       await open(); await early(); await by.mouse(); await away(2500); check(await rides() && await settled(), `${name}: put away while loading, it ends in the town`, await now()); { const s = await now(); check(s.changes <= 1 && s.arrived && !s.table, `${name}: with one change at most`, s.changes); once(name, s); errors(name); }
       await open(); check(await diving(), `${name}: caught on the way`); await away(2500); check(await arrived() && await settled(), `${name}: put away on the way, it ends in the town`, await now()); { const s = await now(); check(s.changes === 1 && s.intro && s.text === 'Losfahren', `${name}: the first page waits there`, [s.changes, s.text]); } await by.Enter(); check(await rides(), `${name}: and the ride begins`); errors(name);
+    },
+    async waiting(name) {
+      // Hidden until long after the game is ready: that waits for no picture, and the fall waits for whoever comes back.
+      const { targetId } = (await c.send('Target.getTargets')).result.targetInfos.find(t => t.type === 'page'); await open(); check(await early(), `${name}: the table is there`); const other = (await c.send('Target.createTarget', { url: 'about:blank' })).result.targetId;
+      check(await until(() => LOG.ready > 0, 60), `${name}: ready, though nobody looks`); await c.sleep(1500); const s = await now(); check(s.changes === 0 && s.arrived === false, `${name}: the fall waits`, [s.changes, s.arrived]);
+      await c.send('Target.closeTarget', { targetId: other }); await c.send('Target.activateTarget', { targetId }); check(await arrived() && await settled(), `${name}: and comes`); const end = await now(); check(end.changes === 1 && end.intro && end.zoom === 1, `${name}: once`, end.changes); errors(name);
     },
     async headset(name) {
       const { identifier } = (await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('../headset/stand-in.js', import.meta.url), 'utf8') })).result;
@@ -94,7 +102,7 @@ export async function press(c, what, wanted) {
   };
   if (what === 'seam') for (const size of Object.keys(SIZES)) {
     await open(size); await arrived(); await settled(); const s = await now(), way = await ask(() => LOG.cloud), near = way.map(w => w[2]); dived(size, s);
-    check(s.seam?.much === 1 && s.seam.apart < 1e-3, `${size}: place, direction and opening of both cameras agree, in the white`, s.seam); check(near.length > 10 && near.every((v, i) => !i || v > near[i - 1] || i === near.length - 1), `${size}: the cloud comes nearer all the time`, near.map(v => +v.toFixed(2)));
+    check(s.seam?.much === 1 && s.seam.apart < 1e-3, `${size}: place, direction and opening of both cameras agree, in the white`, s.seam); check(near.length > 10 && near.every((v, i) => !i || v >= near[i - 1]), `${size}: the cloud comes nearer, never back`, near.map(v => +v.toFixed(2)));
     check(way.findLast(w => !w[3])?.[1] === 1 && way.find(w => w[3])?.[1] === 1, `${size}: white before and after the change`); errors(size);
   }
   else for (const [name, part] of Object.entries(parts)) if (name.includes(wanted)) await part(name);

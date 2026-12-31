@@ -11,6 +11,7 @@ import { preparing } from './bike-parts';
 import { modelling } from './cars';
 import { Character } from './character';
 import { Contact } from './contact';
+import { Cover } from './cover';
 import { Crows } from './crows';
 import { forming } from './cyclist-shape';
 import { device, fault, finish, glasses, mark, restart, showInfo, step, vr, vrNew } from './device';
@@ -76,7 +77,12 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const PIECES = { layers: 480, fronts: 3520, shaders: 80, picture: 180, tiles: 12 };
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
 
+/** The first page, for `main` and for what is said when it fails. */
+let cover: Cover | undefined;
+
 async function main() {
+  // First of all, so that whoever presses while the game still loads is heard: a sound may begin only then.
+  const sound = new Sound(); let arrived = false; const page = cover = new Cover(() => { if (arrived) begin(); else sound.start(); });
   const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search);
   const bar = $('bar').firstElementChild as HTMLElement;
   // Development: another world, for example ?world=dev/whole/world.
@@ -100,7 +106,7 @@ async function main() {
   const post = new Post(renderer);
   const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
-  opening = new Opening(renderer, post, root, first, far); const table = opening;
+  opening = new Opening(renderer, post, root, first, far, () => page.offer()); const table = opening;
   const world = await loading;
   // The surfaces, a quarter of all bytes, are not needed before the shaders: until the town is here they would only take the line from it. Now they come while it is built.
   const surfaces = loadTextures(); surfaces.catch(() => {}); // told below, where they are waited for
@@ -113,7 +119,7 @@ async function main() {
     yield* painting(); yield* growing(); const nature = new Nature(world); yield; const gardens = new Gardens(world); yield;
     yield* modelling(); yield* forming(); const streets = new Streets(world); yield; const ways = new Ways(streets); yield; const life = new Life(world, streets, ways); yield;
     const parking = new Parking(world); yield; const crows = new Crows(world, nature.group); yield; yield* preparing(); const bike = new Bike(world); yield;
-    const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const sound = new Sound(); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
+    const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
     const walker = new Walker(world, bike); yield; const stands = new Stands(world); yield; const jet = new Jetpack(world, walker); yield; const me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left); yield;
     const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group); yield;
     const school = new SchoolGrounds(); scene.add(school.group); yield;
@@ -125,9 +131,9 @@ async function main() {
     const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group); yield;
     if (device.fronts) { step('fronts'); yield* counted(buildings.facades([...world.loaded]), PIECES.fronts, s => reach('fronts', s)); } else buildings.plain([...world.loaded]);
     yield;
-    return { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi };
+    return { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi };
   }
-  const { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi } = await inSlices(counted(build(), PIECES.layers, s => reach('layers', s)));
+  const { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi } = await inSlices(counted(build(), PIECES.layers, s => reach('layers', s)));
 
   // The hills and the town beyond the tiles; nobody waits for them.
   if (world.array('backHeight')) ground.far.surround(); else void patient(() => fetcher.hills()).then(f => { world.hills(f); ground.far.surround(); });
@@ -215,23 +221,21 @@ async function main() {
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
   $('again').onclick = () => { ui.reset(); $<HTMLDialogElement>('help').close(); };
   input.onKey = code => {
-    if (!playing) { if (code === 'Enter' || code === 'Space') begin(); return; }
+    if (!playing) return; // Enter and the space bar: src/cover.ts
     const name = ({ KeyB: 'bell', KeyT: 'hour', KeyJ: 'season', KeyF: 'snow', KeyN: 'mist', KeyV: 'view', Escape: 'help', KeyM: 'map', KeyR: 'road', KeyE: 'act', KeyH: 'bare', KeyX: 'sound' } as Record<string, string>)[code]; if (name) act(name);
     // Development: a link to exactly this spot, to point out faults.
     if (import.meta.env.DEV && code === 'KeyI') { const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); }
   };
-  let change = () => {}; // from the table to the game, once the game is ready
   const begin = () => {
     if (playing) return;
-    playing = true; change(); step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
+    playing = true; step('ride'); page.over(); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (!ui.open() && !golden()) { win(); matter.gold.value = 1; ui.toast('Alle goldenen Tannen gefunden', 'Dafür ist dein Velo jetzt golden, für immer.', 7); }
     else if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
     else ui.toast('Gute Fahrt!', touching() ? 'Der linke Daumen macht alles: nach vorne fahren, zur Seite lenken, nach hinten bremsen. Im Stand kannst du absteigen. Alles Weitere unter ☰.' : 'W treten, A und D lenken, Leertaste hüpfen, E absteigen.', 5);
   };
-  const go = $<HTMLButtonElement>('go'); go.onclick = begin;
   // Glasses at this computer: the same place again, made for them.
-  void glasses().then(yes => { if (!yes) return; const a = document.createElement('a'), to = new URL(location.href); to.searchParams.delete('flat'); to.searchParams.set('vr', ''); a.id = 'glasses'; a.href = to.href; a.textContent = 'Mit 3D-Brille fahren'; go.after(a); });
+  void glasses().then(yes => { if (!yes) return; const a = document.createElement('a'), to = new URL(location.href); to.searchParams.delete('flat'); to.searchParams.set('vr', ''); a.id = 'glasses'; a.href = to.href; a.textContent = 'Mit 3D-Brille fahren'; $('go').after(a); });
 
   me.onChange = state => {
     ui.state(state); bike.light.intensity = state === 'ride' ? headlamp * 60 : 0; eyes.leave(bike); if (!jet.worn) { bumped = 1; sound.bump(1.2); }
@@ -360,7 +364,7 @@ async function main() {
   await Promise.all([compiled(renderer, scene, camera, post.target, counted(life.filling(me.position.x, me.position.z, me.position.y), PIECES.shaders, s => reach('shaders', s))), post.compile()]);
   // The night of a show is not the hour that somebody chose.
     const switches: Switches = { get hour() { return show?.own ?? hour; }, set hour(h) { show?.choose(); hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
-  const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
+  const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; table.end(); begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
     switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; },
     map: { box: [world.minX, world.minZ, world.maxX, world.maxZ], draw: (g, v) => ui.drawMap(g, v, me.position), show: done => ui.atlas.show(done), hide: () => ui.atlas.hide(), jump } };
   if (vr) {
@@ -379,7 +383,7 @@ async function main() {
   // With a step below zero the houses drawn for the distance stood in the middle of the town, snow fell in summer and people were stretched over the sky.
   let last = Infinity, slow = 0;
   rise(1);
-  change = table.leave(now => {
+  const loop = (now: number) => {
     const real = Math.max(0, now - last) / 1000; last = now;
     frame(Math.min(0.05, real)); if (dead) return;
     frames++; since += real; if (playing) ridden += Math.min(1, real);
@@ -389,9 +393,11 @@ async function main() {
     slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
-  });
-  document.body.classList.add('ready'); go.disabled = false; go.textContent = 'Losfahren'; tiles.started = true; headset?.offer?.(); step('ready');
-  if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, begin, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  };
+  document.body.classList.add('ready'); page.offer(); tiles.started = true; headset?.offer?.(); step('ready');
+  // The clock of the game stands until it is seen: its first picture is the one that has just been drawn.
+  table.leave(camera, loop, () => { arrived = true; if (page.pressed) begin(); });
+  if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, get arrived() { return arrived; }, begin: () => { table.end(); begin(); }, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });
@@ -399,6 +405,5 @@ async function main() {
 
 main().catch((e: unknown) => {
   console.error(e); fault(String(e)); finish('closed'); if (showInfo) panel(() => '');
-  const go = $<HTMLButtonElement>('go'); go.disabled = true;
-  go.textContent = 'Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).';
+  cover?.failed('Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).');
 });

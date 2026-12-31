@@ -18,11 +18,13 @@ const cover = new DOMParser().parseFromString(await (await fetch('/index.html'))
 document.body.append(cover); document.getElementById('bar').hidden = true;
 const go = document.getElementById('go'); go.disabled = false; go.textContent = 'Losfahren';
 
+/** The camera that one falls to, and the game that it belongs to. */
+let goal = null, game = null;
 const canvas = document.getElementById('view'), at = { x: Number(params.get('x') ?? 95), z: Number(params.get('z') ?? -212) };
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const faults = []; renderer.debug.onShaderError = (gl, program, v, f) => faults.push(gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program));
-const post = new Post(renderer), size = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, device.ratio)); renderer.setSize(innerWidth, innerHeight, false); post.resize(); };
+const post = new Post(renderer), size = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, device.ratio)); renderer.setSize(innerWidth, innerHeight, false); post.resize(); if (goal && !game) { goal.aspect = innerWidth / innerHeight; goal.updateProjectionMatrix(); } };
 addEventListener('resize', size); size();
 
 const memory = () => ({ ...renderer.info.memory, programs: renderer.info.programs.length });
@@ -45,7 +47,6 @@ const load = async (calm = params.has('calm'), map = true) => {
 await load();
 
 /** The game behind the canvas. It loads and draws its first picture; the pictures after that are held back until `go()`. */
-let game = null;
 if (params.has('town')) {
   const frame = document.createElement('iframe'), held = [], query = new URLSearchParams({ season: 'summer', q: params.get('q') ?? 'full' }); let free = false;
   for (const k of ['x', 'z']) if (params.has(k)) query.set(k, params.get(k));
@@ -58,14 +59,16 @@ if (params.has('town')) {
 }
 /** Where the game begins (src/main.ts): on the circle around the old town. */
 const begin = () => { const c = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 12000); c.position.set(-130 + Math.sin(2.2) * 430, 500, -60 + Math.cos(2.2) * 430); c.lookAt(-130, 398, -60); c.updateMatrixWorld(); return c; };
-let cloud = null, much = 0, near = 1, changes = 0, there = false, goal = null, seam = null;
-const dive = () => {
-  cloud ??= new Cloud(); goal = game?.camera ?? begin(); changes = 0; there = false; seam = null; const { camera } = table;
+let cloud = null, much = 0, near = 1, changes = 0, there = false, seam = null, told = 0, threw = 0, rest = null;
+/** `throws`: `change` or `cloud`, the latter while it opens. */
+const dive = throws => {
+  cloud ??= new Cloud(); goal = game?.camera ?? begin(); changes = told = threw = 0; there = false; seam = null; const { camera } = table;
   const t0 = performance.now(), way = window.bench.way = [];
-  table.dive(goal, (m, n) => { cloud.set(much = m, near = n); way.push([performance.now() - t0, m, there]); }, () => {
+  rest = table.dive(goal, (m, n) => { told++; cloud.set(much = m, near = n); if (throws === 'cloud' && there && m < 0.5) throw new Error('cloud'); way.push([performance.now() - t0, m, there]); }, () => {
     const way = c => { c.updateMatrixWorld(); const e = c.matrixWorld.elements, p = c.projectionMatrix.elements; return [c.position.x, c.position.y, c.position.z, e[4], e[5], e[6], e[8], e[9], e[10], p[0], p[5]]; }, b = way(goal);
     changes++; there = true; seam = { much, apart: Math.max(...way(camera).map((v, i) => Math.abs(v - b[i]))) };
     table.dispose(); if (game) { canvas.style.visibility = 'hidden'; if (params.has('play')) game.go(); }
+    if (throws === 'change') throw new Error('change');
   });
 };
 
@@ -76,8 +79,13 @@ window.bench = {
   to(progress, seconds) { const n = Math.round(seconds / 0.05); if (!n) table.progress = progress; const from = table.progress; for (let i = 1; i <= n; i++) { table.progress = from + (progress - from) * i / n; table.tick(now += 50); if (i % 30 === 0) read(); } read(); },
   dive,
   /** One picture `ms` after the one before, of the table or, after the change, of the game, and what the page draws beside it. */
-  step(ms) { const was = there; now += ms; if (!there) table?.tick(now); if (there && game) game.frame(was ? Math.min(0.05, ms / 1000) : 0); for (const f of asked.splice(0)) f(now); read(); return this.state(); },
-  state: () => ({ much, near, changes, seam, ended: !table, zoom: goal?.zoom, wave: table ? [table.town_.value, table.marks_.value] : [], ...table && { at: table.camera.position.toArray(), fov: table.camera.fov, clip: table.camera.near } }),
+  step(ms) { const was = there; now += ms; const safely = f => { try { f(); } catch { threw++; } }; if (!there) safely(() => table?.tick(now)); if (there && game) game.frame(was ? Math.min(0.05, ms / 1000) : 0); for (const f of asked.splice(0)) safely(() => f(now)); read(); return this.state(); },
+  state: () => ({ told, threw, lens: goal && [goal.fov, goal.aspect, goal.projectionMatrix.elements[5]], much, near, changes, seam, ended: !table, zoom: goal?.zoom, wave: table ? [table.town_.value, table.marks_.value] : [], ...table && { at: table.camera.position.toArray(), fov: table.camera.fov, clip: table.camera.near } }),
+  /** Asks for a second fall; whether there will be one. */
+  again: () => table.dive(goal, () => { told += 1000; }, () => { changes += 100; }) !== null,
+  /** Ends cloud and glide. */
+  rest: () => rest?.(),
+  lens(fov, aspect) { Object.assign(goal, { fov, aspect }); goal.updateProjectionMatrix(); },
   /** Ends the table, wherever it is. */
   end() { table?.dispose(); table = null; },
   /** Milliseconds of the main thread for each of `n` pictures. */

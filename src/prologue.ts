@@ -92,16 +92,21 @@ type Name = 'house' | 'shade' | 'tree' | 'mark' | 'markShade' | 'beam';
 /**
  * Out of the cloud. The table is gone by now, and the loop of the game draws; only the layer of the page and the zoom of the camera of the game change here,
  * which is never touched by the game itself. It ends at exactly 1. The first picture of the game may take long: the cloud waits for it.
+ * What comes back ends all of it at once.
  */
-function clear(to: THREE.PerspectiveCamera, cloud: Told, calm: boolean) {
-  let last = 0, wait = 2, time = 0, thick = true;
+function clear(to: THREE.PerspectiveCamera, cloud: Told, calm: boolean): () => void {
+  let last = 0, wait = 2, time = 0, thick = true, over = false;
+  const zoom = (z: number) => { to.zoom = z; to.updateProjectionMatrix(); };
   const step = (now: number) => {
-    if (wait) wait--; else time += Math.min(0.1, Math.max(0, now - last) / 1000); last = now;
-    if (thick) { const [much, near] = calm ? [Math.max(0, 1 - time / FADE), 1] : outOf(time / CLEAR); thick = much > 0; cloud(much, near); }
-    if (!calm) { to.zoom = glide(time / GLIDE); to.updateProjectionMatrix(); }
+    if (over) return; if (wait) wait--; else time += Math.min(0.1, Math.max(0, now - last) / 1000); last = now;
+    // The cloud comes last: if it throws, the camera still gets to its end.
+    if (!calm) zoom(glide(time / GLIDE));
+    const [much, near] = calm ? [Math.max(0, 1 - time / FADE), 1] : outOf(time / CLEAR), was = thick; thick = much > 0;
     if (thick || !calm && time < GLIDE) requestAnimationFrame(step);
+    if (was) cloud(much, near);
   };
   requestAnimationFrame(step);
+  return () => { if (over) return; over = true; if (!calm) zoom(1); if (thick) cloud(0, 1); };
 }
 
 export class Table {
@@ -124,6 +129,8 @@ export class Table {
   private from = {} as Pose; private goal = {} as Pose; private now = {} as Pose; private ahead = new THREE.Vector3();
   /** The fall while it lasts: its share that is over, and how fast the waves run meanwhile. */
   private fall: { to: THREE.PerspectiveCamera; cloud: Told; change: () => void; calm: boolean; share: number; speed: number } | null = null; private dived = false;
+  /** Ends what goes on by itself after the change. */
+  private rest: (() => void) | null = null;
 
   constructor(private renderer: THREE.WebGLRenderer, private post: Post, private at: { x: number; z: number }, private calm: boolean) {
     const { uniforms, scene } = this, page = new THREE.Color(PAGE), rgb = { r: 0, g: 0, b: 0 }; scene.background = page;
@@ -275,7 +282,8 @@ export class Table {
 
   /** The camera after `clock` seconds on the table: around the start, which stays at the same spot of the picture beside the title. */
   private place() {
-    const { clock, size, renderer, at, from } = this, s = renderer.getDrawingBufferSize(size), aspect = s.x / Math.max(1, s.y), wide = aspect > 1;
+    // On the way down the picture has the sides of the one that comes: the canvas has whole pixels only, and both have to agree to the last of them.
+    const { clock, size, renderer, at, from } = this, s = renderer.getDrawingBufferSize(size), aspect = this.fall?.to.aspect ?? s.x / Math.max(1, s.y), wide = aspect > 1;
     // Where the start is seen, from the middle, in halves of the picture; and what lies there under the ray, before anything is turned.
     const t = Math.tan(OPEN * Math.PI / 360), u = wide ? 0.2 : 0, v = wide ? 0.08 : 0.2, sin = Math.sin(DOWN), cos = Math.cos(DOWN);
     const far = VIEW / Math.sqrt(aspect) / 2 / t, ray = far * sin / (sin - v * t * cos), right = ray * u * t * aspect, back = far * cos - ray * (v * t * sin + cos);
@@ -298,12 +306,14 @@ export class Table {
    * Falls to the place and view of `to`, the camera of the game; `cloud` hears how thick the cloud is, 0 to 1, and how far one is in it; `change` is called
    * once, at 1, after a picture that was all white. From then on the game draws. `tick` has to go on until then; how the cloud opens again needs neither
    * it nor the table. For who wants calm, and without a map, there is no fall, only the cloud. The table may be disposed of at any moment: in `change`, as
-   * it is meant, or before; then the cloud is gone at once and `change` is not called any more.
+   * it is meant, or before; then the cloud is gone at once and `change` is not called any more. What comes back ends the rest, cloud and glide, for whoever
+   * cannot wait for them; before the change it does nothing. Null: this table does not fall, or does so already, and `change` will never be called for this call.
    */
-  dive(to: THREE.PerspectiveCamera, cloud: Told, change: () => void) {
-    if (this.over || this.dived) return;
+  dive(to: THREE.PerspectiveCamera, cloud: Told, change: () => void): (() => void) | null {
+    if (this.over || this.dived) return null;
     this.dived = true; this.progress = 1;
     this.fall = { to, cloud, change, calm: this.calm || !this.paper.visible, share: 0, speed: Math.max(SPEED, (1 - Math.min(this.town_.value, this.marks_.value)) / HASTE) };
+    return () => this.rest?.();
   }
 
   /** One picture of the fall. False: that was all, the game is there. */
@@ -312,7 +322,7 @@ export class Table {
     if (fall.share >= 1) {
       this.fall = null; this.paper.visible = false;
       if (!calm) { to.zoom = WIDE_AT; to.updateProjectionMatrix(); }
-      clear(to, cloud, calm); fall.change(); return false;
+      this.rest = clear(to, cloud, calm); fall.change(); return false;
     }
     const s = fall.share = Math.min(1, fall.share + dt / (calm ? FADE : FALL)), aspect = this.place(), { goal, ahead } = this;
     if (calm) { cloud(s, 1); if (s < 1) { this.look(this.from, aspect); return true; } } else cloud(...into(s));
@@ -341,11 +351,15 @@ export class Table {
     const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min((this.fall?.speed ?? SPEED) * dt, left);
   }
 
+  /** Whatever is still being built stops at its next step. The graphics card keeps what it has until `dispose`. */
+  stop() { this.over = true; }
+
   /** Gives everything back to the graphics card. After it `tick` draws nothing, and files that still come are ignored. */
   dispose() {
-    const fall = this.fall; this.fall = null; fall?.cloud(0, 1);
+    const fall = this.fall; this.fall = null;
     for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
     // A picture that never got to the graphics card is still open (see `once`).
     const map = this.uniforms.map.value; if (map?.onUpdate) (map.image as ImageBitmap).close(); map?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
+    fall?.cloud(0, 1);
   }
 }

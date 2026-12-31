@@ -56,11 +56,11 @@ if (what === 'film') {
   await film.end();
 }
 if (what === 'fall') for (const [name, size] of Object.entries(SIZES)) {
-  await open(query('bridge', size), size); const check = (ok, what) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', name, what); };
+  await open(query('bridge', size), size); const check = (ok, what, more) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', name, what, !ok && more ? JSON.stringify(more) : ''); };
   /** Falls with pictures `gaps` ms apart, the last one again and again; `extra` happens before the picture of that number. */
-  const fall = async (gaps, { progress = 1, calm = false, extra = {}, map = true } = {}) => {
-    await c.run(async (progress, calm, map) => { window.bench.end(); await window.bench.load(calm, map); window.bench.to(progress, 4 * progress); window.bench.dive(); }, progress, calm, map); const list = [];
-    for (let i = 0; i < 400; i++) { await extra[i]?.(); list.push(await step(gaps[Math.min(i, gaps.length - 1)])); const s = list.at(-1); if ((s.changes || s.ended) && s.much === 0 && s.zoom === 1) break; }
+  const fall = async (gaps, { progress = 1, calm = false, extra = {}, map = true, throws = '', least = 0 } = {}) => {
+    await c.run(async (progress, calm, map, throws) => { window.bench.end(); await window.bench.load(calm, map); window.bench.to(progress, 4 * progress); window.bench.dive(throws); }, progress, calm, map, throws); const list = [];
+    for (let i = 0; i < 400; i++) { await extra[i]?.(); list.push(await step(gaps[Math.min(i, gaps.length - 1)])); const s = list.at(-1); if (i >= least && (s.changes || s.ended) && s.much === 0 && s.zoom === 1) break; }
     return list;
   };
   const whole = (list, what, calm = false) => {
@@ -82,6 +82,14 @@ if (what === 'fall') for (const [name, size] of Object.entries(SIZES)) {
   whole(await fall([16.7], { map: false }), 'no map', true);
   { const turned = h => () => c.send('Emulation.setDeviceMetricsOverride', { width: h[0], height: h[1], deviceScaleFactor: h[2], mobile: false }).then(() => c.sleep(150)); whole(await fall([16.7], { extra: { 30: turned([size[1], size[0], size[2]]), 45: turned(size) } }), 'turned round on the way'); }
   for (const i of [0, 35, 52]) { const list = await fall([16.7], { extra: { [i]: () => c.run(() => window.bench.end()) } }), s = list.at(-1); check(s.changes === 0 && s.much === 0 && s.zoom === 1, `ended at ${i}: no cloud, no change, no zoom`); }
+  // Whatever goes wrong in the callbacks, the camera of the game gets to its end, and nothing is told twice.
+  { const list = await fall([16.7], { extra: { 20: () => c.run(() => window.bench.again()) } }); whole(list, 'told twice to fall'); check(await c.run(() => window.bench.again()) === false, 'a second call says that it does nothing'); }
+  { const list = await fall([16.7], { throws: 'change' }), at = list.findIndex(s => s.changes); check(list[at].threw === 1 && list.at(-1).zoom === 1 && list.at(-1).much === 0, `change throws: once, and cloud and zoom end all the same (${list.length} pictures)`); }
+  { const list = await fall([16.7], { throws: 'cloud' }); check(list.at(-1).zoom === 1, `the cloud throws on its way out: the zoom ends all the same (${list.length} pictures)`); }
+  // The size of the window and the opening of the lens belong to the game, also during the glide.
+  { const list = await fall([16.7], { extra: { 70: () => c.run(() => window.bench.lens(70, 1.9)) } }), s = list.at(-1); check(s.zoom === 1 && s.lens[0] === 70 && s.lens[1] === 1.9 && Math.abs(s.lens[2] - 1 / Math.tan(35 * Math.PI / 180)) < 1e-9, 'fov and aspect changed in the glide: they stay, and the picture is made of them', s.lens); }
+  // Whoever puts a headset on cannot wait: in the fall, in the cloud, in the glide.
+  for (const [i, name] of [[20, 'fall'], [62, 'opening cloud'], [110, 'glide']]) { let s; await fall([16.7], { least: i + 5, extra: { [i]: async () => { s = await c.run(() => { if (!window.bench.state().changes) window.bench.end(); window.bench.rest(); return window.bench.state(); }); }, [i + 5]: async () => { const later = await c.run(() => window.bench.state()); check(s.zoom === 1 && s.much === 0 && later.zoom === 1 && later.much === 0 && later.told === s.told, `ended in the ${name}: at once, and nothing goes on`, [s, later]); } } }); }
   // Once by the clock of the browser, into the real game.
   await open(query('bridge', size) + '&town&play=2', size); await c.until(() => { const s = window.bench.state(); return s.changes === 1 && s.much === 0 && s.zoom === 1; }, 20);
   { const s = await c.run(() => ({ ...window.bench.state(), way: window.bench.way })), last = f => s.way.findLast(f)?.[0] ?? 0, first = f => s.way.find(f)?.[0] ?? 0; check(s.changes === 1 && s.seam.much === 1 && s.seam.apart < 1e-3, `by the clock: change after ${(last(w => !w[2]) / 1000).toFixed(2)} s, no cloud after ${(first(w => w[2] && w[1] === 0) / 1000).toFixed(2)} s, ${s.way.length} pictures of the cloud, longest break ${Math.max(...s.way.map((w, i) => i ? w[0] - s.way[i - 1][0] : 0)).toFixed(0)} ms`); }

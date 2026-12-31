@@ -51,7 +51,7 @@ function put(): HTMLDivElement {
 export class Cloud {
   /** Makes the layer right after #view, or takes the one that is there. */
   constructor() { put(); }
-  /** 0: clear, 1: nothing of the canvas is seen. `near`: how far one is in it, 1 to 3; puffs grow with it. */
+  /** 0: clear, 1: nothing of the canvas is seen. `near`: how far one is in it, 1 to 4; puffs grow with it. */
   set(much: number, near = 1 + 2 * much) {
     const el = put(), [far, close, plain] = el.children as HTMLCollectionOf<HTMLElement>, puffs = String(smooth(0, 0.6, much));
     el.style.display = much > 0 ? '' : 'none';

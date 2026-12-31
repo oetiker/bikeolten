@@ -6,6 +6,7 @@
  * its own: the game would run twice, in the glasses of whoever put them on in the moment of the change.
  */
 import type * as THREE from 'three';
+import { Cloud } from './cloud';
 import { fault } from './device';
 import type { Post } from './post';
 import { Table, picture } from './prologue';
@@ -13,32 +14,34 @@ import { inSlices } from './slices';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
 
-/** Milliseconds of the fade of `.away` (src/style.css). */
-const FADE = 300;
-
 export class Opening {
   private table: Table | null = null; private failed = false; private shown = false;
   /** What draws the next picture: the table, nothing after an error, and in the end the game. */
   private draws: (now: number) => void = now => this.tick(now);
+  /** From `leave` on: changes to the game, until that is done. And what ends the cloud and the glide after it. */
+  private arrive: (() => void) | null = null; private rest: (() => void) | null = null;
 
-  constructor(private renderer: THREE.WebGLRenderer, post: Post, root: string, at: { x: number; z: number }, far: Promise<TownFile>) {
+  /** `seen`: the first picture of the table is there. */
+  constructor(private renderer: THREE.WebGLRenderer, post: Post, root: string, at: { x: number; z: number }, far: Promise<TownFile>, private seen: () => void) {
     renderer.setAnimationLoop(now => this.draws(now));
+    // A lost picture (src/main.ts asks how to go on) takes the loop along: nobody would finish the fall, and its cloud would lie over the page.
+    renderer.domElement.addEventListener('webglcontextlost', () => { this.shown = false; this.end(); });
     try {
       const table = this.table = new Table(renderer, post, at, matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
       for (const work of [map, far.then(f => inSlices(table.town(f)))]) work.catch(this.fail);
     } catch (e) { this.fail(e); }
   }
 
-  /** The table stops and the bar is back. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
+  /** The table stops and the bar is back; its last picture stays behind it until the game draws. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
   private fail = (e: unknown) => {
     if (this.failed) return; this.failed = true; console.warn('table', e); fault('table ' + String(e));
-    this.shown = false; document.body.classList.remove('table');
+    this.shown = false; document.body.classList.remove('table'); this.table?.stop(); this.arrive?.();
   };
 
   private tick(now: number) {
     const { table, renderer } = this; if (this.failed || !table || renderer.xr.isPresenting) return;
     try { table.tick(now); } catch (e) { this.fail(e); return; }
-    if (!this.shown && table.drawn) { this.shown = true; document.body.classList.add('table'); performance.mark('velo:table'); }
+    if (!this.shown && table.drawn) { this.shown = true; document.body.classList.add('table'); performance.mark('velo:table'); this.seen(); }
   }
 
   progress(share: number) { if (this.table) this.table.progress = share; }
@@ -52,11 +55,21 @@ export class Opening {
   /** Something else has just been drawn into the canvas: the table again, before anybody sees it. */
   cover() { if (this.shown) this.tick(performance.now()); }
 
-  /** The game is ready, and `loop` draws from now on. The table fades first, but nobody has to wait for that: what comes back makes the change at once. */
-  leave(loop: (now: number) => void): () => void {
-    const { classList } = document.body, fades = this.shown && !document.hidden; let there = false;
-    const change = () => { if (there) return; there = true; clearTimeout(timer); this.table?.dispose(); this.table = null; classList.remove('table'); if (fades) classList.remove('away'); this.draws = loop; };
-    const timer = setTimeout(change, FADE); if (fades) classList.add('away'); else change();
-    return change;
+  /**
+   * The game is ready, has drawn once and stands where `to`, its camera, looks. If there is a table, one falls from it through a cloud into the town; then `loop` draws, and `there`
+   * is told, once, whatever happens on the way. Without a table that is at once. A page that nobody sees falls when it is looked at again.
+   */
+  leave(to: THREE.PerspectiveCamera, loop: (now: number) => void, there: () => void) {
+    this.arrive = () => {
+      // The game first: nothing that goes wrong below can take the pictures from it any more, nor leave the last one of the table on the page.
+      this.arrive = null; this.failed = true; this.draws = loop; document.body.classList.remove('table');
+      for (const f of [() => this.table?.dispose(), there]) try { f(); } catch (e) { console.error(e); fault(String(e)); }
+      this.table = null;
+    };
+    if (this.shown && !this.failed) try { const cloud = new Cloud(); this.rest = this.table!.dive(to, (much, near) => { cloud.set(much, near); if (!much) cloud.gone(); }, () => this.arrive?.()); } catch (e) { this.fail(e); }
+    if (!this.rest) this.arrive?.();
   }
+
+  /** Whoever cannot wait is in the town at once: no table, no cloud, and the camera of the game as it always is. Before `leave` it does nothing. */
+  end() { this.arrive?.(); this.rest?.(); }
 }

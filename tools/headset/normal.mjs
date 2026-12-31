@@ -12,7 +12,10 @@ if (name !== 'base' && name !== 'new' || name === 'base' && parts.length || part
 if (name === 'new' && !existsSync(stored('base'))) { console.log('nothing to compare with: run `normal.mjs base` first'); process.exit(1); }
 const c = await chrome();
 await c.go(`${BASE}?season=summer&q=full`, `let s_ = 7; Math.random = () => (s_ = (s_ * 16807) % 2147483647) / 2147483647; { let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = n => { for (let i = 0; i < n; i++) { const l = q; q = []; t += 16; l.forEach(f => f(t)); } }; }`);
-await c.until(() => document.body.classList.contains('ready'), 80); for (let i = 0; i < 60; i++) { await c.run(() => STEP(3)); await c.sleep(120); }
+// Pictures from the first moment on, so that the start shows its table and falls into the town; the game begins to count after that. A version without a table has nothing to draw before `ready`.
+for (let i = 0; ; i++) { if (await c.run(() => { STEP(1); return document.body.classList.contains('ready') && window.velo && velo.arrived !== false; }).catch(() => false)) break; if (i > 1600) throw new Error('the game does not come'); await c.sleep(50); }
+console.log('fell from the table:', await c.run(() => performance.getEntriesByName('velo:table').length > 0));
+for (let i = 0; i < 60; i++) { await c.run(() => STEP(3)); await c.sleep(120); }
 const info = {};
 for (const [n, a, b, fov] of [['bridge', [60, -215, 3], [-60, -230, 6]], ['old-town', [-30, 97, 6], [-90, 104, 2], 68], ['hagmatt', [30, -580, 32], [40, -480, 1]]]) { await c.run((a, b, fov) => { velo.look(a, b, fov ?? 62); for (const g of [velo.life.group, velo.crows.group]) g.visible = false; }, a, b, fov); for (let i = 0; i < 6; i++) { await c.run(() => STEP(2)); await c.sleep(100); } await c.eyes(`normal-${name}-${n}`, 'STEP(1)'); info[n] = await c.run(() => velo.info()); console.log(n, JSON.stringify(info[n])); }
 // Without the server and the stamps that change from one start of it to the next.
