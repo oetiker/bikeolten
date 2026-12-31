@@ -38,7 +38,7 @@ const found = new Set(JSON.parse(localStorage.getItem('velo-olten-funde') ?? '[]
 let table = null, now = 0;
 const load = async (calm = params.has('calm'), map = true) => {
   const t0 = performance.now(); table = new Table(renderer, post, at, calm); steps.make = [performance.now() - t0];
-  if (map) table.map(await picture());
+  if (map) { table.map(await picture()); await table.first; table.tick(now); await table.whole; } // the other shaders come after the first picture
   if (far) await drain('town', table.town(far));
   if (world) await drain('marks', table.marks(world.loaded, world.data.finds.filter(f => !found.has(f[0])).map(f => [f[2], f[4]])));
 };
@@ -80,8 +80,8 @@ window.bench = {
   state: () => ({ much, near, changes, seam, ended: !table, zoom: goal?.zoom, wave: table ? [table.town_.value, table.marks_.value] : [], ...table && { at: table.camera.position.toArray(), fov: table.camera.fov, clip: table.camera.near } }),
   /** Ends the table, wherever it is. */
   end() { table?.dispose(); table = null; },
-  /** Milliseconds of the main thread for each of `n` pictures. */
-  time(n) { const list = []; for (let i = 0; i < n; i++) { const t = performance.now(); table.tick(now += 16.7); list.push(performance.now() - t); if (i % 30 === 29) read(); } return list; },
+  /** Milliseconds of the main thread for each of `n` pictures, so far apart that none is left out. */
+  time(n) { const list = []; for (let i = 0; i < n; i++) { const t = performance.now(); table.tick(now += 50); list.push(performance.now() - t); if (i % 30 === 29) read(); } return list; },
   dispose() { window.bench.end(); return memory(); },
   /** A table that ends before its first picture and in the middle of its building: whether the map is closed, and how many steps are done afterwards. */
   async early() {

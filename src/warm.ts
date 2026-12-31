@@ -71,16 +71,17 @@ const programs = (renderer: THREE.WebGLRenderer) => [...renderer.info.programs ?
 
 /**
  * How much may be asked of the graphics card before the page waits for it. It does one thing after the other, also for the browser: whatever it has not done yet holds up every picture of the page.
- * So it begins with one object, and there are more as long as they are quick, as they are where nothing is new.
+ * So it begins with one object, and there are more as long as they are quick, as they are where nothing is new. The time of a portion is only its own: what others have drawn in a break, like the table of
+ * src/prologue.ts, is waited for before the next one begins. Counted along, pictures of 20 ms kept the portions at one object, and the first picture took 15 s instead of half a second.
  */
 class Pace {
   many = 1; private deaf = false;
   constructor(private gl: WebGL2RenderingContext) {}
-  /** Waits until everything is done. Not on a hidden page: nobody misses a picture there, and timers take a second. Nor for ever: where one fence does not report within 2 s, the others will not either, and nobody waits again. */
-  *settled(): Generator<Break> {
+  /** Waits until everything is done. Not on a hidden page: nobody misses a picture there, and timers take a second. Nor for ever: where one fence does not report within 2 s, the others will not either, and nobody waits again. `counts`: how long it took decides about the next portion. */
+  *settled(counts = true): Generator<Break> {
     const { gl } = this, since = performance.now(), sync = this.deaf ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (!sync) return; gl.flush();
     while (!document.hidden && !gl.isContextLost() && performance.now() < since + 2000 && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) yield REST;
-    gl.deleteSync(sync); const took = performance.now() - since; this.deaf = took >= 2000; if (took < 16) this.many *= 2; else if (took > 40) this.many = Math.max(1, this.many >> 1);
+    gl.deleteSync(sync); const took = performance.now() - since; this.deaf = took >= 2000; if (!counts) return; if (took < 16) this.many *= 2; else if (took > 40) this.many = Math.max(1, this.many >> 1);
   }
 }
 
@@ -106,9 +107,10 @@ export function* warming(renderer: THREE.WebGLRenderer, scene: THREE.Scene, came
     });
     yield; for (const t of pictures) { renderer.initTexture(t); yield; }
     // One of each kind first, then the others, which need nothing new.
-    const queue = [...first, ...rest]; for (let i = 0; i < queue.length;) {
+    const queue = [...first, ...rest], { render } = renderer.info; let mine = -1; for (let i = 0; i < queue.length;) {
+      if (render.frame !== mine) yield* pace.settled(false);
       const few = queue.slice(i, i += i < first.length ? Math.min(pace.many, first.length - i) : Math.max(40, pace.many)); for (const o of few) o.layers.mask = masks.get(o)!;
-      draw(); for (const o of few) o.layers.mask = 0; yield; yield* pace.settled();
+      draw(); mine = render.frame; for (const o of few) o.layers.mask = 0; yield* pace.settled(); yield; // no break between the drawing and the fence behind it
     }
   } finally { for (const [o, mask] of masks) o.layers.mask = mask; release.get(renderer)?.(); release.delete(renderer); }
 }
