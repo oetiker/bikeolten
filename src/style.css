@@ -92,3 +92,7 @@ html { touch-action: none; -webkit-text-size-adjust: 100%; } * { -webkit-touch-c
 #info.small { max-height: 74px; } #told { font-size: 15px !important; } #told button { padding: .2em .7em; background: #fff3; }
 /* What a tap in the menu did can be read above it; taps go through. */
 .touch #toast { z-index: 3; pointer-events: none; }
+/* The cloud through which one falls or rises (src/cloud.ts): right above the canvas, below all that comes later in the page. */
+#cloud { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#cloud > * { position: absolute; inset: 0; will-change: opacity, transform; }
+#cloud b { background: var(--cloud, #fff); }

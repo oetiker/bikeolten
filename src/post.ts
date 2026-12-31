@@ -123,7 +123,8 @@ export class Post {
   /** After the last `dry`. */
   dried() { this.small?.dispose(); this.small?.depthTexture?.dispose(); this.small = null; }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  /** `level` for this picture only: src/prologue.ts wants depth and smooth edges, but never the occlusion. */
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, level = this.level) {
     const { renderer } = this;
     if (this.direct) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
     renderer.setRenderTarget(this.scene_); renderer.render(scene, camera);
@@ -131,13 +132,13 @@ export class Post {
     // Depth back to distance: ndc = -e10 + e14 / distance.
     this.lens.set(1 / e[0], 1 / e[5], e[10], e[14]);
     const u = this.show.uniforms;
-    if (this.level > 1) {
+    if (level > 1) {
       this.pass(this.occlusion, this.half);
       const b = this.blur.uniforms;
       b.source.value = this.half.texture; b.dir.value.set(1 / this.half.width, 0); this.pass(this.blur, this.soft);
       b.source.value = this.soft.texture; b.dir.value.set(0, 1 / this.half.height); this.pass(this.blur, this.half);
     }
-    u.color.value = this.scene_.texture; u.ao.value = this.half.texture; u.on.value = this.level > 1 ? 1 : 0;
+    u.color.value = this.scene_.texture; u.ao.value = this.half.texture; u.on.value = level > 1 ? 1 : 0;
     u.haze.value = scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0;
     this.pass(this.show, null);
     renderer.info.render.calls = calls; renderer.info.render.triangles = triangles;
