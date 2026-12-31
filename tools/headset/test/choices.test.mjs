@@ -83,13 +83,17 @@ test('the map page: the window free, below it what the trigger does and the ways
   for (const c of cells) assert.ok(c.x + c.w <= MAP.x || MAP.x + MAP.w <= c.x || c.y + c.h <= MAP.y || MAP.y + MAP.h <= c.y, `${c.text} lies on the map`);
 });
 
-test('a second pull at the same place neither leaves the headset nor jumps to the street', () => {
+test('a second pull at the same place neither leaves the headset nor jumps to the street, and stores nothing', () => {
   const to = { settings: 'choices', map: 'map', help: 'help', back: 'choices' }; let turns = 0;
-  for (const page of ['map', 'help']) for (const c of layout(now, page)) {
+  for (const page of ['map', 'choices', 'help']) for (const c of layout(now, page)) {
     if (!to[c.deed]) continue; turns++;
-    const next = layout(now, to[c.deed]); for (let share = 0; share <= 1; share += 0.05) assert.ok(!['leave', 'road'].includes(hit(next, (c.x + c.w * share) / PAPER.w, (c.y + c.h / 2) / PAPER.h)?.deed), `${page}: ${c.text} at ${share.toFixed(2)}`);
+    const next = layout(now, to[c.deed]);
+    for (let share = 0; share <= 1; share += 0.05) for (const down of [0, 0.5, 1]) {
+      const cell = hit(next, (c.x + c.w * share) / PAPER.w, (c.y + c.h * down) / PAPER.h), at = `${page}: ${c.text} at ${share.toFixed(2)}, ${down}`;
+      assert.ok(!['leave', 'road'].includes(cell?.deed), at); assert.equal(cell?.set, undefined, at);
+    }
   }
-  assert.equal(turns, 2);
+  assert.equal(turns, 4);
   const [there] = layout(now, 'map').filter(c => c.deed === 'settings'); assert.equal(hit(layout(now, 'choices'), (there.x + there.w / 2) / PAPER.w, (there.y + there.h / 2) / PAPER.h).deed, 'map'); // and back again
 });
 
