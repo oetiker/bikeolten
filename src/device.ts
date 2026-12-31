@@ -71,6 +71,7 @@ function choose(): Kind {
     const k = vrNew && !params.has('level') ? read<{ level: Kind; when: number }>(KEEP) : null, age = Date.now() - (k?.when ?? NaN);
     return k?.level === 'safe' && age >= 0 && age <= DAY ? 'safe' : 'phone';
   }
+  if (q === 'phone' && params.has('flat') && (broken || read<Kind>(KEEP) === 'safe')) { write(KEEP, 'safe'); return 'safe'; } // the link of src/vr/memory.ts names the phone, but a start that was cut off still counts
   if (q === 'phone' || q === 'safe' || q === 'full') { write(KEEP, null); return q; }
   if (q !== null) return handheld ? 'phone' : 'full'; // 0, 1 and 2 as always
   if (broken) { write(KEEP, handheld || broken.kind !== 'full' ? 'safe' : 'phone'); }

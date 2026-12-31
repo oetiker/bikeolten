@@ -166,7 +166,8 @@ export class HeadsetMode implements Mode {
   /** The headset was taken off or the session ended in some other way. Everything goes back to what it was; season and snow stay, as src/season.ts keeps them, and are chosen on the page from now on. */
   private leave() {
     // The end may come before the event that tells of a lost picture. Then the dialog says how to go on, and nothing here can be started any more.
-    const dead = this.over();
+    // Or the browser has given the picture back meanwhile: the page is dead all the same.
+    const dead = this.over() || !!this.lost;
     this.session = null; this.button.disabled = false; this.box.hidden = dead; this.button.textContent = 'Nochmals starten'; this.game.renderer.xr.enabled = false;
     setTimeout(() => dispatchEvent(new Event('resize'))); // three.js ends its part of the session after this one, and only then the page has its size; after a start that failed early even that is 0 x 0
     const { before, game, camera, pace } = this; if (!this.on || !before) return;
