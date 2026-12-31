@@ -9,6 +9,7 @@ Inspired by <https://bikearoundnyc.com>; no code or assets were taken from it.
 - Off the bike with E: walk, run, and take any bike from the stands of the town.
 - A jetpack station on the north wall of the Zementi schoolhouse: five minutes over the town, then the pack flies home by itself and docks (`src/jetpack-flight.ts`; heights of the roofs in `src/roofs.ts`).
 - 43 golden firs to find, a map, and signs with the names of the streets.
+- Three bounces in a row on the trampolines of the Säli school lead up through the clouds until the Earth is a small ball, and back (`src/rocket.ts`, loaded only at the first bounce; picture of the Earth: NASA Blue Marble).
 - Fireworks over the Aare, church bells and a golden bike for whoever finds the last fir (`src/finale.ts`, loaded only then).
 
     pnpm install
@@ -171,6 +172,7 @@ In the console of the development server:
 - `await velo.leaks()` renders the old town from all streets and lists walls that are seen from their inside.
 - Key I shows and copies a link to the spot where the bike stands, to point out faults.
 - `await velo.unreachable()` loads all tiles and lists finds that cannot be reached from the current position.
+- [tools/rocket](tools/rocket/README.md) flies the rocket from the trampoline in a headless Chrome: every stage in pictures, the direction of its movement, times, and what happens when something fails.
 
 ## Data
 
@@ -179,6 +181,7 @@ In the console of the development server:
 - Names and lines of streets, trees, places: © OpenStreetMap contributors, ODbL 1.0
 - Fronts of the old town and the streets around it: read by eye from Mapillary street photos (CC BY-SA); the photos themselves are not shipped
 - Textures of cobbles, roof tiles, plaster and asphalt: ambientCG.com, CC0 1.0
+- The Earth from above: Blue Marble Next Generation, NASA Earth Observatory
 - Invented: the inside of the road tunnels, all other façades and wall colours, people, traffic. Shop signs show only the trade, never a business name.
 
 ## Headset

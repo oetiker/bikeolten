@@ -28,6 +28,8 @@ const PRESS = 18;
 const ASIDE = 0.3;
 /** How far the bike leans on its stand. */
 const PARKED = -0.1;
+/** Height of the light of the front lamp. */
+const LAMP = 1.1;
 
 export class Bike implements Body {
   readonly group = new THREE.Group();
@@ -57,7 +59,7 @@ export class Bike implements Body {
   private readonly beyond = { x: 0, z: 0 };
   readonly light = new THREE.SpotLight(0xffe2b0, 0, 45, 0.5, 0.7, 1.4); private tail = rearLight();
   /** Both lamps glow as strongly as the front one shines; called in every frame, also while the bike stands alone. */
-  shine() { const on = matter.glow.value = this.light.intensity / 60; this.tail.visible = on > 0.01; this.tail.rotation.x = this.frame.rotation.x; this.tail.position.y = this.frame.position.y; }
+  shine() { const on = matter.glow.value = this.light.intensity / 60; this.tail.visible = on > 0.01 && this.frame.visible; this.tail.rotation.x = this.frame.rotation.x; this.tail.position.y = this.frame.position.y; }
 
   /** `bare`: physics only, without anything to look at; for the robot, which takes hundreds of thousands of steps. */
   constructor(private world: World, private bare = false) {
@@ -93,7 +95,7 @@ export class Bike implements Body {
     this.leg.quaternion.setFromUnitVectors(new THREE.Vector3(...STAND.up).sub(hinge).normalize(), new THREE.Vector3(...STAND.down).sub(hinge).normalize()); this.leg.position.copy(hinge).sub(hinge.clone().applyQuaternion(this.leg.quaternion));
     this.riderless = [{ mesh: this.chassis, on: g, off: stretch(g, 0, from) }, { mesh: this.hands, on: this.hands.geometry, off: stretch(this.hands.geometry, this.hands.geometry.userData.first[2]) },
       ...this.shoes.map(s => ({ mesh: s, on: s.geometry, off: stretch(s.geometry, shoe.userData.pedal) }))];
-    this.keepPaint(); this.light.position.set(0, 1.1, 0.8); this.light.target.position.set(0, -0.6, 12);
+    this.keepPaint(); this.light.position.set(0, LAMP, 0.8); this.light.target.position.set(0, -0.6, 12);
     this.group.add(this.light, this.light.target, this.tail);
   }
 
@@ -179,8 +181,9 @@ export class Bike implements Body {
     out.traverse(o => { if (o instanceof THREE.Mesh && o.visible) { const g = o.geometry as THREE.BufferGeometry, { start, count } = g.drawRange; o.geometry = stretch(g, start, count === Infinity ? undefined : start + count); o.frustumCulled = true; } });
     for (const o of [...out.children]) if (!o.visible) out.remove(o); return out;
   }
-  /** Drawn only from near by; the lamp stays, or all materials would have to be made anew. */
-  show(on: boolean) { this.frame.visible = on; }
+  /** Drawn only from near by, and not while the rocket carries it. The lamp stays, or all materials would have to be made anew, but too high up to light anything. */
+  show(on: boolean) { this.frame.visible = on; this.light.position.y = on ? LAMP : 1000; }
+  get shown() { return this.frame.visible; }
 
   update(dt: number, c: Controls) {
     const w = this.world, p = this.position;

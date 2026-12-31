@@ -36,6 +36,7 @@ import { painting } from './leaves';
 import { hammer } from './hammer-look';
 import { lowRoof } from './church-roofs';
 import { Landmarks } from './landmarks';
+import type { Rocket } from './rocket';
 import { Riverfront } from './riverfront';
 import { Riverside } from './riverside';
 import { Riverbend } from './riverbend';
@@ -197,6 +198,17 @@ async function main() {
   let show: Show | null = null;
   const stage: Stage = { scene, camera, renderer, world, sky, sound, bike, target: () => post.target, glows: [street.lampGlow, life.trainWindows], lamps, hour: to => { if (to) { hour = to; mood(); } return hour; } };
   const party = (big: boolean) => { if (big) win(); void import('./finale').then(m => { show?.end(); show = new m.Show(stage, big); }).catch(() => { if (big) matter.gold.value = 1; }); };
+  // The third bounce in a row leads to space (src/rocket.ts), fetched at the first one.
+  let rocket: Rocket | null = null, asked = false;
+  const land = () => { rocket = null; asked = away = false; snap = true; document.body.classList.remove('rocket'); quiet(); step('ride'); };
+  const thrown = (row: number) => {
+    if (row < 1 || jet.worn || matchMedia('(prefers-reduced-motion: reduce)').matches) return false; // below 1: just back from a flight
+    if (!asked) { asked = true; void import('./rocket').then(m => m.Rocket.make(renderer)).then(r => { rocket = r; }, () => { asked = false; }); }
+    if (!rocket || rocket.on || row % 3 || show || flight > 0) return false;
+    away = true; ui.hush(); document.body.classList.add('rocket'); step('rocket');
+    rocket.start({ body: me.body, show: on => { if (me.riding) bike.show(on); else walker.group.visible = on; }, eyes: firstPerson, hour, fog: sky.fog, land }, camera); return true;
+  };
+  if (!vr) bike.spring.thrown = walker.spring.thrown = thrown;
 
   const actions: Record<string, () => void> = {
     bell: () => { if (!me.riding) return; sound.bell(); bike.ring(); life.ring(bike.position); crows.bell(bike.position); },
@@ -215,7 +227,7 @@ async function main() {
   const jump = (x: number, z: number) => { const r = world.nearestRoad(x, z, undefined, true); put(r.x, r.z, undefined, world.border.room(x, z) < 0 ? () => ui.toast('Hier ist die Gemeindegrenze', 'Du stehst auf dem nächsten Weg innerhalb der Grenze.', 4) : undefined); };
   const map = () => ui.openMap(me.position, jump);
   // In the headset (the new mode, not the trial) nobody walks yet, and a dialog would stay unseen: keys and buttons for that wait until it is off.
-  const act = (name: string) => { if (!(vrNew && headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
+  const act = (name: string) => { if (rocket?.on) return; if (!(vrNew && headset?.on && /act|road|map|help|view/.test(name))) actions[name](); };
   for (const b of document.querySelectorAll<HTMLElement>('[data-do]')) press(b, () => { ui.menu('stay' in b.dataset); if (b.id === 'free') b.hidden = true; act(b.dataset.do!); b.blur(); });
   press($('mini'), () => act('map')); press($('count'), () => act('help'));
   input.onTouch = () => { if (playing) sound.start(); }; // a call may have silenced it
@@ -334,6 +346,7 @@ async function main() {
       camera.lookAt(want.lerpVectors(look, aim.set(-130, 398, -60), k));
     } else { camera.position.copy(eye); camera.lookAt(look); if (firstPerson) camera.rotateZ(eyes.roll); }
     if (tripod) { camera.position.copy(tripod[0]); camera.lookAt(tripod[1]); }
+    if (rocket?.on) { input.read(); rocket.view(dt, camera); }
     const own = tripod !== null || firstPerson && !flight, fov = tripod ? tripod[2] : own ? eyes.fov : 62 + Math.min(12, Math.abs(me.speed) * 0.75);
     if (own ? camera.fov !== fov : Math.abs(camera.fov - fov) > 12.5) { camera.fov = fov; camera.updateProjectionMatrix(); }
     else if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
@@ -350,12 +363,14 @@ async function main() {
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });
     }
     if (!away) tiles.update(dt, me.position.x, me.position.z, me.heading, me.speed, playing ? undefined : 10);
-    ground.update(camera.position, dt); school.update(dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
-    contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
-    if (headset?.paused) quiet(); else sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
+    ground.update(camera.position, dt); school.update(dt); kerbs.update(camera.position); nature.update(camera.position, dt); sky.update(camera.position, rocket?.on ? rocket.reach : playing && !flight ? 130 + Math.min(330, jet.height * 3.2) : 620, dt);
+    // The rocket lifts only what is drawn of a body, and hides it.
+    const drawn = (b: Bike | Walker) => rocket?.on ? { position: b.group.position, heading: b.heading } : b;
+    contact.update(drawn(bike), world, bike.shown && (me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90)); soles.update(drawn(walker), world, !me.riding && !firstPerson && jet.height < 1 && walker.group.visible); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
+    if (headset?.paused) quiet(); else if (rocket?.on) sound.update(0, rocket.wind, false, Infinity); else sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
   };
-  const draw = () => { if (headset?.on) headset.draw(camera); else post.render(scene, camera); };
+  const draw = () => { if (headset?.on) headset.draw(camera); else { if (rocket?.above) rocket.draw(camera); else post.render(scene, camera); rocket?.veil(camera); } };
   const frame = (dt: number) => { advance(dt); draw(); };
 
   await surfaces; step('shaders'); reach('shaders');
@@ -389,6 +404,7 @@ async function main() {
     frames++; since += real; if (playing) ridden += Math.min(1, real);
     if (since > 3) { pace = Math.round(frames / since); frames = since = 0; if (turns++ % (showInfo ? 2 : 8) === 0) count(); mark(ridden, `${me.position.x.toFixed(0)},${me.position.z.toFixed(0)}`, line()); }
     if (headset?.tick(real)) return;
+    if (rocket?.on) { slow = 0; return; }
     // Drop the expensive passes, then the resolution, when the graphics card cannot keep up.
     slow = real > 0.028 && real < 0.5 ? slow + 1 : Math.max(0, slow - 0.5);
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
@@ -398,7 +414,7 @@ async function main() {
   // Glasses only now: whoever puts them on is in the town at once, never on the table, and there is one loop. On a lost picture nothing begins, so that the note about it stays true.
   // The clock of the game stands until it is seen: its first picture is the one that has just been drawn.
   table.leave(camera, loop, () => { arrived = true; if (dead) return; headset?.offer?.(); if (page.pressed) begin(); });
-  if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, get arrived() { return arrived; }, begin: () => { table.end(); begin(); }, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
+  if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, rocket: () => rocket, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, get arrived() { return arrived; }, begin: () => { table.end(); begin(); }, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
     info: () => ({ ...renderer.info.render, ratio, level: post.level }) } });
