@@ -50,6 +50,8 @@ export class Fetcher {
   async tile(i: number, j: number, patience?: number): Promise<Tile> { return (await this.ask(`t/${i}_${j}.bin`, false, patience, { lean: device.near > 0 })).tile!; }
   /** Unpacks the pictures of the ground of a tile that came without them. */
   async pictures(t: Tile): Promise<Pictures> { return (await this.ask('', false, undefined, { file: t.file!, coarse: device.coarse })).pictures!; }
+  /** Unpacks a picture and makes it smaller. Chrome does the latter where it is asked to, and not beside it: with the five surfaces on the page the start of an imitated phone took 0.15 s longer. */
+  async smaller(blob: Blob, options: ImageBitmapOptions): Promise<ImageBitmap> { return (await this.ask('', false, undefined, { blob, options })).bitmap!; }
 }
 
 /** Asks again when a file does not come. */

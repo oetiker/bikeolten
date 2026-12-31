@@ -8,14 +8,16 @@ export interface Order { id: number; url: string; town: boolean; patience?: numb
   /** Large pictures with one point for `shrink` x `shrink`. */
   shrink?: number;
   /** Only what the drawing needs out of a file that is here already, one pixel for `coarse` x `coarse`. */
-  file?: ArrayBuffer; coarse?: number }
+  file?: ArrayBuffer; coarse?: number;
+  /** Only a picture to unpack that is here already. */
+  blob?: Blob; options?: ImageBitmapOptions }
 /** What only the drawing needs: walls and roofs. Phones have it as long as a tile is being built. */
 export const SHAPES = ['wallPos', 'wallInfo', 'wallId', 'roofPos', 'roofId'] as const;
 /** Pictures of the ground, three planes of the masks in each, and the walls and roofs. */
 export type Pictures = Pick<Tile, 'maskA' | 'maskB' | 'aerial' | typeof SHAPES[number]>;
 export type Arrays = Record<string, Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | Int16Array<ArrayBuffer>>;
 export interface TownFile { head: unknown; arrays: Arrays; aerial: ImageBitmap | null }
-export type Answer = { id: number; bytes: number; tile?: Tile; town?: TownFile; pictures?: Pictures; error?: string };
+export type Answer = { id: number; bytes: number; tile?: Tile; town?: TownFile; pictures?: Pictures; bitmap?: ImageBitmap; error?: string };
 
 interface Head { far?: { cols: number }; lists?: number; width?: number; height?: number;  arrays: Record<string, [offset: number, count: number, type: 'u1' | 'u2' | 'i2']>; i: number; j: number; buildings: House[]; objects: Tile['objects']; signs: Tile['signs'] }
 
@@ -101,10 +103,11 @@ async function town(url: string, shrink = 1): Promise<{ town: TownFile; bytes: n
 }
 
 self.onmessage = async (e: MessageEvent<Order>) => {
-  const { id, url, patience, file, coarse, lean, shrink } = e.data;
+  const { id, url, patience, file, coarse, lean, shrink, blob, options } = e.data;
   let answer: Answer;
-  try { answer = { id, ...await (file ? pictures(file, coarse ?? 1) : e.data.town ? town(url, shrink) : tile(url, patience, lean)) }; } catch (error) { answer = { id, bytes: 0, error: String(error) }; }
+  try { answer = { id, ...await (blob ? createImageBitmap(blob, options).then(bitmap => ({ bitmap, bytes: 0 })) : file ? pictures(file, coarse ?? 1) : e.data.town ? town(url, shrink) : tile(url, patience, lean)) }; } catch (error) { answer = { id, bytes: 0, error: String(error) }; }
   const all: Transferable[] = [], collect = (o: object) => { for (const v of Object.values(o)) if (ArrayBuffer.isView(v)) all.push(v.buffer as ArrayBuffer); else if (v instanceof ArrayBuffer) all.push(v); else if (v instanceof ImageBitmap) all.push(v); };
+  if (answer.bitmap) all.push(answer.bitmap);
   if (answer.tile) collect(answer.tile);
   if (answer.pictures) collect(answer.pictures);
   if (answer.town) { collect(answer.town); collect(answer.town.arrays); }
