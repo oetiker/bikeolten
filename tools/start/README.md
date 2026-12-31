@@ -151,3 +151,22 @@ Trees around the camera are under 2 ms. Where the shaders are new, the parts are
 
 - A sound may begin only after a press. Whatever goes through `run` of `tools/headset/chrome.mjs` counts as one, so `press.mjs` asks the page in another way.
 - A page that nobody sees is made by a second tab in front. `Page.setWebLifecycleState` freezes it as well, but a headless Chrome says `hidden` for ever after, and the development server loads the page anew.
+
+## With the table
+
+The commit before the table against the one with it, in turns, medians of five runs (three with new shaders), 31 December 2026:
+
+| `ready` | without | with | |
+| --- | --- | --- | --- |
+| Mac, first visit | 6334 | 5966 | -5.8 % |
+| Mac, second visit | 4027 | 4101 | +1.8 % |
+| Mac, first visit, new shaders | 14646 | 14557 | -0.6 % |
+| Phone, first visit | 19403 | 19084 | -1.6 % |
+| Phone, second visit | 14808 | 15222 | +2.8 % |
+
+The first visits gain because the surfaces no longer take the line from the town. What the table costs, and what was in the way before:
+
+- **Every picture of the page costs, also an empty one.** On the imitated phone a loop at 60 a second took a third of a second of the whole start without drawing anything. So the table asks for its pictures by a timer, 30 a second on computers, 20 on phones.
+- **`createImageBitmap` makes pictures smaller where it is called**, only the unpacking is beside the page: the map in half took 0.2 s of the phone with `high`, 0.05 s with `medium`. The surfaces of phones go to a worker for it.
+- **The bar** was a new layout for each of 4000 steps. Behind the table it is left alone.
+- **A slow graphics card**: `Pace` in `src/warm.ts` counted the pictures of the table as its own time. With a table made to take about 20 ms a picture its portions stayed at one object, and the first picture of the game took up to 17 s instead of 0.4 s, not every time. Now it waits for what others have drawn before it begins to count, and the table draws nothing while its last picture is still being worked on.
