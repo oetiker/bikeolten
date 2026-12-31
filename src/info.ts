@@ -37,7 +37,9 @@ const button = (label: string, act: () => void) => { const b = document.createEl
 /** The panel; `now` gives the lines about memory and speed. */
 export function panel(now: () => string) {
   const box = document.createElement('div'), pre = document.createElement('pre'), row = document.createElement('p'); box.id = 'info'; box.append(pre, row); document.body.append(box);
-  const words = () => `Stufe: ${NAMES[device.kind]}, ${trace.screen}\nSchritt: ${trace.step}${trace.errors.map(e => '\nFehler: ' + e).join('')}\n${now()}\n\nLetzter Abbruch:\n${crash ? text(crash) : 'keiner'}`;
+  // Where the start spent its time, in seconds from the call of the page: on a headset there are no other tools to see it with.
+  const times = () => trace.steps.slice(0, trace.steps.findIndex(s => s[1] === 'ready') + 1 || undefined).filter(s => !s[1].startsWith('tile ')).map(([ms, what]) => `${what} ${(ms / 1000).toFixed(1)}`).join(', ');
+  const words = () => `Stufe: ${NAMES[device.kind]}, ${trace.screen}\nSchritt: ${trace.step}\nStart: ${times()}${trace.errors.map(e => '\nFehler: ' + e).join('')}\n${now()}\n\nLetzter Abbruch:\n${crash ? text(crash) : 'keiner'}`;
   const draw = () => { pre.textContent = words(); }; onTrace(draw); draw(); setInterval(draw, 1000);
   row.append(button('Kopieren', () => { void navigator.clipboard?.writeText(`${words()}\n\n${trace.agent}\n${JSON.stringify(crash ?? trace)}`).catch(() => {}); }), button('Kleiner', () => box.classList.toggle('small')),
     ...(['phone', 'safe'] as const).filter(k => k !== device.kind).map(k => button(`Stufe ${NAMES[k]}`, () => restart(k))));

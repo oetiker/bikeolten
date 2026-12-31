@@ -27,6 +27,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node_modules/.bin/vite --config tools/headset/vite.config.mjs --configLoader native
     node tools/headset/trial.mjs          # the first trial (?vr=alt) from start to end; last line: ALL OK
     node tools/headset/hooks.mjs          # what the game offers to the new mode, and ?vr; last line: ALL OK
+    node tools/headset/door.mjs           # the button into the glasses while the game loads, and after 'Losfahren' was pressed too early; last line: ALL OK
     node tools/headset/ride.mjs           # the new mode in the headset, a little over 3 minutes; last line: ALL OK. ride.mjs view levels: only these parts
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
     node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; three browsers side by side, half a minute; last line: ALL OK. map.mjs jump hand: only these parts

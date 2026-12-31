@@ -68,6 +68,7 @@ import { matter } from './matter';
 import { Opening } from './opening';
 import { reached, rising, type Step } from './progress';
 import { Ui, foundBefore } from './ui';
+import { Door } from './vr/door';
 import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
 import { compiled, warming } from './warm';
@@ -84,7 +85,7 @@ let cover: Cover | undefined, mute = () => {};
 async function main() {
   // First of all, so that whoever presses while the game still loads is heard: a sound may begin only then.
   const sound = new Sound(); let arrived = false; mute = () => sound.stop(); const page = cover = new Cover(() => { if (arrived) begin(); else sound.start(); });
-  const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search);
+  const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search), door = vrNew ? new Door(params.has('vr')) : null;
   const bar = $('bar').firstElementChild as HTMLElement;
   // Development: another world, for example ?world=dev/whole/world.
   const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
@@ -383,7 +384,7 @@ async function main() {
     switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; },
     map: { box: [world.minX, world.minZ, world.maxX, world.maxZ], draw: (g, v) => ui.drawMap(g, v, me.position), show: done => ui.atlas.show(done), hide: () => ui.atlas.hide(), jump } };
   if (vr) {
-    headset = vrNew ? new (await import('./vr/mode')).HeadsetMode(game, camera.far) : new (await import('./headset')).Headset(game, camera.far);
+    headset = door ? new (await import('./vr/mode')).HeadsetMode(game, camera.far, door) : new (await import('./headset')).Headset(game, camera.far);
     await headset.prepare(camera);
   }
   // Geometry and textures go to the graphics card while the start button still waits. First everything finds its place: people and cyclists learn from the drawing where the eye is.
@@ -413,7 +414,7 @@ async function main() {
   document.body.classList.add('ready'); page.offer(); tiles.started = true; step('ready');
   // Glasses only now: whoever puts them on is in the town at once, never on the table, and there is one loop. On a lost picture nothing begins, so that the note about it stays true.
   // The clock of the game stands until it is seen: its first picture is the one that has just been drawn.
-  table.leave(camera, loop, () => { arrived = true; if (dead) return; headset?.offer?.(); if (page.pressed) begin(); });
+  table.leave(camera, loop, () => { arrived = true; if (dead) return; headset?.offer?.(page.pressed); if (page.pressed) begin(); });
   if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, rocket: () => rocket, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, get arrived() { return arrived; }, begin: () => { table.end(); begin(); }, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
@@ -422,5 +423,5 @@ async function main() {
 
 main().catch((e: unknown) => {
   console.error(e); fault(String(e)); finish('closed'); if (showInfo) panel(() => '');
-  mute(); cover?.failed('Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).');
+  mute(); document.getElementById('headset')?.remove(); cover?.failed('Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).');
 });

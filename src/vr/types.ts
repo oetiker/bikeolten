@@ -26,7 +26,7 @@ export interface Mode {
   /** Before the first picture. */
   prepare(camera: THREE.PerspectiveCamera): Promise<void>;
   /** The game is ready: from now on somebody may start the headset, if `prepare` has found that it can. Before that half of the scene is hidden. */
-  offer?(): void;
+  offer?(riding: boolean): void;
   /** Hour, mist, season or snow changed; the sky is set already. */
   mood(): void;
 }
