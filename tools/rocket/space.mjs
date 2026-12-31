@@ -11,7 +11,8 @@ const c = await chrome(Number(process.env.PORT ?? 5790), 'space-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
 
 await c.go(`${BASE}?season=summer&q=${kind}`);
-console.log('     page asked for'); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 60); await c.sleep(1500); console.log('     the game stands');
+// The glide out of the cloud has to be over: it zooms the camera that is copied here.
+console.log('     page asked for'); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer && velo.arrived && velo.camera.zoom === 1, 60); await c.sleep(1500); console.log('     the game stands');
 await c.run(async () => {
   const { renderer } = velo; renderer.setAnimationLoop(null);
   const [{ Space }, { ballHeight }] = await Promise.all([import('/src/space.ts'), import('/src/rocket-path.ts')]);
