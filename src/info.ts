@@ -51,12 +51,18 @@ export function told() {
   document.getElementById('cover')!.append(p);
 }
 
+/** What the headset mode says instead when the picture went during a session: its words, and a link in place of the button when there is no point in trying again. Null: as without glasses. */
+type Farewell = () => { words: string; link: HTMLAnchorElement | null } | null;
+let farewell: Farewell = () => null;
+export const onLost = (f: Farewell) => { farewell = f; };
+
 /** The browser has taken the graphics memory away. `again` goes on at the same place. */
 export function lost(again: (level: Kind | null) => void) {
   if (document.getElementById('lost')) return;
   const d = document.createElement('dialog'); d.id = 'lost'; d.addEventListener('cancel', e => e.preventDefault());
   const h = document.createElement('h2'), p = document.createElement('p'), row = document.createElement('p'); h.textContent = 'Das Bild ist weg';
-  p.textContent = 'Dein Gerät hat dem Spiel den Grafikspeicher weggenommen. Mit weniger Einzelheiten geht es am selben Ort weiter, deine Funde bleiben erhalten.';
-  row.append(button(device.kind === 'safe' ? 'Weiterfahren' : 'Einfacher weiterfahren', () => again(device.kind === 'full' ? 'phone' : 'safe')), ' ', button('Gleich nochmals', () => again(device.kind)));
+  const own = farewell(), simpler = button(device.kind === 'safe' ? 'Weiterfahren' : 'Einfacher weiterfahren', () => again(device.kind === 'full' ? 'phone' : 'safe'));
+  p.textContent = own?.words ?? 'Dein Gerät hat dem Spiel den Grafikspeicher weggenommen. Mit weniger Einzelheiten geht es am selben Ort weiter, deine Funde bleiben erhalten.';
+  if (own) row.append(own.link ?? simpler); else row.append(simpler, ' ', button('Gleich nochmals', () => again(device.kind)));
   d.append(h, p, row); document.body.append(d); d.showModal();
 }

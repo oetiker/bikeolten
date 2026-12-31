@@ -11,6 +11,8 @@ console.log(`---------- ${part}`);
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, typeof more === 'string' ? more : JSON.stringify(more, (_, x) => typeof x === 'number' ? +x.toFixed(4) : x)); };
 await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.sleep(300); await c.until(() => document.body.classList.contains('ready'), 80);
 await c.run(() => {
+  // Every 36 pictures one pixel is read back, which waits for them: when hundreds pile up on a busy computer, the graphics process of Chrome gives up and the picture is lost.
+  { const { step } = XR, gl = velo.renderer.getContext(), px = new Uint8Array(4); let left = 36; XR.step = (n = 1, dt) => { let on = true; while (n > 0) { const k = Math.min(n, left); on = step(k, dt); n -= k; if (!(left -= k)) { left = 36; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } } return on; }; }
   const T = window.T = {}, { bike, camera, life } = velo, n = () => velo.headset.numbers, wrap = T.wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
   /** How far the view points away from the bike, and where the eye is, measured from the place it belongs to: 40 cm behind the middle of the bike and 1.6 m above. */
   T.look = () => { const m = camera.matrixWorld.elements, s = Math.sin(bike.heading), k = Math.cos(bike.heading); return { ahead: -(m[8] * s + m[10] * k), eye: [m[12] - bike.position.x + s * 0.4, m[13] - bike.position.y - 1.6, m[14] - bike.position.z + k * 0.4] }; };
@@ -36,6 +38,9 @@ const begin = async () => { ok('starts', await start()); await wait(5); };
 
 const run = {
   async view() {
+    // The very first start fails before three.js has noted the size of the page.
+    const size = () => c.run(() => { const v = document.getElementById('view'); return [v.width, v.height]; }), full = await size(); await c.run(() => { const p = WebGL2RenderingContext.prototype, own = p.makeXRCompatible; T.asked = false; p.makeXRCompatible = async () => { T.asked = true; p.makeXRCompatible = own; throw new DOMException('refused', 'InvalidStateError'); }; });
+    const early = await start(), left = await size(); ok('a start that fails very early leaves the page its picture', !early && await c.run(() => T.asked) && left[0] === full[0] && left[1] === full[1], { full, left });
     await c.run(() => { XR.fail = true; }); ok('a refused session is told', !await start() && await c.run(() => !document.querySelector('#headset button').disabled && /nicht starten/.test(document.querySelector('#headset pre').textContent)));
     await c.run(() => { XR.fail = false; XR.lost = true; }); ok('starts', await start() && await c.run(() => document.querySelector('#headset').hidden)); ok('no pose yet', await c.run(() => XR.step(5)));
     // Straight ahead after the start although the head looked elsewhere, out of the dark.
@@ -48,9 +53,11 @@ const run = {
     ok('the head moves nothing on the bike', same[0] === same[1], same[0] === same[1] ? '' : same);
     const y = await c.run(() => { Object.assign(XR.head, { yaw: 130, x: 0.6 }); XR.step(3); const before = T.look().ahead; T.press('left', 5); XR.step(5); const { ahead, eye } = T.look(); return { before, ahead, eye, turn: velo.headset.numbers.turn }; }); ok('Y looks straight ahead', y.before < 0.1 && y.ahead > 0.999 && Math.hypot(...y.eye) < 0.002 && y.turn === 0, y);
     const reset = await c.run(() => { XR.head.yaw = 10; XR.session.space.dispatchEvent(new Event('reset')); XR.step(5); return T.look().ahead; }); ok('and so does the button of the headset', reset > 0.999, reset);
+    const blind = await c.run(() => { XR.step(5); XR.lost = true; XR.head.yaw = 70; XR.session.space.dispatchEvent(new Event('reset')); XR.step(6); XR.lost = false; XR.step(5); const { ahead } = T.look(); XR.head.yaw = 10; XR.session.space.dispatchEvent(new Event('reset')); XR.step(5); return ahead; }); ok('also when the pose is missing just then', blind > 0.999, blind);
     ok('horizon level', await c.run(() => { const r = velo.headset.numbers.rig; return Math.hypot(r[1], r[9], r[4], r[6]) < 1e-6; }));
     await c.run(() => { XR.session.end(); }); await c.sleep(300); ok('ends', await c.run(() => !velo.headset.on && !velo.headset.paused && !velo.renderer.xr.isPresenting && !document.querySelector('#headset').hidden && document.querySelector('#headset button').textContent === 'Nochmals starten')); await c.shot('ride-page');
-    ok('starts again', await start()); await c.run(() => { XR.step(60); }); ok('and draws', await c.run(() => velo.headset.numbers.calls > 50 && T.look().ahead > 0.999));
+    // A second session without a pose for some pictures, the head elsewhere than at the end of the first.
+    await c.run(() => { XR.lost = true; Object.assign(XR.head, { yaw: 100, x: 0.9 }); }); ok('starts again', await start()); const again = await c.run(() => { XR.step(8); XR.lost = false; XR.step(90); const { ahead, eye } = T.look(); return { ahead, eye }; }); ok('and looks straight ahead, wherever the last one did', again.ahead > 0.999 && Math.hypot(...again.eye) < 0.002, again); await c.run(() => { Object.assign(XR.head, { yaw: 10, x: 0.6 }); T.press('left', 5); XR.step(60); }); ok('and draws', await c.run(() => velo.headset.numbers.calls > 50 && T.look().ahead > 0.999));
     // Whoever got off on the page has to get on again first: the headset cannot walk yet.
     await c.run(() => { XR.session.end(); }); await c.sleep(300); await c.run(() => { velo.bike.speed = 0; velo.actions.act(); }); ok('on foot it asks to get on first', !await start() && await c.run(() => velo.me.state === 'walk' && /Velo/.test(document.querySelector('#headset pre').textContent) && !document.querySelector('#headset button').disabled)); await c.run(() => velo.actions.act()); ok('then it starts', await start());
     // And whoever gets off while the headset is still asking.

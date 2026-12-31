@@ -52,6 +52,8 @@ export const showInfo = params.has('info');
 export interface Trace { kind: Kind; q: string; when: string; step: string; steps: [ms: number, what: string][]; riding: number; place: string; note: string; errors: string[]; end: 'open' | 'hidden' | 'closed' | 'lost'; agent: string; screen: string }
 
 const read = <T>(key: string): T | null => { try { return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null; } catch { return null; } };
+/** In the headset mode a chosen level holds for a day, as long as a lost picture counts in src/vr/memory.ts. */
+const DAY = 24 * 3600 * 1000, keep = (level: Kind | null) => write(KEEP, vrNew && level ? { level, when: Date.now() } : level);
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window: no memory of the last start */ } };
 
 /** A phone or tablet: fingers only. iPads call themselves Macs. */
@@ -65,7 +67,11 @@ export const crash = read<Trace>(CRASH);
 
 function choose(): Kind {
   const q = params.get('q');
-  if (vr) return 'phone';
+  if (vr) { // the least after a lost picture, but not in a test of one level of the headset
+    const k = vrNew && !params.has('level') ? read<{ level: Kind; when: number }>(KEEP) : null, age = Date.now() - (k?.when ?? NaN);
+    return k?.level === 'safe' && age >= 0 && age <= DAY ? 'safe' : 'phone';
+  }
+  if (q === 'phone' && params.has('flat') && (broken || read<Kind>(KEEP) === 'safe')) { write(KEEP, 'safe'); return 'safe'; } // the link of src/vr/memory.ts names the phone, but a start that was cut off still counts
   if (q === 'phone' || q === 'safe' || q === 'full') { write(KEEP, null); return q; }
   if (q !== null) return handheld ? 'phone' : 'full'; // 0, 1 and 2 as always
   if (broken) { write(KEEP, handheld || broken.kind !== 'full' ? 'safe' : 'phone'); }
@@ -94,9 +100,12 @@ addEventListener('pagehide', () => finish('closed'));
 addEventListener('pageshow', () => finish('open'));
 document.addEventListener('visibilitychange', () => finish(document.hidden ? 'hidden' : 'open'));
 
+/** The next starts load the least, for a day: for src/vr/mode.ts, after a lost picture. */
+export const lighter = () => keep('safe');
+
 /** Next start at this level; `null`: chosen anew. */
 export function restart(level: Kind | null, at?: { x: number; z: number; h: number }) {
-  finish('closed'); write(KEEP, level); const url = new URL(location.href); url.searchParams.delete('q');
+  finish('closed'); keep(level); const url = new URL(location.href); url.searchParams.delete('q');
   if (at) { url.searchParams.set('x', at.x.toFixed(1)); url.searchParams.set('z', at.z.toFixed(1)); url.searchParams.set('h', at.h.toFixed(2)); }
   if (url.href === location.href) location.reload(); else location.replace(url);
 }

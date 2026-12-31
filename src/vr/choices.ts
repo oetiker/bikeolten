@@ -57,7 +57,9 @@ const HELP = ['Linker Stick: nach vorn fahren, zur Seite lenken, zurück bremsen
 export function layout(now: Choices, page: Page): Cell[] {
   if (page === 'map') return [...across(10, EDGE, [{ text: 'Abzug: hinspringen. Halten und ziehen: verschieben. Stick: vergrössern.' }]),
     ...across(11, EDGE, [{ text: 'Weiterfahren', deed: 'close' }, { text: 'Zu mir', deed: 'me' }, { text: 'Ganze Karte', deed: 'whole' }, { text: 'Einstellungen', deed: 'settings' }])];
-  if (page === 'help') return [...HELP.flatMap((text, i) => across(i, EDGE, [{ text }])), ...across(HELP.length + 1, EDGE, [{ text: 'Zurück', deed: 'back' }])];
+  if (page === 'help') return [...HELP.flatMap((text, i) => across(i, EDGE, [{ text }])),
+    // Over the headings of the settings and no wider: a second pull there hits nothing that would be stored.
+    { x: EDGE, y: top(HELP.length + 1), w: 366, h: HIGH, text: 'Zurück', deed: 'back' }];
   const cells: Cell[] = [], plain = (x: number, w: number, row: number, rows: number, text: string) => cells.push({ x, y: top(row), w, h: rows * (HIGH + GAP) - GAP, text });
   ROWS.forEach(({ key, area, label, options }, row) => {
     if (ROWS[row - 1]?.area !== area) plain(EDGE, 130, row, ROWS.filter(r => r.area === area).length, area);
