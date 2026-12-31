@@ -26,7 +26,8 @@ export { MAP };
 export async function picture(url: string, most: number): Promise<ImageBitmap> {
   const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
   const part = Math.min({ full: 1, phone: 1 / 2, safe: 1 / 4 }[device.kind], most / Math.max(WIDE, HIGH)), options: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
-  if (part < 1) Object.assign(options, { resizeWidth: Math.floor(WIDE * part), resizeHeight: Math.floor(HIGH * part), resizeQuality: 'high' });
+  // Chrome makes it smaller on the page itself, not beside it: `high` held up an imitated phone for 0.2 s, `medium` a quarter of that, and the points differ by 0.2 of 255 on average.
+  if (part < 1) Object.assign(options, { resizeWidth: Math.floor(WIDE * part), resizeHeight: Math.floor(HIGH * part), resizeQuality: 'medium' });
   return createImageBitmap(await r.blob(), options);
 }
 
@@ -52,10 +53,16 @@ const FROM = 0.5, DOWN = 0.87, OPEN = 32;
 /** Metres of the ground that fit into a square picture. */
 const VIEW = 1900;
 /**
- * Milliseconds between two pictures while the game is built: every second picture of the screen, every third while the game's own first picture is prepared (src/warm.ts), which needs the graphics card.
- * The table turns by a metre a picture, a pixel or two, and nobody sees the difference; the start gets a tenth of a second back. A little less than two and three pictures of 60 a second, for they are not on time.
+ * Milliseconds between two pictures while the game is built, on computers and on phones: every second or third picture of the screen. The table turns by a metre or two a picture, a pixel or two, and
+ * nobody sees the difference, but the start gets the time back: also a picture of the page in which nothing is drawn costs a slow phone 0.4 ms, a third of a second in all. So nobody asks for more of them (src/opening.ts).
  */
-const HALF = 25, THIRD = 42, WARM = reached('first picture');
+const PAUSE = device.kind === 'full' ? 1000 / 30 : 1000 / 20;
+/** While the game's own first picture is prepared (src/warm.ts), which needs the graphics card, it is every third everywhere. */
+const THIRD = 1000 / 20, WARM = reached('first picture');
+/** From here on something may be drawn into the canvas in every break, and one has to be there for every picture of the page to cover it. */
+const DRAWN = reached('shaders');
+/** Pictures of the screen are not quite on time. */
+const EARLY = 8;
 /** But after so many milliseconds there is one in any case. */
 const SLOWEST = 500;
 /** When the fall begins, whatever is not up yet comes up within so many seconds. */
@@ -345,11 +352,14 @@ export class Table {
     return true;
   }
 
+  /** In how many milliseconds `tick` wants to be called again; 0: with every picture of the page. */
+  get pause() { return this.fall || this.progress >= DRAWN ? 0 : PAUSE; }
+
   /** Draws one picture; `now` in milliseconds, as the loop of the renderer hands it over. Nothing is drawn before the map is there. */
   tick = (now: number) => {
     const { uniforms, town_, marks_, meshes, calm, paper, post } = this; if (!paper.visible && !this.fall) return;
     // The last picture stays on the page, unless something else was drawn over it. A slow graphics card gets no second one before it is done with the first: a queue of them would hold up everything else.
-    if (this.drawn && !this.fall && this.progress < 1 && post.times === this.mine && (now - this.last < (this.progress < WARM ? HALF : THIRD) || now - this.last < SLOWEST && !this.finished())) return;
+    if (this.drawn && !this.fall && this.progress < 1 && post.times === this.mine && (now - this.last < (this.progress < WARM ? PAUSE : THIRD) - EARLY || now - this.last < SLOWEST && !this.finished())) return;
     // After a pause, like that of a hidden page, everything goes on where it was.
     const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000); this.last = now; this.clock += dt;
     if (this.fall) { if (!this.sink(dt)) return; } else this.place();

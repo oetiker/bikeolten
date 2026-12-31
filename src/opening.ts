@@ -2,8 +2,8 @@
  * Shows the table of src/prologue.ts while the game loads, and takes it away again. Everything here is only to look at: what goes wrong ends the table, which leaves the first
  * page with its bar as it would be without one, and never the start. Nobody waits for a picture of it either: a hidden page has none.
  *
- * The renderer gets its loop here, once and for good; only what the loop calls changes. `setAnimationLoop` starts the pictures of the page again, also while a headset asks for
- * its own: the game would run twice, in the glasses of whoever put them on in the moment of the change.
+ * The renderer gets its loop in `leave`, once and for good, before anybody can put glasses on; only what the loop calls changes. `setAnimationLoop` starts the pictures of the page again, also while a
+ * headset asks for its own: the game would run twice, in the glasses of whoever put them on in the moment of the change. Until then the table asks for its pictures itself, and not for every one.
  */
 import type * as THREE from 'three';
 import { fault } from './device';
@@ -15,19 +15,28 @@ import type { World } from './world';
 
 /** Milliseconds of the fade of `.away` (src/style.css). */
 const FADE = 300;
+/** So many milliseconds before its time a picture is asked for: it comes with the next one of the screen. */
+const AHEAD = 12;
 
 export class Opening {
-  private table: Table | null = null; private failed = false; private shown = false;
+  private table: Table | null = null; private failed = false; private shown = false; private left = false;
   /** What draws the next picture: the table, nothing after an error, and in the end the game. */
   private draws: (now: number) => void = now => this.tick(now);
 
   constructor(private renderer: THREE.WebGLRenderer, post: Post, root: string, at: { x: number; z: number }, far: Promise<TownFile>) {
-    renderer.setAnimationLoop(now => this.draws(now));
+    requestAnimationFrame(this.next);
     try {
       const table = this.table = new Table(renderer, post, at, matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
       for (const work of [map, far.then(f => inSlices(table.town(f)))]) work.catch(this.fail);
     } catch (e) { this.fail(e); }
   }
+
+  /** The loop of the table, until the renderer has its own. It ends with a lost picture. */
+  private next = (now: number) => {
+    const { renderer } = this; if (this.left || this.failed || renderer.getContext().isContextLost()) return;
+    this.draws(now); const wait = (this.table?.pause ?? 0) - (performance.now() - now) - AHEAD;
+    if (wait > 0) setTimeout(() => requestAnimationFrame(this.next), wait); else requestAnimationFrame(this.next);
+  };
 
   /** The table stops and the bar is back. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
   private fail = (e: unknown) => {
@@ -54,6 +63,7 @@ export class Opening {
 
   /** The game is ready, and `loop` draws from now on. The table fades first, but nobody has to wait for that: what comes back makes the change at once. */
   leave(loop: (now: number) => void): () => void {
+    const { renderer } = this; this.left = true; if (!renderer.getContext().isContextLost()) renderer.setAnimationLoop(now => this.draws(now));
     const { classList } = document.body, fades = this.shown && !document.hidden; let there = false;
     const change = () => { if (there) return; there = true; clearTimeout(timer); this.table?.dispose(); this.table = null; classList.remove('table'); if (fades) classList.remove('away'); this.draws = loop; };
     const timer = setTimeout(change, FADE); if (fades) classList.add('away'); else change();
