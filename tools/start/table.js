@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { Cloud } from '/src/cloud.ts';
 import { device } from '/src/device.ts';
 import { Post } from '/src/post.ts';
-import { Table } from '/src/prologue.ts';
+import { Table, picture as unpacked } from '/src/prologue.ts';
 import { Fetcher, loadWorld } from '/src/tiles.ts';
 
 const params = new URLSearchParams(location.search), root = '/world/', only = params.get('only');
@@ -29,14 +29,11 @@ const memory = () => ({ ...renderer.info.memory, programs: renderer.info.program
 // Whatever the passes themselves need stays, table or not: one empty picture first.
 post.render(new THREE.Scene(), new THREE.PerspectiveCamera(), 1); const before = memory();
 
-const picture = async () => {
-  const blob = await (await fetch(root + 'map.webp')).blob(), part = { full: 1, phone: 2, safe: 4 }[device.kind];
-  return createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...part > 1 && { resizeWidth: Math.round(2896 / part), resizeHeight: Math.round(4242 / part), resizeQuality: 'high' } });
-};
+const picture = () => unpacked(root + 'map.webp', renderer.capabilities.maxTextureSize);
 /** Milliseconds of every step of a generator. */
 const steps = {}, drain = async (name, work) => { const list = steps[name] = []; for (;;) { const t = performance.now(), { done } = work.next(); list.push(performance.now() - t); if (done) return; await new Promise(f => setTimeout(f)); } };
 /** All files first: the bench asks for a table with everything in it. `load()` fills a new one from the same files. */
-const [far, world] = await Promise.all([only === 'map' ? null : new Fetcher(root).far(), only ? null : loadWorld(root, () => {}, at).then(w => w.world)]);
+const [far, world] = await Promise.all([only === 'map' ? null : new Fetcher(root).far(), only ? null : loadWorld(new Fetcher(root), () => {}, at)]);
 const found = new Set(JSON.parse(localStorage.getItem('velo-olten-funde') ?? '[]').map(String));
 let table = null, now = 0;
 const load = async (calm = params.has('calm'), map = true) => {

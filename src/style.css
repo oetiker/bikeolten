@@ -33,7 +33,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 #go { font-size: 22px; padding: .6em 1.5em; background: var(--red); color: #fff; } #go:disabled { background: #5b6669; cursor: default; }
 #glasses { display: inline-block; margin-left: 1.2em; color: #fff; font-size: 18px; }
 #bar { width: 240px; height: 4px; border-radius: 2px; background: #fff4; } #bar i { display: block; width: 0; height: 100%; border-radius: 2px; background: #fff; transition: width .3s; }
-body:not(.intro) #cover { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; } .ready #bar { visibility: hidden; }
+body:not(.intro) #cover { opacity: 0; visibility: hidden; transition: opacity .6s, visibility 0s .6s; } .ready #bar, .table #bar { visibility: hidden; }
 dialog { border: 0; border-radius: 16px; padding: 20px 26px; color: var(--ink); background: var(--paper); max-width: min(720px, 94vw); max-height: 92vh; box-shadow: 0 12px 50px #0008; }
 dialog::backdrop { background: #0b171c99; }
 dialog h2 { margin: .4em 0 .3em; font-size: 21px; } dialog p { margin: .7em 0 0; } .small { font-size: 13px; margin-bottom: 1em; } a { color: inherit; }

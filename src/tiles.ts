@@ -64,8 +64,8 @@ export async function patient<T>(ask: () => Promise<T>): Promise<T> {
 }
 
 /** The world with the tiles that are needed before the start: around the place `at`, and those of what is built once for the whole town. */
-export async function loadWorld(root: string, progress: (share: number) => void, at: { x: number; z: number }): Promise<{ world: World; fetcher: Fetcher }> {
-  const fetcher = new Fetcher(root), early = new Map<string, Promise<Tile | null>>(); let done = 0, all = 1;
+export async function loadWorld(fetcher: Fetcher, progress: (share: number) => void, at: { x: number; z: number }): Promise<World> {
+  const early = new Map<string, Promise<Tile | null>>(); let done = 0, all = 1;
   const step = <T>(p: Promise<T>) => p.then(v => { progress(++done / all); return v; });
   const town = step(stubborn(() => fetcher.town()));
   const near = (i: number, j: number) => reach(i, j, at.x, at.z) < READY || (Math.abs(Math.floor(at.x / TILE) - i) <= 1 && Math.abs(Math.floor(at.z / TILE) - j) <= 1), ci = Math.floor(at.x / TILE), cj = Math.floor(at.z / TILE), wanted = new Set<string>();
@@ -78,7 +78,7 @@ export async function loadWorld(root: string, progress: (share: number) => void,
   all = 1 + early.size + need.filter(([i, j]) => !early.has(i + ',' + j)).length;
   const here = await Promise.all(need.map(async ([i, j]) => { const k = i + ',' + j; return await early.get(k) ?? (early.has(k) ? stubborn(() => fetcher.tile(i, j)) : step(stubborn(() => fetcher.tile(i, j)))); }));
   await inSlices(function* () { for (const t of here) { world.put(t); yield; } }());
-  return { world, fetcher };
+  return world;
 }
 
 /** Phones: walls and roofs are not kept, they come again with the pictures. */

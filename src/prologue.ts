@@ -20,6 +20,15 @@ import type { Tile } from './tile';
 import type { TownFile } from './tile-worker';
 
 export { MAP };
+
+/** map.webp as large as this device wants it and its graphics card can hold it, `most` pixels a side; unpacked beside the page. */
+export async function picture(url: string, most: number): Promise<ImageBitmap> {
+  const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const part = Math.min({ full: 1, phone: 1 / 2, safe: 1 / 4 }[device.kind], most / Math.max(WIDE, HIGH)), options: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+  if (part < 1) Object.assign(options, { resizeWidth: Math.floor(WIDE * part), resizeHeight: Math.floor(HIGH * part), resizeQuality: 'high' });
+  return createImageBitmap(await r.blob(), options);
+}
+
 /** Heights are drawn so many times as high: from up here a real house would look like a tile. */
 export const TALL = 3;
 /** Degrees a second. */
@@ -99,6 +108,8 @@ export class Table {
   readonly camera = new THREE.PerspectiveCamera(OPEN, 1, 100, 20000);
   /** Real progress, 0 to 1. The wave runs after it, never ahead. */
   progress = 0;
+  /** Whether there has been a picture with the map in it. */
+  drawn = false;
 
   private scene = new THREE.Scene();
   /** Seconds since the first picture with the map in it, and the time of the picture before. */
@@ -323,7 +334,7 @@ export class Table {
     uniforms.fresh.value = Math.min(1, uniforms.fresh.value + dt / 0.5);
     if (meshes.house.visible) this.follow(town_, dt, calm);
     if (meshes.mark.visible || meshes.beam.visible) this.follow(marks_, dt, calm);
-    this.post.render(this.scene, this.camera, 1);
+    this.post.render(this.scene, this.camera, 1); this.drawn = true;
   };
 
   private follow(front: { value: number }, dt: number, calm: boolean) {

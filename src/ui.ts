@@ -7,6 +7,8 @@ import { Atlas, type View } from './map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const STORE = 'velo-olten-funde';
+/** The firs found on earlier visits, by their numbers. */
+export function foundBefore(): Set<string> { try { return new Set((JSON.parse(localStorage.getItem(STORE) ?? '[]') as unknown[]).map(String)); } catch { return new Set(); /* a broken entry just means starting over */ } }
 const JETPACK: [string, string] = ['Jetpack', 'hängt an der Nordwand des Zementi-Schulhauses, dort zu Fuss hingehen. 5 Minuten Flug über Olten und Trimbach, dann bringt er dich von selber zurück'];
 const KEYS: [string, string][] = [['W / ↑', 'treten'], ['S / ↓', 'bremsen, rückwärts'], ['A D / ← →', 'lenken'], ['Umschalt', 'aus dem Sattel, schneller'], ['Leertaste', 'hüpfen'], ['E', 'absteigen, Velo oder Jetpack nehmen'], JETPACK,
   ['B', 'klingeln'], ['V', 'Ansicht wechseln'], ['Q', 'Blick zurück'], ['R', 'zurück auf die Strasse'], ['T', 'Tageszeit'], ['J', 'Jahreszeit'], ['F', 'Schnee'], ['N', 'Oltner Nebel'], ['M', 'Karte'], ['H', 'Anzeigen ausblenden'], ['X', 'Ton aus / ein']];
@@ -22,14 +24,13 @@ const TOUCH: [string, string][] = [['Links', 'Daumen auflegen und ziehen. Nach v
 const DOES: Record<string, string> = { Absteigen: '🚶', 'Velo nehmen': '🚲', 'Jetpack nehmen': '🚀', Abheben: '🚀', Weiterfliegen: '🚀', Heimfliegen: '🏠', 'Jetpack zurückgeben': '🏠' };
 
 export class Ui {
-  readonly found = new Set<string>();
+  readonly found = foundBefore();
   readonly atlas: Atlas; private heading = 0;
   private toastTimer = 0; private freeTimer = 0;
   private bubbles: { el: HTMLElement; at: THREE.Vector3; left: number }[] = [];
   private mini = $<HTMLCanvasElement>('mini').getContext('2d')!;
 
   constructor(private world: World, root: string) {
-    try { for (const n of JSON.parse(localStorage.getItem(STORE) ?? '[]')) this.found.add(String(n)); } catch { /* a broken entry just means starting over */ }
     this.atlas = new Atlas(world, root);
     this.keys(); onSwitch(() => { this.keys(); this.menu(false); });
     for (const b of document.querySelectorAll<HTMLElement>('[data-close]')) b.onclick = () => b.closest('dialog')!.close();

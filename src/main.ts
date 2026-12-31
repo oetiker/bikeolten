@@ -57,19 +57,23 @@ import { Street } from './street';
 import { graining } from './surface';
 import { loadTextures } from './textures';
 import { TILE } from './tile';
-import { Tiles, loadWorld, patient } from './tiles';
+import { Fetcher, Tiles, loadWorld, patient } from './tiles';
 import { TownSigns } from './town-signs';
 import { Toulouse } from './toulouse';
 import { TrimbachStation, clearHut, stationLights } from './trimbach-station';
 import { Tunnels } from './tunnels';
 import { matter } from './matter';
-import { Ui } from './ui';
+import { Opening } from './opening';
+import { counted, reached, rising, type Step } from './progress';
+import { Ui, foundBefore } from './ui';
 import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
 import { compiled, warming } from './warm';
 import { Ways } from './ways';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** In how many pieces the parts of the start come, about; only for what is shown of it (src/progress.ts). */
+const PIECES = { layers: 1000, fronts: 100, shaders: 100, picture: 300 };
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
 
 async function main() {
@@ -77,10 +81,13 @@ async function main() {
   const bar = $('bar').firstElementChild as HTMLElement;
   // Development: another world, for example ?world=dev/whole/world.
   const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
+  // How far the start is: the bar and the town on the table show the same.
+  let opening: Opening | null = null; const rise = rising(share => { bar.style.width = share * 100 + '%'; opening?.progress(share); }), reach = (step: Step, share = 0) => rise(reached(step, share));
   // The graphics card wakes up while the files are on their way.
   told(); step('files');
   const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };
-  const loading = Promise.all([loadWorld(root, s => { bar.style.width = s * 50 + '%'; }, first), loadTextures()]);
+  // The houses come before the town, because they are seen first; later the same file fills the distance.
+  const fetcher = new Fetcher(root), far = patient(() => fetcher.far()), loading = loadWorld(fetcher, s => reach('files', s), first);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
   // Here and not further down: the picture can be lost in every break of the start, and then somebody asks for them.
   let memory: Groups = [], dead = false, playing = false;
@@ -88,12 +95,15 @@ async function main() {
   renderer.debug.onShaderError = (gl, program, v, f) => fault('shader ' + (gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program) || '').slice(0, 300));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-  const [{ world, fetcher }] = await loading; step('layers');
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
   let ratio = Math.min(devicePixelRatio, device.ratio);
   const post = new Post(renderer);
   const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
+  opening = new Opening(renderer, post, root, first, far); const table = opening;
+  // The surfaces are not needed before the first picture. They wait for the map and the houses, but not for long, and their way goes on beside the building.
+  const surfaces = Promise.race([table.files, new Promise(f => setTimeout(f, 1500))]).then(loadTextures); surfaces.catch(() => {}); // told below, where they are waited for
+  const world = await loading; step('layers'); reach('layers'); table.marks(world, foundBefore());
 
   // The parts of the town, one after the other; at every `yield` the page may answer. A part that takes long by itself comes in as a generator, with `yield*`.
   // What can happen in between: the window changes its size, the picture is lost, files arrive, keys are pressed, for which nobody waits yet. `tiles.update` must not run before the fronts stand: they take their signs out of the tiles.
@@ -112,15 +122,15 @@ async function main() {
     for (const part of [() => new Landmarks(world).group, () => new Riverside(world).group, () => new Riverfront(world, world.loaded).group, () => new Riversouth().group, () => new Riverbend().group, () => new Laendiweg(world, street.lampGlow).group, () => new Toulouse(world).group, () => hammer(world)]) { scene.add(part()); yield; }
     lightHall(street.lampGlow); lightStation(street.lampGlow); yield;
     const badi = new Badi(street.lampGlow); badi.walls((x, z) => world.blocked(x, z)); scene.add(badi.group); yield;
-    if (device.fronts) { step('fronts'); yield* buildings.facades([...world.loaded]); } else buildings.plain([...world.loaded]);
+    if (device.fronts) { step('fronts'); yield* counted(buildings.facades([...world.loaded]), PIECES.fronts, s => reach('fronts', s)); } else buildings.plain([...world.loaded]);
     yield;
     return { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi };
   }
-  const { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi } = await inSlices(build());
+  const { sky, ground, buildings, street, kerbs, tunnels, nature, gardens, life, parking, crows, bike, snow, sound, ui, input, walker, stands, jet, me, trimbach, school, tiles, badi } = await inSlices(counted(build(), PIECES.layers, s => reach('layers', s)));
 
   // The hills and the town beyond the tiles; nobody waits for them.
   if (world.array('backHeight')) ground.far.surround(); else void patient(() => fetcher.hills()).then(f => { world.hills(f); ground.far.surround(); });
-  void patient(() => fetcher.far()).then(f => ground.far.fill(f));
+  void far.then(f => ground.far.fill(f));
 
   // Golden firs: the three firs are Olten's coat of arms.
   const gold = less(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.25, emissive: 0xb87400, emissiveIntensity: 0.55 }));
@@ -170,7 +180,7 @@ async function main() {
     away = true; document.body.classList.add('away'); ui.toast('Die Gegend wird nachgeladen', 'Einen Moment, bitte.', 8);
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
-  step('tiles'); { const show = setInterval(() => { bar.style.width = 50 + Math.min(1, tiles.count / 14) * 35 + '%'; }, 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
+  step('tiles'); { const show = setInterval(() => reach('tiles', Math.min(1, tiles.count / 14)), 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
   place(first.x, first.z);
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - me.position.x, -230 - me.position.z); if (Math.cos(toBridge - me.heading) < 0) me.heading += Math.PI; }
@@ -209,9 +219,10 @@ async function main() {
     // Development: a link to exactly this spot, to point out faults.
     if (import.meta.env.DEV && code === 'KeyI') { const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); }
   };
+  let change = () => {}; // from the table to the game, once the game is ready
   const begin = () => {
     if (playing) return;
-    playing = true; step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
+    playing = true; change(); step('ride'); document.body.classList.remove('intro'); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (!ui.open() && !golden()) { win(); matter.gold.value = 1; ui.toast('Alle goldenen Tannen gefunden', 'Dafür ist dein Velo jetzt golden, für immer.', 7); }
     else if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
@@ -342,10 +353,10 @@ async function main() {
   const draw = () => { if (headset?.on) headset.draw(camera); else post.render(scene, camera); };
   const frame = (dt: number) => { advance(dt); draw(); };
 
-  bar.style.width = '90%'; step('shaders');
+  await surfaces; step('shaders'); reach('shaders');
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
   // While the graphics card is at the shaders, the streets are peopled.
-  await Promise.all([compiled(renderer, scene, camera, post.target, life.filling(me.position.x, me.position.z, me.position.y)), post.compile()]);
+  await Promise.all([compiled(renderer, scene, camera, post.target, counted(life.filling(me.position.x, me.position.z, me.position.y), PIECES.shaders, s => reach('shaders', s))), post.compile()]);
   // The night of a show is not the hour that somebody chose.
     const switches: Switches = { get hour() { return show?.own ?? hour; }, set hour(h) { show?.choose(); hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
   const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
@@ -356,7 +367,7 @@ async function main() {
     await headset.prepare(camera);
   }
   // Geometry and textures go to the graphics card while the start button still waits. First everything finds its place: people and cyclists learn from the drawing where the eye is.
-  step('first picture'); advance(0); await breath(); await inSlices(warming(renderer, scene, camera, () => post.dry(scene, camera))); post.dried(); draw();
+  step('first picture'); reach('first picture'); advance(0); await breath(); await inSlices(counted(warming(renderer, scene, camera, () => post.dry(scene, camera)), PIECES.picture, s => reach('first picture', s))); post.dried(); draw(); table.cover();
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
   const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Veloständer', stands.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
@@ -366,7 +377,8 @@ async function main() {
   // The clock of the first picture may show a time from before the start, by seconds on a busy computer: it is the first to count from, and time never runs backwards.
   // With a step below zero the houses drawn for the distance stood in the middle of the town, snow fell in summer and people were stretched over the sky.
   let last = Infinity, slow = 0;
-  renderer.setAnimationLoop(now => {
+  rise(1);
+  change = table.leave(now => {
     const real = Math.max(0, now - last) / 1000; last = now;
     frame(Math.min(0.05, real)); if (dead) return;
     frames++; since += real; if (playing) ridden += Math.min(1, real);
