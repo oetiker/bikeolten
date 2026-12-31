@@ -1,10 +1,10 @@
 /** How far the start is, as one number: for the wave over the table (src/prologue.ts) and for the bar on the first page. */
 
 /**
- * How long each step takes, in ms. Only the proportions count. The middle of a first visit whose shaders the graphics card knows and one where all are new to it, on a
- * computer and on an imitated phone (tools/start/README.md): nobody can say beforehand which it will be, and the shaders take most of the time or nearly none.
+ * The share of each step, in thousandths: the mean of the four first visits measured before anything was changed (tools/start/README.md), a computer and an imitated phone, each with
+ * shaders the graphics card knows and with new ones. Nobody can say beforehand which it will be, and the shaders take most of the time or nearly none.
  */
-export const STEPS = { files: 3790, layers: 3711, fronts: 1477, tiles: 2075, shaders: 1777, 'first picture': 3262 };
+export const STEPS = { files: 286, layers: 222, fronts: 87, tiles: 121, shaders: 100, 'first picture': 184 };
 export type Step = keyof typeof STEPS;
 const NAMES = Object.keys(STEPS) as Step[], ALL = NAMES.reduce((n, k) => n + STEPS[k], 0);
 
