@@ -97,11 +97,11 @@ export class Post {
     this.occlusion.uniforms.texel.value.set(1 / w, 1 / h); this.blur.uniforms.texel.value.set(1 / w, 1 / h); this.show.uniforms.texel.value.set(1 / s.x, 1 / s.y);
   }
 
-  /** Prepares the passes beside each other and without holding up the page, or the first picture would have to wait for them. */
-  compile() {
+  /** Prepares the passes beside each other and without holding up the page, or the first picture would have to wait for them. `last`: only the one that brings a picture to the canvas. */
+  compile(last = false) {
     if (this.direct) return Promise.resolve([]);
     const { renderer, quad } = this, before = renderer.getRenderTarget();
-    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return linked(renderer.compileAsync(quad, this.camera)); });
+    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).slice(last ? 2 : 0).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return linked(renderer.compileAsync(quad, this.camera)); });
     renderer.setRenderTarget(before);
     return Promise.all(all);
   }
@@ -116,17 +116,19 @@ export class Post {
    */
   dry(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const { renderer } = this, before = renderer.getRenderTarget();
-    if (this.direct) { const was = renderer.getScissor(new THREE.Vector4()), on = renderer.getScissorTest(); renderer.setRenderTarget(null); renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); try { renderer.render(scene, camera); } finally { renderer.setScissor(was); renderer.setScissorTest(on); renderer.setRenderTarget(before); } return; }
+    if (this.direct) { this.times++; const was = renderer.getScissor(new THREE.Vector4()), on = renderer.getScissorTest(); renderer.setRenderTarget(null); renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); try { renderer.render(scene, camera); } finally { renderer.setScissor(was); renderer.setScissorTest(on); renderer.setRenderTarget(before); } return; }
     if (!this.small) { this.small = this.scene_.clone(); this.small.setSize(4, 4); (this.small as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true; }
     renderer.setRenderTarget(this.small); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(before); }
   }
   private small: THREE.WebGLRenderTarget | null = null;
+  /** How often something was drawn into the canvas: whoever wants to leave a picture there sees whether it still is. */
+  times = 0;
   /** After the last `dry`. */
   dried() { this.small?.dispose(); this.small?.depthTexture?.dispose(); this.small = null; }
 
   /** `level` for this picture only: src/prologue.ts wants depth and smooth edges, but never the occlusion. */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, level = this.level) {
-    const { renderer } = this;
+    const { renderer } = this; this.times++;
     if (this.direct) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
     renderer.setRenderTarget(this.scene_); renderer.render(scene, camera);
     const { calls, triangles } = renderer.info.render, e = camera.projectionMatrix.elements;

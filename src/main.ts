@@ -87,8 +87,8 @@ async function main() {
   const bar = $('bar').firstElementChild as HTMLElement;
   // Development: another world, for example ?world=dev/whole/world.
   const other = import.meta.env.DEV ? params.get('world') : null, root = other && !other.includes(':') ? `/${other.replace(/^\/+|\/+$/g, '')}/` : import.meta.env.BASE_URL + 'world/';
-  // How far the start is: the bar and the town on the table show the same.
-  let opening: Opening | null = null; const rise = rising(share => { bar.style.width = share * 100 + '%'; opening?.progress(share); }), reach = (step: Step, share = 0) => rise(reached(step, share));
+  // How far the start is: the bar and the town on the table show the same. Behind the table nobody sees the bar, and each of its thousands of steps would be a new layout of the page.
+  let opening: Opening | null = null; const rise = rising(share => { if (!document.body.classList.contains('table')) bar.style.width = share * 100 + '%'; opening?.progress(share); }), reach = (step: Step, share = 0) => rise(reached(step, share));
   // The graphics card wakes up while the files are on their way.
   told(); step('files');
   const first = { x: Number(params.get('x') ?? START.x), z: Number(params.get('z') ?? START.z) };

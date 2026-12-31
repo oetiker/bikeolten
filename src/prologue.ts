@@ -17,9 +17,11 @@ import { CLEAR, FADE, FALL, GLIDE, WIDE_AT, glide, into, outOf, pose, raised, ty
 import { shape } from './far-houses';
 import { houses, treesInPieces } from './far-list';
 import type { Post } from './post';
+import { reached } from './progress';
 import { BRIDGES, CHURCHES, HIGH, MAP, WIDE } from './prologue-plan';
 import type { Tile } from './tile';
 import type { TownFile } from './tile-worker';
+import { linked } from './warm';
 
 export { MAP };
 
@@ -27,7 +29,8 @@ export { MAP };
 export async function picture(url: string, most: number): Promise<ImageBitmap> {
   const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`);
   const part = Math.min({ full: 1, phone: 1 / 2, safe: 1 / 4 }[device.kind], most / Math.max(WIDE, HIGH)), options: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
-  if (part < 1) Object.assign(options, { resizeWidth: Math.floor(WIDE * part), resizeHeight: Math.floor(HIGH * part), resizeQuality: 'high' });
+  // Chrome makes it smaller on the page itself, not beside it: `high` held up an imitated phone for 0.2 s, `medium` a quarter of that, and the points differ by 0.2 of 255 on average.
+  if (part < 1) Object.assign(options, { resizeWidth: Math.floor(WIDE * part), resizeHeight: Math.floor(HIGH * part), resizeQuality: 'medium' });
   return createImageBitmap(await r.blob(), options);
 }
 
@@ -52,6 +55,19 @@ const SPEED = 0.6;
 const FROM = 0.5, DOWN = 0.87, OPEN = 32;
 /** Metres of the ground that fit into a square picture. */
 const VIEW = 1900;
+/**
+ * Milliseconds between two pictures while the game is built, on computers and on phones: every second or third picture of the screen. The table turns by a metre or two a picture, a pixel or two, and
+ * nobody sees the difference, but the start gets the time back: also a picture of the page in which nothing is drawn costs a slow phone 0.4 ms, a third of a second in all. So nobody asks for more of them (src/opening.ts).
+ */
+const PAUSE = device.kind === 'full' ? 1000 / 30 : 1000 / 20;
+/** While the game's own first picture is prepared (src/warm.ts), which needs the graphics card, it is every third everywhere. */
+const THIRD = 1000 / 20, WARM = reached('first picture');
+/** From here on something may be drawn into the canvas in every break, and one has to be there for every picture of the page to cover it. */
+const DRAWN = reached('shaders');
+/** Pictures of the screen are not quite on time. */
+const EARLY = 8;
+/** But after so many milliseconds there is one in any case. */
+const SLOWEST = 500;
 /** When the fall begins, whatever is not up yet comes up within so many seconds. */
 const HASTE = 0.5;
 /** What the fall tells: how thick the cloud is, 0 to 1, and how far one is in it, 1 to 4 (`Cloud.set` of src/cloud.ts). */
@@ -117,14 +133,16 @@ export class Table {
   progress = 0;
   /** Whether there has been a picture with the map in it. */
   drawn = false;
-  /** For `calm`: something is new since the last picture, or somebody else has drawn since then, which counts the pictures of the renderer up. */
-  private stale = true; private frame = 0;
+  /** Something is new since the last picture, or the canvas is empty: the next one does not wait. For `calm` there is none without that, unless somebody else has drawn. */
+  private stale = true;
   /** Materials whose shaders have been found to work. */
   private sound = new Set<THREE.Material>();
 
   private scene = new THREE.Scene();
   /** Seconds since the first picture with the map in it, and the time of the picture before. */
   private clock = 0; private last = Infinity;
+  /** `post.times` after the last picture of the table, and what tells when the graphics card is done with it. */
+  private mine = 0; private drawing: WebGLSync | null = null;
   private size = new THREE.Vector2(); private over = false;
   private uniforms = { tall: { value: TALL }, sun: { value: new THREE.Vector3() }, map: { value: null as THREE.Texture | null }, fresh: { value: 0 }, page: { value: new THREE.Vector3() } } satisfies Uniforms;
   /** The wave over houses and trees, and the one over what comes with the tiles: each begins when its things are there and then catches up. */
@@ -192,24 +210,35 @@ export class Table {
       'varying vec3 tint; varying float up; void main(){ gl_FragColor = vec4(tint, .92 * (1. - up)); }', { transparent: true, depthWrite: false }),
     };
     this.meshes.beam.renderOrder = 1;
-    // All shaders at once and beside the page; what comes later is then drawn without a pause. three.js makes other ones for shapes without
+    // All shaders are made beside the page, and nothing is drawn before its own are there: the first use of one waits for every other that was asked for, 0.2 s where they are new, and the page
+    // stands still. So those of the map come first, and the others once it has been seen. three.js makes other ones for shapes without
     // corners or normals, so the empty shapes get those that the real ones will have.
     const none = new THREE.BufferAttribute(new Float32Array(0), 3);
     for (const [name, m] of Object.entries(this.meshes)) { m.geometry.setAttribute('position', none); if (/mark|beam/.test(name)) m.geometry.setAttribute('normal', none); }
-    this.place(); const before = renderer.getRenderTarget(); renderer.setRenderTarget(post.target); renderer.compile(scene, this.camera); renderer.setRenderTarget(before);
+    this.place(); this.first = Promise.all([this.make(this.paper), post.compile(true)]).then(() => { this.able = 'map'; this.paper.visible = !this.over && !!uniforms.map.value; });
   }
+
+  /** Which shaders can be used: none yet, those of the map, all. */
+  private able: '' | 'map' | 'all' = ''; private made = new Set<THREE.Mesh>();
+  private make(...meshes: THREE.Mesh[]) {
+    const { renderer, post, camera, scene } = this, before = renderer.getRenderTarget(); renderer.setRenderTarget(post.target);
+    try { return Promise.all(meshes.map(m => linked(renderer.compileAsync(m, camera, scene)))); } finally { renderer.setRenderTarget(before); }
+  }
+  /** `first`: the map can be drawn. `whole`, from the first picture on: so can everything else. */
+  private others() { this.whole = this.make(...Object.values(this.meshes)).then(() => { this.able = 'all'; if (!this.over) for (const m of this.made) m.visible = this.stale = true; }); }
+  readonly first: Promise<void>; whole: Promise<void> | null = null;
 
   /** The picture of the town, north up, in any size. It is closed as soon as it is on the graphics card. */
   map(picture: ImageBitmap) {
     if (this.over) { picture.close(); return; } // came too late
     const t = once(new THREE.Texture(picture)); t.flipY = false; t.generateMipmaps = true; t.anisotropy = device.direct ? 4 : 8; t.needsUpdate = true;
-    this.uniforms.map.value = t; this.paper.visible = this.stale = true; if (this.calm) this.uniforms.fresh.value = 1;
+    this.uniforms.map.value = t; this.paper.visible = !!this.able; this.stale = true; if (this.calm) this.uniforms.fresh.value = 1;
   }
 
   /** When something at a place begins to grow, as a share of the wave. */
   private begin(x: number, z: number) { const far = Math.hypot(x - this.at.x, z - this.at.z); return far < NEAR ? far / NEAR * MOST : MOST + Math.min(1, (far - NEAR) / (REACH - NEAR)) * (LAST - MOST); }
 
-  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; if (m.geometry !== g) m.geometry.dispose(); m.geometry = g; m.visible = this.stale = true; }
+  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; if (m.geometry !== g) m.geometry.dispose(); m.geometry = g; this.made.add(m); m.visible = this.able === 'all'; this.stale = true; }
 
   /** Houses and trees of far.bin. Only those of the communes grow; the neighbours are not on the map either. */
   *town(file: TownFile): Generator<void> {
@@ -351,9 +380,14 @@ export class Table {
     for (const { visible, material } of [this.paper, ...Object.values(this.meshes)]) if (visible && !this.sound.has(material)) { if (properties.get(material).currentProgram?.diagnostics?.runnable === false) throw new Error('a shader of the table does not work'); this.sound.add(material); }
   }
 
+  /** In how many milliseconds `tick` wants to be called again; 0: with every picture of the page. */
+  get pause() { return this.fall || this.progress >= DRAWN ? 0 : PAUSE; }
+
   /** Draws one picture; `now` in milliseconds, as the loop of the renderer hands it over. Nothing is drawn before the map is there. */
   tick = (now: number) => {
-    const { uniforms, town_, marks_, meshes, calm, paper } = this; if (!paper.visible && !this.fall) return;
+    const { uniforms, town_, marks_, meshes, calm, paper, post } = this; if (!paper.visible && !this.fall) return;
+    // The last picture stays on the page, unless something else was drawn over it. A slow graphics card gets no second one before it is done with the first: a queue of them would hold up everything else.
+    if (this.drawn && !this.stale && !this.fall && this.progress < 1 && post.times === this.mine && (now - this.last < (this.progress < WARM ? PAUSE : THIRD) - EARLY || now - this.last < SLOWEST && !this.finished())) return;
     // After a pause, like that of a hidden page, everything goes on where it was.
     const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000); this.last = now; this.clock += dt;
     if (this.fall) { if (!this.sink(dt)) return; } else this.place();
@@ -361,9 +395,16 @@ export class Table {
     uniforms.fresh.value = Math.min(1, uniforms.fresh.value + dt / 0.5);
     if (meshes.house.visible) this.follow(town_, dt, calm);
     if (meshes.mark.visible || meshes.beam.visible) this.follow(marks_, dt, calm);
-    const { info } = this.renderer; if (calm && !this.stale && info.render.frame === this.frame) return;
-    this.post.render(this.scene, this.camera, 1); this.frame = info.render.frame; this.stale = false; this.check(); this.drawn = true;
+    if (calm && !this.stale && post.times === this.mine) return;
+    post.render(this.scene, this.camera, 1); this.mine = post.times; this.stale = false; this.check(); this.finished(true); if (!this.drawn) { this.drawn = true; this.others(); }
   };
+
+  /** Whether the graphics card is done with the last picture. `anew`: a new one has just been drawn. */
+  private finished(anew = false): boolean {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, { drawing } = this, done = !drawing || gl.isContextLost() || gl.getSyncParameter(drawing, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (drawing && (done || anew)) { gl.deleteSync(drawing); this.drawing = null; } if (anew && this.progress < 1) this.drawing = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    return done;
+  }
 
   private follow(front: { value: number }, dt: number, calm: boolean) {
     const left = Math.min(1, this.progress) - front.value; if (calm) front.value = 1; else if (left > 0) front.value += Math.min((this.fall?.speed ?? SPEED) * dt, left);
@@ -377,6 +418,7 @@ export class Table {
     const fall = this.fall; this.fall = null;
     for (const m of [this.paper, ...Object.values(this.meshes)]) { m.geometry.dispose(); m.material.dispose(); }
     // A picture that never got to the graphics card is still open (see `once`).
+    if (this.drawing) (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.drawing); this.drawing = null;
     const map = this.uniforms.map.value; if (map?.onUpdate) (map.image as ImageBitmap).close(); map?.dispose(); this.scene.clear(); this.over = true; this.paper.visible = false;
     fall?.cloud(0, 1);
   }

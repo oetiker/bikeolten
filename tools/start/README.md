@@ -25,7 +25,7 @@ Build into a folder of its own for each version. The first form is for times, th
 | `--profile`, `--profile=main,visit` | the children of these functions instead of the times; it slows the start down | `main,build,loadWorld` |
 | `--json`, `--json=<file>` | also stores every single run | `times-….json` in the folder for work |
 
-`OUT` is the folder for work, `CHROME` the program, `DEBUG_PORT` the debugging port (5736), `LIMIT` the seconds to wait for `ready` (90, with `--phone` 180); the pages are served on 5650 and 5651.
+`OUT` is the folder for work, `CHROME` the program, `DEBUG_PORT` the debugging port (5736), `LIMIT` the seconds to wait for `ready` (90, with `--phone` 180); the pages are served on 5650 and 5651, or on `PORT` and the one after it.
 
 The last line is `DONE` only when every visit was what it should be. Otherwise the exit code is 1, and the times are worth nothing:
 
@@ -39,6 +39,8 @@ The last line is `DONE` only when every visit was what it should be. Otherwise t
 | `FAILED` | ends at once: the browser refused to empty its profile, or `ready` never came; then with the last marks and the errors of the page |
 
 `serve.mjs <folder> <port> [--rate=] [--delay=] [--minutes=60]` is the server alone. It answers like GitHub Pages: html, js and css packed, everything for ten minutes from the cache. Unlike there it speaks HTTP/1.1, so Chrome asks for at most six files at a time.
+
+`watch.mjs <folder>` shows the same start instead of measuring it: `--film=<file.mp4>` and `--sheet=<file.jpg>`, a picture every half second, by the clock and over the same made-up line; `--phone`, `--second`, `--query=` and more are at its top. Needs ffmpeg. The table alone, stage by stage, is what `prologue.mjs` shows.
 
 ## What the lines mean
 
@@ -143,6 +145,7 @@ Trees around the camera are under 2 ms. Where the shaders are new, the parts are
 
     LIMIT=280 node tools/start/prologue.mjs fall       # the fall by itself: uneven pictures, ended half way, errors in what it calls
     LIMIT=280 node tools/start/prologue.mjs press      # the button in the real game: early, on the way, late, twice; hidden page, headset. A name runs one part
+    LIMIT=900 node tools/start/prologue.mjs fail       # files that do not come, shaders that do not work, classes that throw, a lost picture; then `calm` and `headset`
     node tools/start/prologue.mjs seam                 # both cameras at the change of the scenes
     node tools/start/watch.mjs data/raw/work/start/new --press=1 --after=7 --film=data/raw/work/start/press.mp4
 

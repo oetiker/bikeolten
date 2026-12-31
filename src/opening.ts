@@ -2,8 +2,8 @@
  * Shows the table of src/prologue.ts while the game loads, and takes it away again. Everything here is only to look at: what goes wrong ends the table, which leaves the first
  * page with its bar as it would be without one, and never the start. Nobody waits for a picture of it either: a hidden page has none.
  *
- * The renderer gets its loop here, once and for good; only what the loop calls changes. `setAnimationLoop` starts the pictures of the page again, also while a headset asks for
- * its own: the game would run twice, in the glasses of whoever put them on in the moment of the change.
+ * The renderer gets its loop in `leave`, once and for good, before anybody can put glasses on; only what the loop calls changes. `setAnimationLoop` starts the pictures of the page again, also while a
+ * headset asks for its own: the game would run twice, in the glasses of whoever put them on in the moment of the change. Until then the table asks for its pictures itself, and not for every one.
  */
 import type * as THREE from 'three';
 import { Cloud } from './cloud';
@@ -14,8 +14,12 @@ import { inSlices } from './slices';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
 
+/** So many milliseconds before its time a picture is asked for: it comes with the next one of the screen. */
+const AHEAD = 12;
+
 export class Opening {
-  private table: Table | null = null; private failed = false; private shown = false;
+  /** `left`: the renderer has its loop. `gone`: the picture is lost, and nothing is drawn any more, even if the browser gives it back. */
+  private table: Table | null = null; private failed = false; private shown = false; private left = false; private gone = false;
   /** What draws the next picture: the table, nothing after an error, and in the end the game. */
   private draws: (now: number) => void = now => this.tick(now);
   /** From `leave` on: changes to the game, until that is done. And what ends the cloud and the glide after it. */
@@ -23,14 +27,21 @@ export class Opening {
 
   /** `seen`: the first picture of the table is there. */
   constructor(private renderer: THREE.WebGLRenderer, post: Post, root: string, at: { x: number; z: number }, far: Promise<TownFile>, private seen: () => void) {
-    renderer.setAnimationLoop(now => this.draws(now));
+    requestAnimationFrame(this.next);
     // A lost picture (src/main.ts asks how to go on) takes the loop along: nobody would finish the fall, and its cloud would lie over the page.
-    renderer.domElement.addEventListener('webglcontextlost', () => { this.shown = false; this.end(); });
+    renderer.domElement.addEventListener('webglcontextlost', () => { this.shown = false; this.gone = true; this.end(); });
     try {
       const table = this.table = new Table(renderer, post, at, device.kind === 'safe' || matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
       for (const work of [map, far.then(f => inSlices(table.town(f)))]) work.catch(this.fail);
     } catch (e) { this.fail(e); }
   }
+
+  /** The loop of the table, until the renderer has its own. It ends with a lost picture. */
+  private next = (now: number) => {
+    if (this.left || this.failed || this.gone) return;
+    this.draws(now); const wait = (this.table?.pause ?? 0) - (performance.now() - now) - AHEAD;
+    if (wait > 0) setTimeout(() => requestAnimationFrame(this.next), wait); else requestAnimationFrame(this.next);
+  };
 
   /** The table stops and the bar is back; its last picture stays behind it until the game draws. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
   private fail = (e: unknown) => {
@@ -52,8 +63,8 @@ export class Opening {
     try { const work = this.table.marks(world.loaded, world.data.finds.filter(f => !found.has(String(f[0]))).map(f => [f[2], f[4]])); work.next(); inSlices(work).catch(this.fail); } catch (e) { this.fail(e); }
   }
 
-  /** The canvas has another size, and nothing in it. */
-  resized() { this.table?.refresh(); }
+  /** The canvas has another size, and nothing in it: the table again, before anybody sees that. */
+  resized() { this.table?.refresh(); this.cover(); }
 
   /** Something else has just been drawn into the canvas: the table again, before anybody sees it. */
   cover() { if (this.shown) this.tick(performance.now()); }
@@ -69,6 +80,7 @@ export class Opening {
       for (const f of [() => this.table?.dispose(), there]) try { f(); } catch (e) { console.error(e); fault(String(e)); }
       this.table = null;
     };
+    this.left = true; if (!this.gone) this.renderer.setAnimationLoop(now => this.draws(now));
     let cloud: Cloud | null = null;
     if (this.shown && !this.failed) try {
       // The browser paints the puffs when they are to be seen for the first time, which holds up a picture or two. So they are there from the beginning, too thin for any
