@@ -32,4 +32,5 @@ for (let i = Math.max(1, Math.round(from * fps)); i < Math.min(count - 1, to * f
   const around = f => [f(...means.slice(Math.max(0, i - reach), i)), f(...means.slice(i + 1, i + 1 + reach))], m = means[i], [a, b] = around(Math.max), [c, d] = around(Math.min), back = Math.max(Math.min(a, b) - m, m - Math.max(c, d));
   if (back > FLASH && (!up && !down || [up, down].some(s => s && i / fps >= s.split('-')[0] && i / fps <= s.split('-')[1]))) flashes.push(`${(i / fps).toFixed(2)} s: ${back.toFixed(1)}`);
 }
-console.log(`light: ${flashes.length} pictures that go back by more than ${FLASH}`, flashes.join(', ')); process.exit(bad || flashes.length ? 1 : 0);
+console.log(`light: ${flashes.length} pictures that go back by more than ${FLASH}`, flashes.join(', '));
+process.exitCode = bad || flashes.length ? 1 : 0; // not process.exit(): after so much calculating Node 26 now and then waits for ever in it, for its own compiler
