@@ -11,6 +11,7 @@ import { bays } from './bays';
 import { Follower, Net, Stock, WALL, WATER, hash, kept, surplus, type Scout, type Streets } from './net';
 import { People, SEEN } from './people';
 import { Signals } from './signals';
+import { atOnce } from './slices';
 import type { Layer, Tile } from './tile';
 import { Trains } from './trains';
 import type { Ways } from './ways';
@@ -63,6 +64,8 @@ export class Life {
   private traffic: Traffic; private people: People; private swans: Fleet; readonly cyclists: Cyclists; private trains: Trains;
   readonly signals: Signals; private asphalt: Asphalt; private nets: { drive: Net; line: Net; foot: Net }; private stock: { drive: Stock; line: Stock; foot: Stock; talk: Stock };
   private was = { x: 1e9, z: 0 }; private turn = 0;
+  /** Everybody has just been put in their places, and `update` leaves out `renew` once: that throws dice, too. */
+  private filled = false;
   /** How much of the usual traffic there is, and how many of the usual people, 0 to 1. */
   private part = { cars: 1, people: 1 };
   private swim: { x: number; z: number; a: number }[] = [];
@@ -100,17 +103,22 @@ export class Life {
   /** Whether somebody may appear or disappear at a place unseen: `near` metres away, and further in the direction of the camera. */
   private far(x: number, z: number, near: number, sight = SIGHT) { const d = Math.hypot(x - this.was.x, z - this.was.z); return d > near && (d > Math.max(near, sight) || near < HIDE || !this.cyclists.seen(x, z)); }
 
-  /** Everybody around a place at once, for the start and after a jump. What is further away than HIDE comes in the next frames. */
-  fill(x: number, z: number, y = this.world.terrain(x, z)) {
-    this.was = { x, z }; const { stock, part } = this; for (const k of Object.values(stock)) k.look(x, z, 0, true);
+  /**
+   * Everybody around a place, for the start and after a jump, with a break after every few of them. What is further away than HIDE comes in the next frames.
+   * The `update` after it takes them as they stand, as it does after a `fill` of its own.
+   */
+  *filling(x: number, z: number, y = this.world.terrain(x, z)): Generator<void> {
+    this.was = { x, z }; const { stock, part } = this; for (const k of Object.values(stock)) { k.look(x, z, 0, true); yield; }
     this.cars.forEach((_, i) => this.park(i)); const cars = stock.drive.room(CARS - BUSES, part.cars), buses = stock.line.room(BUSES, part.cars);
-    for (let i = 0; i < CARS; i++) if (i < BUSES ? i < buses : i - BUSES < cars) this.enter(i, 18, 30, HIDE + 20);
-    this.walkers.forEach((_, i) => this.leave(i)); for (const g of this.people.groups) this.people.regroup(g, -1);
-    const feet = stock.foot.room(WALKERS, part.people); for (let i = 0; i < feet; i++) this.stroll(i, 6, 20);
-    for (let i = 0; i < 200; i++) { const g = this.people.groups.find(g => g.seg < 0); if (g) this.meet(g, 8); }
-    this.cyclists.fill({ x, y, z }, this.people.all);
+    for (let i = 0; i < CARS; i++) { if (i < BUSES ? i < buses : i - BUSES < cars) this.enter(i, 18, 30, HIDE + 20); if (i % 10 === 9) yield; }
+    this.walkers.forEach((_, i) => this.leave(i)); for (const g of this.people.groups) this.people.regroup(g, -1); yield;
+    const feet = stock.foot.room(WALKERS, part.people); for (let i = 0; i < feet; i++) { this.stroll(i, 6, 20); if (i % 20 === 19) yield; }
+    for (let i = 0; i < 200; i++) { const g = this.people.groups.find(g => g.seg < 0); if (!g) break; this.meet(g, 8); if (i % 10 === 9) yield; }
+    yield* this.cyclists.filling({ x, y, z }, this.people.all); yield;
     this.swim.forEach((s, i) => { s.x = 1e4; for (let n = 0; n < 40 && s.x > 5e3; n++) this.float(i, 6); });
+    this.filled = true;
   }
+  private fill(x: number, z: number, y: number) { atOnce(this.filling(x, z, y)); }
 
   /** Less traffic (cars, buses, cyclists) and fewer people than usual, 0 to 1. Who is too many goes at once, near by as well as far away, also out of a picture that stands still; new ones come from afar as always. */
   share(cars: number, people: number) {
@@ -213,7 +221,8 @@ export class Life {
   /** Returns the car the rider runs into, if any. */
   update(dt: number, rider: THREE.Vector3): boolean {
     this.clock += dt;
-    if (Math.hypot(rider.x - this.was.x, rider.z - this.was.z) > 150) this.fill(rider.x, rider.z, rider.y); else { this.was.x = rider.x; this.was.z = rider.z; this.renew(dt); }
+    if (Math.hypot(rider.x - this.was.x, rider.z - this.was.z) > 150) this.fill(rider.x, rider.z, rider.y); else if (!this.filled) { this.was.x = rider.x; this.was.z = rider.z; this.renew(dt); }
+    this.filled = false;
     let hit = false; this.signals.update(dt, rider); this.giveway.update(dt); this.crossing.begins(dt, rider, this.cyclists.all);
     this.cars.forEach((c, i) => {
       if (!c.on) return;

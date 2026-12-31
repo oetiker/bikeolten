@@ -109,6 +109,20 @@ export class Post {
     this.quad.material = m; this.renderer.setRenderTarget(target); this.renderer.render(this.quad, this.camera);
   }
 
+  /**
+   * Draws the scene to make the graphics card ready for it, without showing anything: into a target of a few pixels made like the real one, or on phones into one pixel of the canvas, which is all there is.
+   * The page shows the canvas after a break, so there the next picture has to cover it.
+   */
+  dry(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    const { renderer } = this, before = renderer.getRenderTarget();
+    if (this.direct) { const was = renderer.getScissor(new THREE.Vector4()), on = renderer.getScissorTest(); renderer.setRenderTarget(null); renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true); try { renderer.render(scene, camera); } finally { renderer.setScissor(was); renderer.setScissorTest(on); renderer.setRenderTarget(before); } return; }
+    if (!this.small) { this.small = this.scene_.clone(); this.small.setSize(4, 4); (this.small as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true; }
+    renderer.setRenderTarget(this.small); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(before); }
+  }
+  private small: THREE.WebGLRenderTarget | null = null;
+  /** After the last `dry`. */
+  dried() { this.small?.dispose(); this.small?.depthTexture?.dispose(); this.small = null; }
+
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
     const { renderer } = this;
     if (this.direct) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }

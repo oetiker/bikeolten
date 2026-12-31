@@ -49,7 +49,7 @@ import { Post } from './post';
 import { note } from './roofs';
 import { SEASONS, current, onSeason, setSeason, type Season } from './season';
 import { HOURS, Sky, type Hour } from './sky';
-import { inSlices } from './slices';
+import { breath, inSlices } from './slices';
 import { Snow, less } from './snow';
 import { mastLights } from './portals';
 import { Stands } from './stands';
@@ -66,6 +66,7 @@ import { matter } from './matter';
 import { Ui } from './ui';
 import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
+import { compiled, warming } from './warm';
 import { Ways } from './ways';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -288,7 +289,8 @@ async function main() {
   };
 
   const quiet = () => sound.update(0, 0, false, Infinity);
-  const frame = (dt: number) => {
+  /** Everything a picture shows, moved on by `dt` seconds, but for the picture itself. */
+  const advance = (dt: number) => {
     headset?.poll(dt); // first, as it may let the game wait
     t += dt; edge -= dt; bumped -= dt;
     const open = document.querySelector('dialog[open]') !== null || headset?.paused === true;
@@ -336,13 +338,14 @@ async function main() {
     contact.update(bike, world, me.riding || Math.hypot(bike.position.x - me.position.x, bike.position.z - me.position.z) < 90); soles.update(walker, world, !me.riding && !firstPerson && jet.height < 1); sound.thrust(playing && !open ? jet.thrust : 0); stands.update(dt, me.position.x, me.position.z); parking.update(camera); fine?.update(me.position.x, me.position.z); snow.update(dt, camera.position, playing && me.riding ? bike : null);
     if (headset?.paused) quiet(); else sound.update(dt, Math.abs(me.speed), playing && me.riding && !bike.pedalling && !bike.airborne, life.trainDistance);
     ui.update(dt, me.position, me.heading, me.speed, camera, me.riding ? null : bike.position);
-    if (headset?.on) headset.draw(camera); else post.render(scene, camera);
   };
+  const draw = () => { if (headset?.on) headset.draw(camera); else post.render(scene, camera); };
+  const frame = (dt: number) => { advance(dt); draw(); };
 
   bar.style.width = '90%'; step('shaders');
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
-  renderer.setRenderTarget(post.target);
-  await Promise.all([renderer.compileAsync(scene, camera), post.compile()]);
+  // While the graphics card is at the shaders, the streets are peopled.
+  await Promise.all([compiled(renderer, scene, camera, post.target, life.filling(me.position.x, me.position.z, me.position.y)), post.compile()]);
   // The night of a show is not the hour that somebody chose.
     const switches: Switches = { get hour() { return show?.own ?? hour; }, set hour(h) { hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
   const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
@@ -352,7 +355,8 @@ async function main() {
     headset = vrNew ? new (await import('./vr/mode')).HeadsetMode(game, camera.far) : new (await import('./headset')).Headset(game, camera.far);
     await headset.prepare(camera);
   }
-  step('first picture'); frame(0); // uploads geometry and textures while the start button still waits
+  // Geometry and textures go to the graphics card while the start button still waits. First everything finds its place: people and cyclists learn from the drawing where the eye is.
+  step('first picture'); advance(0); await breath(); await inSlices(warming(renderer, scene, camera, () => post.dry(scene, camera))); post.dried(); draw();
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
   const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Veloständer', stands.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };

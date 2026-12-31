@@ -165,11 +165,13 @@ export class Cyclists {
     }
   }
 
-  /** Everybody around a place at once, for the start and after a jump. */
-  fill(at: Spot, walkers: Spot[]) {
+  /** Everybody around a place, for the start and after a jump, with a break after each of them. */
+  *filling(at: Spot, walkers: Spot[]): Generator<void> {
     const { me } = this; me.x = at.x; me.z = at.z; me.y = at.y ?? me.y; for (const c of this.riding) this.leave(c); for (const g of this.stops) this.lift(g);
     this.stock.look(at.x, at.z, 0, true); this.places.look(at.x, at.z, 0, true); const want = this.stock.room(this.riding.length, this.part);
-    for (let i = 0; i < want; i++) this.enter(this.riding[i], 14, 80); for (let i = 0; i < 90; i++) { const g = this.stops.find(g => g.seg < 0); if (g) this.rest(g, 14, walkers); }
+    yield;
+    for (let i = 0; i < want; i++) { this.enter(this.riding[i], 14, 80); yield; }
+    for (let i = 0; i < 90; i++) { const g = this.stops.find(g => g.seg < 0); if (!g) break; this.rest(g, 14, walkers); if (i % 10 === 9) yield; }
   }
   private lift(g: Stop) { g.x = g.z = 1e4; g.seg = -1; for (const c of g.all) c.x = c.z = c.still!.x = c.still!.z = 1e4; }
 
