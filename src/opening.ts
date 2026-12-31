@@ -66,8 +66,14 @@ export class Opening {
       for (const f of [() => this.table?.dispose(), there]) try { f(); } catch (e) { console.error(e); fault(String(e)); }
       this.table = null;
     };
-    if (this.shown && !this.failed) try { const cloud = new Cloud(); this.rest = this.table!.dive(to, (much, near) => { cloud.set(much, near); if (!much) cloud.gone(); }, () => this.arrive?.()); } catch (e) { this.fail(e); }
-    if (!this.rest) this.arrive?.();
+    let cloud: Cloud | null = null;
+    if (this.shown && !this.failed) try {
+      // The browser paints the puffs when they are to be seen for the first time, which holds up a picture or two. So they are there from the beginning, too thin for any
+      // eye: now the camera hardly moves yet, and earlier they would only take memory from the town. They stay until the game is there and the cloud is gone.
+      const thin = 0.01, layer = cloud = new Cloud(); layer.set(thin, 1);
+      this.rest = this.table!.dive(to, (much, near) => { if (this.arrive) layer.set(Math.max(much, thin), near); else if (much) layer.set(much, near); else layer.gone(); }, () => this.arrive?.());
+    } catch (e) { this.fail(e); }
+    if (!this.rest) { (cloud as Cloud | null)?.gone(); this.arrive?.(); }
   }
 
   /** Whoever cannot wait is in the town at once: no table, no cloud, and the camera of the game as it always is. Before `leave` it does nothing. */
