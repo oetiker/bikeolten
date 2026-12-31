@@ -69,7 +69,7 @@ export async function press(c, what, wanted) {
       await by.touch(); await by.touch(); await c.sleep(50); const on = await now(); check(!on.intro && on.text === 'Losfahren', `${name}: a press begins at once`, on.text); await glided(name); once(name, await now()); errors(name);
     },
     async gold(name) {
-      const names = await ask(async () => { while (!window.velo) await new Promise(f => setTimeout(f, 100)); return velo.world.data.finds.map(f => f[0]); }).catch(() => null) ?? (await open(), await arrived(), await ask(() => velo.world.data.finds.map(f => f[0])));
+      await open(); await arrived(); const names = await ask(() => velo.world.data.finds.map(f => f[0]));
       await ask(l => localStorage.setItem('velo-olten-funde', JSON.stringify(l)), names); await open(); await early(); await by.mouse(); await rides(); await c.sleep(300); const s = await now(), all = s.toasts.filter(t => /goldenen Tannen/.test(t[1]));
       check(all.length === 1 && all[0][0] >= s.changed && s.changed > 0, `${name}: the bike of whoever has found all is told of after the arrival, once`, s.toasts); check(await ask(() => velo.gold.value === 1 && localStorage.getItem('velo-olten-gold') === '1'), `${name}: it is golden`); await settled(); dived(name, await now()); errors(name);
       await ask(() => { localStorage.removeItem('velo-olten-funde'); localStorage.removeItem('velo-olten-gold'); });
