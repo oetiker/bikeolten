@@ -29,7 +29,7 @@ Start a server of its own on port 5640 and leave it running. `--configLoader nat
     node tools/headset/board.mjs          # the small board: texts, notes, lessons, stuck; pictures board-*.jpg; last line: ALL OK
     node tools/headset/map.mjs            # the map that B opens: ways, jump, drag and zoom, what is kept and given back, times of drawing; pictures map-*.jpg, map-sheet-*.jpg as sharp as in the headset; three browsers side by side, half a minute; last line: ALL OK. map.mjs jump hand: only these parts
     node tools/headset/menu.mjs           # the settings, worked by ray: every cell, ways in and out, what is remembered; pictures menu-*.jpg; three browsers side by side, under a minute; last line: ALL OK. menu.mjs ways: only this part
-    node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; pictures pace-*.jpg; last line: ALL OK
+    node tools/headset/pace.mjs           # the level finds itself, the way out of the menu, the show of the last fir; what is kept of the level, and a lost picture (WEBGL_lose_context); pictures pace-*; 2 minutes, so LIMIT=280; last line: ALL OK. pace.mjs lost: only this part, the rest is `level`
     node tools/headset/detect.mjs         # who is offered the glasses; prints what the page shows, to be read
     node tools/headset/normal.mjs base    # the game without headset, before a change
     node tools/headset/normal.mjs new     # after it: compares with base; new slices.ts /map.webp: requests that contain one of these may differ

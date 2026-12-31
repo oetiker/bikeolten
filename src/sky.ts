@@ -56,6 +56,8 @@ export class Sky {
   night = 0;
   /** Light that the ground throws back, and how often `set` was called: for src/finale.ts, which fades from one hour to another. */
   readonly floor = { value: new THREE.Color() }; turns = 0;
+  /** An hour is being set that changes nothing at once, as the show of the last fir does on its slow way into the night and back. */
+  gently = false;
   private dome: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private pmrem: THREE.PMREMGenerator; private mirrored?: THREE.WebGLRenderTarget;
 

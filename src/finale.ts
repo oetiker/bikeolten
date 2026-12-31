@@ -62,6 +62,8 @@ export class Show {
   private turned = false; private over = false;
   /** The hour that comes back after the show, null when there is none to come back to. */
   get own() { return this.before; }
+  /** Somebody chooses an hour, be it the night that is there already: it stays after the show. */
+  choose() { this.before = null; this.way = 0; }
 
   constructor(private stage: Stage, private big: boolean) {
     const { scene, camera, renderer, sound, sky } = stage;
@@ -118,7 +120,9 @@ export class Show {
     glows.forEach((g, i) => { g.emissiveIntensity = v[7 + i]; }); lamps.forEach((l, i) => { l.intensity = v[7 + glows.length + i]; });
     sky.sun.intensity = of.numbers[of.numbers.length - 1] * much; const d = light.skyDir.value.copy(of.sun); if (sun) { d.y *= 1 - 0.7 * smoothstep(n, 0, 0.62); d.normalize(); } sky.sun.position.copy(d);
   }
-  private turn(hour: Hour, way: number) { this.from = this.air(); this.stage.hour(hour); this.to = this.air(); this.seen = this.stage.sky.turns; this.way = way; this.far = this.probe = 0; this.mix(0); }
+  /** Sets an hour whose light is there already, or comes slowly: nobody has to hide a jump. */
+  private gently(hour: Hour) { const { sky } = this.stage; sky.gently = true; try { this.stage.hour(hour); } finally { sky.gently = false; } }
+  private turn(hour: Hour, way: number) { this.from = this.air(); this.gently(hour); this.to = this.air(); this.seen = this.stage.sky.turns; this.way = way; this.far = this.probe = 0; this.mix(0); }
   private sky(dt: number) {
     const { stage } = this, { sky } = stage;
     if (sky.turns !== this.seen) { // somebody else has set it: another hour is a choice that stays; mist, season and snow go on into the night
@@ -129,7 +133,7 @@ export class Show {
     this.far = Math.min(1, this.far + dt / (this.way > 0 ? 6 : 7)); const k = this.far * this.far * (3 - 2 * this.far); this.mix(k);
     // What mirrors in metal and water is a picture of the sky, made anew a few times on the way.
     if ((this.probe -= dt) <= 0 || this.far >= 1) { this.probe = 0.6; sky.mirror(); }
-    if (this.far >= 1) { if (this.way < 0) this.before = null; this.way = 0; stage.hour(stage.hour()); this.seen = sky.turns; this.to = this.air(); }
+    if (this.far >= 1) { if (this.way < 0) this.before = null; this.way = 0; this.gently(stage.hour()); this.seen = sky.turns; this.to = this.air(); }
   }
 
   // ---- Where the rockets rise.
@@ -213,7 +217,7 @@ export class Show {
   end() {
     if (this.over) return; this.over = true; document.removeEventListener('visibilitychange', this.rest);
     this.sparks?.end(); this.sparks = null; light.showHue.value.setRGB(0, 0, 0); this.peal?.end(); this.peal = null;
-    if (this.before) { this.way = 0; this.stage.hour(this.before); this.before = null; } else this.stage.hour(this.stage.hour());
+    if (this.before) { this.way = 0; this.stage.hour(this.before); this.before = null; } else this.gently(this.stage.hour());
     if (this.big) matter.gold.value = 1;
   }
 }
