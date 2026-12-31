@@ -73,7 +73,7 @@ import { Ways } from './ways';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** In how many pieces the parts of the start come, about; only for what is shown of it (src/progress.ts). */
-const PIECES = { layers: 1000, fronts: 100, shaders: 100, picture: 300 };
+const PIECES = { layers: 480, fronts: 3520, shaders: 80, picture: 180, tiles: 12 };
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
 
 async function main() {
@@ -180,7 +180,7 @@ async function main() {
     away = true; document.body.classList.add('away'); ui.toast('Die Gegend wird nachgeladen', 'Einen Moment, bitte.', 8);
     void tiles.visit(x, z).then(there => { if (there) { place(x, z, y); ui.hush(); note?.(); } else ui.toast('Dieser Ort lädt nicht', 'Bitte später nochmals versuchen.', 4); }).finally(() => { away = false; document.body.classList.remove('away'); });
   };
-  step('tiles'); { const show = setInterval(() => reach('tiles', Math.min(1, tiles.count / 14)), 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
+  step('tiles'); { const show = setInterval(() => reach('tiles', tiles.count / PIECES.tiles), 200); await tiles.visit(first.x, first.z, 60, true); clearInterval(show); }
   if (!tiles.around(first.x, first.z)) await tiles.visit(first.x, first.z, 30);
   place(first.x, first.z);
   if (!params.has('x')) { const toBridge = Math.atan2(-60 - me.position.x, -230 - me.position.z); if (Math.cos(toBridge - me.heading) < 0) me.heading += Math.PI; }
