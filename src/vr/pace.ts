@@ -21,9 +21,13 @@ export class Pace {
   private picture: Picture | null = null;
 
   private top: number;
+  /** The highest level whose shaders are there. It may be raised at any time. */
+  limit: number;
+  /** One level more would hold, only its shaders are not there: something for the next start. Over with the next change. */
+  more: boolean;
 
-  /** `top`: never beyond this level, whatever the aim allows. */
-  constructor(level: number, top = Infinity) { this.level = level; this.top = top; }
+  /** `top`: never beyond this level, whatever the aim allows. Whoever comes with a level above `limit` keeps the claim to more. */
+  constructor(level: number, top = Infinity, limit = Infinity) { this.level = Math.min(level, limit); this.more = level > limit; this.top = top; this.limit = limit; }
 
   /**
    * Every picture, `real` seconds after the one before; true when another second is full. What is not riding, a game that waits or fetches a part of the town and a gap without pictures,
@@ -39,7 +43,7 @@ export class Pace {
   second(rate: number, picture: Picture): number {
     const { low, high } = AIMS[picture], most = Math.min(AIMS[picture].most, this.top);
     this.time++;
-    if (picture !== this.picture) { this.picture = picture; this.barred = []; this.bad = this.good = 0; } // another aim: what failed may hold now
+    if (picture !== this.picture) { if (this.picture) this.more = false; this.picture = picture; this.barred = []; this.bad = this.good = 0; } // another aim: what failed may hold now
     if (this.level > most) return this.change(most, -Infinity);
     if (this.wait > 0) { this.wait--; return this.level; }
     this.bad = rate < low ? this.bad + 1 : 0; this.good = rate >= high ? this.good + 1 : 0;
@@ -47,12 +51,12 @@ export class Pace {
       if (this.time - this.since <= TRIAL) this.barred[this.level] = this.time + BAR;
       return this.change(this.level - 1, -Infinity);
     }
-    if (this.good >= GOOD && this.level < most && !(this.barred[this.level + 1] > this.time)) return this.change(this.level + 1, this.time);
+    if (this.good >= GOOD && this.level < most && !(this.barred[this.level + 1] > this.time)) { if (this.level < this.limit) return this.change(this.level + 1, this.time); this.more = true; }
     return this.level;
   }
 
   private change(level: number, since: number) {
-    this.level = level; this.since = since; this.wait = SETTLE; this.bad = this.good = 0;
+    this.level = level; this.since = since; this.wait = SETTLE; this.bad = this.good = 0; this.more = false;
     return level;
   }
 }

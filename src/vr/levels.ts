@@ -29,6 +29,8 @@ const LEVELS: Level[] = [
   { sight: 0, near: 450, drop: 540, thrift: 1.1, far: 1.6, shadow: 220, lamps: true, rich: 1, foveation: 0.33, soil: 0, parts: 1.3, folk: 1, crows: true },
 ];
 export const MOST = LEVELS.length;
+/** Whether a level, from 0, needs the shaders with shadows and street lights. */
+export const rich = (level: number) => LEVELS[level].lamps;
 /** Layers of three.js that nothing else uses, for the picture in `casters`. */
 const LIGHTS = 30, CASTERS = 31;
 
@@ -47,9 +49,15 @@ export class Levels {
   /** The fog as the sky has it, and what a level changes, as it was before. */
   private fog = { density: 0, color: new THREE.Color() }; private before: { near: number; drop: number; thrift: number; rich: number } | null = null;
   private crowd = { cars: 1, people: 1 }; private wrapped = new WeakSet<THREE.Object3D>();
+  /** The sets of shaders that are there: with shadows and street lights, and without. */
+  readonly built = { rich: false, plain: false };
+  private own: { shade: number; glow: THREE.Color[] };
 
   /** `head`: the camera around both eyes. */
-  constructor(private game: Game, private head: THREE.PerspectiveCamera) { this.note(); }
+  constructor(private game: Game, private head: THREE.PerspectiveCamera) { this.note(); this.own = { shade: game.sky.sun.shadow.intensity, glow: game.lamps.map(l => l.color.clone()) }; }
+
+  /** The highest level that can be shown with the shaders that are there, from 0. A plainer one always can, see `lights`. */
+  get limit() { return this.built.rich ? MOST - 1 : LEVELS.findIndex(l => l.lamps) - 1; }
 
   /** From 0; below that the game is as it always is. */
   get now() { return this.at; }
@@ -86,11 +94,21 @@ export class Levels {
     game.sky['dome'].scale.setScalar(1); game.bike['trunk'].visible = true; for (const o of game.folk) o.visible = true; game.life.share(1, 1); this.walls(true);
   }
 
-  lights(on: boolean) { this.game.sky.sun.castShadow = on; for (const l of this.game.lamps) l.visible = on; }
+  /** Whether shadows and street lights are counted among the lights, which decides about the shaders. */
+  get counted() { return this.game.sky.sun.castShadow; }
+  count(on: boolean) { this.game.sky.sun.castShadow = on; for (const l of this.game.lamps) l.visible = on; }
+  /**
+   * Shadows and street lights as a level or the page wants them, as far as there are shaders. While the plain set is missing they stay counted, but no shadow is drawn or seen, and the lamps are black:
+   * main.ts sets how strongly they shine, not their colour.
+   */
+  lights(on: boolean) {
+    const { built: { rich, plain }, own, game: { sky: { sun }, lamps, renderer } } = this, dark = !on && !plain; this.count(on ? rich : !plain);
+    renderer.shadowMap.autoUpdate = !dark; sun.shadow.intensity = dark ? 0 : own.shade; lamps.forEach((l, i) => { if (dark) l.color.setScalar(0); else l.color.copy(own.glow[i]); });
+  }
   /**
    * The shaders with which shadows are drawn: three.js makes them only while it draws. So one tiny triangle of every kind that casts a shadow is drawn into the shadow maps, under a picture of one pixel
    * that shows nothing. Twice: the shadows of a picture are drawn with the lights of the picture before, and so the first after a change of level takes other shaders than the rest.
-   * Called right after the shaders without shadow, with the lights on again.
+   * Called with the lights counted. Where there are plain levels, right after something was compiled for one of those.
    */
   casters() {
     const { renderer, scene, sky: { sun: { shadow } } } = this.game, stage = new THREE.Group(), lights: THREE.Object3D[] = [], twins = new Map<string, THREE.Mesh>();

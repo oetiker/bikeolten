@@ -23,6 +23,8 @@ export interface Mode {
   draw(camera: THREE.PerspectiveCamera): void;
   /** After every picture, with the real time since the one before. True: the game leaves its own quality as it is. */
   tick(real: number): boolean;
+  /** Before the first shaders: chooses which ones the page and the start of the headset need. */
+  dress?(): Promise<void>;
   /** Before the first picture. */
   prepare(camera: THREE.PerspectiveCamera): Promise<void>;
   /** The game is ready: from now on somebody may start the headset, if `prepare` has found that it can. Before that half of the scene is hidden. */

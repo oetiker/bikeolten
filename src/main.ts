@@ -376,17 +376,16 @@ async function main() {
 
   await surfaces; step('shaders'); reach('shaders');
   const fine = device.kind !== 'phone' ? null : new FineParts(scene, trimbach.group); fine?.pack(me.position.x, me.position.z);
-  // While the graphics card is at the shaders, the streets are peopled.
-  await Promise.all([compiled(renderer, scene, camera, post.target, counted(life.filling(me.position.x, me.position.z, me.position.y), PIECES.shaders, s => reach('shaders', s))), post.compile()]);
   // The night of a show is not the hour that somebody chose.
     const switches: Switches = { get hour() { return show?.own ?? hour; }, set hour(h) { show?.choose(); hour = h; mood(); }, get mist() { return mist; }, set mist(on) { mist = on; mood(); }, get muted() { return sound.muted; }, set muted(off) { sound.muted = off; } };
   const game: Game = { renderer, scene, bike, sky, ground, nature, life, lamps, snow: snow.group, buildings: buildings.group, fronts: device.fronts ? buildings.group.children.find(o => o.children.length > 100) : undefined, extras: [gardens.group], folk: [crows.group], start: () => { const was = firstPerson; table.end(); begin(); flight = 0; me['halt'] = 0; if (!was) actions.view(); return () => { firstPerson = was; me.firstPerson(was); eyes.leave(bike); snap = true; }; },
     switches, road: actions.road, bell: actions.bell, quiet, street: () => world.street(me.position.x, me.position.z, me.position.y), firs: () => ui.firs, notes: f => { ui.onToast = f; },
     map: { box: [world.minX, world.minZ, world.maxX, world.maxZ], draw: (g, v) => ui.drawMap(g, v, me.position), show: done => ui.atlas.show(done), hide: () => ui.atlas.hide(), jump } };
-  if (vr) {
-    headset = door ? new (await import('./vr/mode')).HeadsetMode(game, camera.far, door) : new (await import('./headset')).Headset(game, camera.far);
-    await headset.prepare(camera);
-  }
+  // Before the shaders, because the headset knows which ones are needed first.
+  if (door) { headset = new (await import('./vr/mode')).HeadsetMode(game, camera.far, door); await headset.dress?.(); }
+  // While the graphics card is at the shaders, the streets are peopled.
+  await Promise.all([compiled(renderer, scene, camera, post.target, counted(life.filling(me.position.x, me.position.z, me.position.y), PIECES.shaders, s => reach('shaders', s))), post.compile()]);
+  if (vr) { headset ??= new (await import('./headset')).Headset(game, camera.far); await headset.prepare(camera); }
   // Geometry and textures go to the graphics card while the start button still waits. First everything finds its place: people and cyclists learn from the drawing where the eye is.
   step('first picture'); reach('first picture'); ground.far.settle(); advance(0); await breath(); await inSlices(counted(warming(renderer, scene, camera, () => post.dry(scene, camera)), PIECES.picture, s => reach('first picture', s))); post.dried(); draw(); table.cover();
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.

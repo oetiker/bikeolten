@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { fault } from './device';
-import { REST, inSlices, type Break } from './slices';
+import { REST, breath, inSlices, type Break } from './slices';
 
 type Drawn = THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
 type Program = { isReady(): boolean; getUniforms(): { map: Record<string, unknown> } };
@@ -62,37 +62,66 @@ export const linked = (renderer: THREE.WebGLRenderer, work: Promise<unknown>): P
   work.then(() => { waiting.delete(done); done(); }, (e: unknown) => { waiting.delete(done); fail(e as Error); });
 });
 
+/** Some objects whose shaders are begun in one go: as they stand in the scene, or with the materials of their shadows. */
+interface Portion { few: Drawn[]; shadow: boolean }
 /**
- * Compiles part by part: starts a few materials, breaks, waits for all of them at the end. `meanwhile` is work that needs no shader: it begins once all have been started and fills the wait.
- * The shaders of the shadows come along. `compile` of three.js leaves them out, and they would be made at the first picture, one after the other, while the page stands still.
+ * Everything in the scene that needs shaders, one object of each kind, in portions of `many`, and how to begin one of them. The shaders of the shadows come along if a light casts any: `compile` of
+ * three.js leaves them out, and they would be made at the first picture, one after the other, while the page stands still. Kinds in `seen` are left out, new ones are noted there.
  */
-export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, meanwhile?: Generator<Break>): Promise<void> {
-  const kinds = new Map<string, Drawn>(), shadows = new Map<string, Drawn>(), looks = new Map<string, THREE.Material>(), own: THREE.Material[] = [];
-  scene.traverse(o => { if (drawn(o) && o.material) { const k = kind(o); if (!kinds.has(k)) kinds.set(k, o); } });
-  if (renderer.shadowMap.enabled) scene.traverseVisible(o => {
+function portions(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, many = 4, seen = new Set<string>()) {
+  const kinds: Drawn[] = [], shadows: Drawn[] = [], looks = new Map<Drawn, THREE.Material>(), own: THREE.Material[] = []; let casts = false;
+  const fresh = (key: string) => !seen.has(key) && !!seen.add(key);
+  scene.traverse(o => { if (drawn(o) && o.material && fresh(kind(o))) kinds.push(o); });
+  scene.traverseVisible(o => { if ((o as THREE.Light).isLight && o.castShadow) casts = true; });
+  if (renderer.shadowMap.enabled && casts) scene.traverseVisible(o => {
     if (!(o as THREE.Mesh).isMesh || !o.castShadow) return; const { customDepthMaterial, material } = o as THREE.Mesh;
     for (const m of [material].flat()) {
-      const d = shade(m, customDepthMaterial), { side, map, alphaMap, alphaTest } = d, k = kind(o as THREE.Mesh, []) + [customDepthMaterial?.uuid, side, map?.uuid, alphaMap?.uuid, alphaTest > 0]; if (shadows.has(k)) continue;
-      shadows.set(k, dressed(o as THREE.Mesh, d)); if (customDepthMaterial) looks.set(k, m); else own.push(d);
+      const d = shade(m, customDepthMaterial), { side, map, alphaMap, alphaTest } = d; if (!fresh('shadow ' + kind(o as THREE.Mesh, []) + [customDepthMaterial?.uuid, side, map?.uuid, alphaMap?.uuid, alphaTest > 0])) continue;
+      const s = dressed(o as THREE.Mesh, d); shadows.push(s); if (customDepthMaterial) looks.set(s, m); else own.push(d);
     }
   });
+  const list: Portion[] = []; for (let i = 0; i < kinds.length; i += many) list.push({ few: kinds.slice(i, i + many), shadow: false });
+  // One by one: a material of the game's own may serve things of two looks, and has to have the right one just then.
+  for (const s of shadows) list.push({ few: [s], shadow: true });
   // The shaders of a shadow know neither fog nor the colours of the screen: a target of its own, never drawn into.
   const map = new THREE.WebGLRenderTarget(1, 1);
-  const start = (few: Drawn[], to: THREE.WebGLRenderTarget | null, shadow = false) => {
+  const begin = ({ few, shadow }: Portion) => {
+    for (const o of few) { const m = looks.get(o); if (m) shade(m, o.material as THREE.Material); }
     const before = renderer.getRenderTarget(), { fog } = scene; if (shadow) scene.fog = null;
-    try { renderer.setRenderTarget(to); renderer.compile(new Few(few), camera, scene); } finally { scene.fog = fog; renderer.setRenderTarget(before); }
+    try { renderer.setRenderTarget(shadow ? map : target); renderer.compile(new Few(few), camera, scene); } finally { scene.fog = fog; renderer.setRenderTarget(before); }
   };
-  function* starting(): Generator<Break> {
-    const all = [...kinds.values()]; for (let i = 0; i < all.length; i += 4) { start(all.slice(i, i + 4), target); yield; }
-    // One by one: a material of the game's own may serve things of two looks, and has to have the right one just then.
-    for (const [k, o] of shadows) { const m = looks.get(k); if (m) shade(m, o.material as THREE.Material); start([o], map, true); yield; }
-  }
-  await inSlices(starting()); if (meanwhile) await inSlices(meanwhile);
-  // Not material by material: one that is used in two ways knows only the last of its programs.
-  // And all of them before anybody uses the first: a question about one waits until the browser has done with every other, 2 s where they are new, and the page stands still.
+  return { list, begin, release: () => { for (const m of own) m.dispose(); map.dispose(); } };
+}
+/** Waits until these are ready, all of them before anybody uses the first: a question about one waits until the browser has done with every other, 2 s where they are new, and the page stands still. */
+async function readied(renderer: THREE.WebGLRenderer, list: Program[]) {
   const lost = () => renderer.getContext().isContextLost(), here = () => { /* `silent` is asked below */ }; waiting.add(here); watch(renderer);
-  try { await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!silent && !p.isReady() && !lost()) yield REST; }()); } finally { waiting.delete(here); }
-  release.set(renderer, () => { for (const m of own) m.dispose(); map.dispose(); });
+  try { await inSlices(function* (): Generator<Break> { for (const p of list) while (!silent && !p.isReady() && !lost()) yield REST; }()); } finally { waiting.delete(here); }
+}
+
+/** Compiles part by part: starts a few materials, breaks, waits for all of them at the end. `meanwhile` is work that needs no shader: it begins once all have been started and fills the wait. */
+export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, meanwhile?: Generator<Break>): Promise<void> {
+  const { list, begin, release: done } = portions(renderer, scene, camera, target);
+  await inSlices(function* (): Generator<Break> { for (const p of list) { begin(p); yield; } }()); if (meanwhile) await inSlices(meanwhile);
+  // Not material by material: one that is used in two ways knows only the last of its programs.
+  await readied(renderer, programs(renderer)); release.set(renderer, done);
+}
+/**
+ * Shaders for another state of the scene, on a page that is in use: a few are begun, and only when they are ready the next. `as` puts the scene into that state while it does something, and back.
+ * `free` is asked before each step and may take its time; false: enough. True if everything has its shaders; then `last` was called, with the materials of the shadows still there.
+ */
+export async function trickled(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, as: <T>(work: () => T) => T, free: () => Promise<boolean>, last: () => void): Promise<boolean> {
+  const seen = new Set<string>(), done: (() => void)[] = [];
+  try {
+    for (;;) { // until nothing new has come meanwhile
+      if (!await free()) return false; const { list, begin, release } = as(() => portions(renderer, scene, camera, null, 2, seen)); done.push(release); if (!list.length) { last(); return true; }
+      for (const p of list) {
+        if (!await free()) return false; const before = new Set(programs(renderer)); as(() => begin(p));
+        // Begun once more as the page has it, where nothing is new: otherwise its next picture would wait for these shaders, and draw its shadows with the wrong number of lights.
+        const fresh = programs(renderer).filter(q => !before.has(q)); begin(p.shadow ? { few: [], shadow: true } : p); if (!fresh.length) { await breath(); continue; }
+        await readied(renderer, fresh); if (!await free()) return false; for (const q of fresh) q.getUniforms(); // as in `warming`
+      }
+    }
+  } finally { for (const f of done) f(); }
 }
 /** The materials of the shadows hold their programs until three.js has taken them for its own, which is after the first picture. */
 const release = new WeakMap<THREE.WebGLRenderer, () => void>();
