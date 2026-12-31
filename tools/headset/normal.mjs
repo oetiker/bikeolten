@@ -1,5 +1,6 @@
 // The normal game from three fixed cameras, driven by hand so that two versions show the same moment. Usage: normal.mjs base | new [part of an address …]
 // `base` stores pictures, numbers, requests and the commit of the game; `new` does the same, says what differs from `base` and exits with 1 if anything does. Requests that contain one of the parts may differ: they are printed as `allowed`.
+// `frame` counts what was drawn since the page began: the start draws its first picture in pieces, and nothing in the game reads the number.
 import { execFileSync } from 'node:child_process'; import { existsSync, readFileSync, writeFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import { BASE, OUT, chrome } from './chrome.mjs';
 // Share of differing pixels that still counts as the same picture. The same code against itself gave 0, once 0.00001.
 const LIMIT_SHARE = 0.0001;
@@ -28,7 +29,7 @@ if (name === 'new') {
   console.log('requests only in base:', gone); console.log('requests only in new:', added);
   differs = gone.length + added.length + c.seen.errors.length > 0;
   for (const n of Object.keys(info)) {
-    const changed = Object.keys(info[n]).filter(k => info[n][k] !== base.info[n][k]).map(k => `${k} ${base.info[n][k]} -> ${info[n][k]}`);
+    const changed = Object.keys(info[n]).filter(k => k !== 'frame' && info[n][k] !== base.info[n][k]).map(k => `${k} ${base.info[n][k]} -> ${info[n][k]}`);
     const [a, b] = ['base', 'new'].map(v => 'data:image/jpeg;base64,' + readFileSync(`${OUT}shots/normal-${v}-${n}.jpg`, 'base64'));
     // Share of the pixels of which one colour differs by more than 8 of 255.
     const share = await c.run(async (a, b) => { const [x, y] = await Promise.all([a, b].map(async src => { const i = new Image(); i.src = src; await i.decode(); const o = new OffscreenCanvas(i.width, i.height).getContext('2d'); o.drawImage(i, 0, 0); return o.getImageData(0, 0, i.width, i.height); })); if (x.width !== y.width || x.height !== y.height) return 1; let n = 0; for (let k = 0; k < x.data.length; k += 4) if ([0, 1, 2].some(j => Math.abs(x.data[k + j] - y.data[k + j]) > 8)) n++; return n / (x.width * x.height); }, a, b);
