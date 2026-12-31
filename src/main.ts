@@ -227,7 +227,7 @@ async function main() {
     if (import.meta.env.DEV && code === 'KeyI') { const link = `${location.origin}/?x=${me.position.x.toFixed(1)}&z=${me.position.z.toFixed(1)}&h=${me.heading.toFixed(2)}`; void navigator.clipboard?.writeText(link).catch(() => {}); ui.toast('Ort kopiert', link, 8); }
   };
   const begin = () => {
-    if (playing) return;
+    if (playing || dead) return; // no ride on a lost picture, however the dialog about it was closed
     playing = true; step('ride'); page.over(); input.begin(); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (!ui.open() && !golden()) { win(); matter.gold.value = 1; ui.toast('Alle goldenen Tannen gefunden', 'Dafür ist dein Velo jetzt golden, für immer.', 7); }

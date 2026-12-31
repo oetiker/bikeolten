@@ -35,15 +35,31 @@ class Few extends THREE.Object3D {
   override traverseVisible() { /* no lights here */ }
 }
 
-/** Seconds that anybody waits for shaders. Some drivers never say that one is ready, and the game would never come; asked for a picture they draw it all the same, only the page stands still meanwhile. */
+/** Seconds without a word about any shader after which nobody waits any more. Some drivers never say that one is ready, and the game would never come; asked for a picture they draw it all the same, only the page stands still meanwhile. */
 const PATIENCE = 20;
-/** Nobody has said anything for that long: from then on nobody waits. */
+/** So it is with this driver. */
 let silent = false;
-const hush = () => { if (silent) return; silent = true; fault(`shaders: no answer in ${PATIENCE} s`); };
+/** What lets go of everybody who waits. */
+const waiting = new Set<() => void>();
+const reported = new WeakSet<Program>(); let watched = false;
+/**
+ * Looks after the shaders for as long as anybody waits. Only silence counts: a slow graphics card may take minutes, as long as one shader after the other is ready. Nor does the time count in which nobody
+ * sees the page, when the browser may put the work off, or in which the page itself stood still.
+ */
+function watch(renderer: THREE.WebGLRenderer) {
+  if (watched) return; watched = true; let quiet = 0, last = performance.now();
+  const look = () => {
+    if (!waiting.size) { watched = false; return; }
+    const now = performance.now(); let news = document.hidden; for (const p of programs(renderer)) if (!reported.has(p) && p.isReady()) { reported.add(p); news = true; }
+    quiet = news ? 0 : quiet + Math.min(now - last, 1000); last = now; if (quiet < PATIENCE * 1000) { setTimeout(look, 250); return; }
+    silent = true; watched = false; fault(`shaders: no answer in ${PATIENCE} s`); for (const go of [...waiting]) go(); waiting.clear();
+  };
+  look();
+}
 /** Waits for `compileAsync` of three.js, which has no limit of its own. */
-export const linked = (work: Promise<unknown>): Promise<void> => new Promise((done, fail) => {
-  if (silent) { done(); return; } const timer = setTimeout(() => { hush(); done(); }, PATIENCE * 1000);
-  work.then(() => { clearTimeout(timer); done(); }, (e: unknown) => { clearTimeout(timer); fail(e as Error); });
+export const linked = (renderer: THREE.WebGLRenderer, work: Promise<unknown>): Promise<void> => new Promise((done, fail) => {
+  if (silent) { done(); return; } waiting.add(done); watch(renderer);
+  work.then(() => { waiting.delete(done); done(); }, (e: unknown) => { waiting.delete(done); fail(e as Error); });
 });
 
 /**
@@ -74,8 +90,8 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   await inSlices(starting()); if (meanwhile) await inSlices(meanwhile);
   // Not material by material: one that is used in two ways knows only the last of its programs.
   // And all of them before anybody uses the first: a question about one waits until the browser has done with every other, 2 s where they are new, and the page stands still.
-  const lost = () => renderer.getContext().isContextLost(), end = performance.now() + PATIENCE * 1000;
-  await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!silent && !p.isReady() && !lost()) { if (performance.now() > end) hush(); yield REST; } }());
+  const lost = () => renderer.getContext().isContextLost(), here = () => { /* `silent` is asked below */ }; waiting.add(here); watch(renderer);
+  try { await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!silent && !p.isReady() && !lost()) yield REST; }()); } finally { waiting.delete(here); }
   release.set(renderer, () => { for (const m of own) m.dispose(); map.dispose(); });
 }
 /** The materials of the shadows hold their programs until three.js has taken them for its own, which is after the first picture. */

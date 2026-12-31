@@ -75,8 +75,15 @@ export async function fail(c, wanted) {
     // The browser never says that a shader is ready, as some drivers do: after a while the game asks no longer.
     ...[['', ''], [' for the headset', '&vr&level=2']].map(([more, query]) => ['links never report' + more, async name => {
       await open(`{ const { prototype: P } = WebGL2RenderingContext, own = P.getProgramParameter; P.getProgramParameter = function (p, what) { return what === 0x91B1 ? false : own.call(this, p, what); }; }` + (query ? readFileSync(new URL('../headset/stand-in.js', import.meta.url), 'utf8') : ''), 'wide', query);
-      check(await press(40), `${name}: the button comes`); const s = await rides(name); check(s.ready > 19000 && s.ready < 32000, `${name}: ready after ${(s.ready / 1000).toFixed(1)} s, though nobody ever said that a shader is`, s.ready); errors(name); await well(name, /shaders/, !!query);
+      check(await press(40), `${name}: the button comes`); const s = await rides(name); check(s.ready > 19000 && s.ready < 23000, `${name}: ready after ${(s.ready / 1000).toFixed(1)} s, though nobody ever said that a shader is`, s.ready); errors(name); await well(name, /shaders/, !!query);
     }]),
+    // A slow card, but one that does report: one shader after the other, half a minute for all of them. Whoever took that for silence would let the page stand still for everything that is left.
+    ['links report slowly', async name => {
+      await open(`{ const { prototype: P } = WebGL2RenderingContext, own = P.getProgramParameter, due = new WeakMap(); let free = 0; window.SAID = [];
+        P.getProgramParameter = function (p, what) { if (what !== 0x91B1) return own.call(this, p, what); const now = performance.now(); if (!due.has(p)) due.set(p, free = Math.max(free, now) + SLOW); if (now < due.get(p)) return false; if (due.get(p) > 0) { SAID.push(Math.round(now)); due.set(p, 0); } return true; }; }`.replace('SLOW', 240));
+      check(await press(40), `${name}: the button comes`); const s = await rides(name), said = await ask(() => { const all = SAID.sort((a, b) => a - b); return { first: all[0], last: all.at(-1), many: all.length, gap: Math.max(...all.slice(1).map((t, i) => t - all[i])) }; });
+      check(said.last - said.first > 21000 && said.gap < 15000, `${name}: it took longer than anybody waits for silence`, said); check(s.ready > said.last - 100, `${name}: and all were waited for, ready after ${(s.ready / 1000).toFixed(1)} s`, [s.ready, said]); errors(name); await well(name);
+    }],
     loses('lost with the table', 'table', { later: 300, again: true }), loses('lost in the layers', 'layers', { later: 400 }), loses('lost late in the building', 'fronts', { later: 100 }), loses('lost before the tiles', 'tiles', { later: 50 }), loses('lost at the shaders', 'shaders', { later: 60 }), loses('lost at the first picture', 'first picture', { later: 150 }), loses('lost in the fall', 'dive'),
     loses('lost on the phone in the layers', 'layers', { size: 'upright', later: 400 }), loses('lost on the phone at the first picture', 'first picture', { size: 'upright', later: 100 }),
     loses('lost and given back', 'layers', { later: 200, back: 600 }), loses('lost and given back at the first picture', 'first picture', { later: 60, back: 200 }),

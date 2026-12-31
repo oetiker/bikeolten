@@ -222,7 +222,7 @@ export class Table {
   private able: '' | 'map' | 'all' = ''; private made = new Set<THREE.Mesh>();
   private make(...meshes: THREE.Mesh[]) {
     const { renderer, post, camera, scene } = this, before = renderer.getRenderTarget(); renderer.setRenderTarget(post.target);
-    try { return Promise.all(meshes.map(m => linked(renderer.compileAsync(m, camera, scene)))); } finally { renderer.setRenderTarget(before); }
+    try { return Promise.all(meshes.map(m => linked(renderer, renderer.compileAsync(m, camera, scene)))); } finally { renderer.setRenderTarget(before); }
   }
   /** `first`: the map can be drawn. `whole`, from the first picture on: so can everything else. */
   private others() { this.whole = this.make(...Object.values(this.meshes)).then(() => { this.able = 'all'; if (!this.over) for (const m of this.made) m.visible = this.stale = true; }); }

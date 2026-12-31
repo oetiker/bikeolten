@@ -101,7 +101,7 @@ export class Post {
   compile(last = false) {
     if (this.direct) return Promise.resolve([]);
     const { renderer, quad } = this, before = renderer.getRenderTarget();
-    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).slice(last ? 2 : 0).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return linked(renderer.compileAsync(quad, this.camera)); });
+    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).slice(last ? 2 : 0).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return linked(renderer, renderer.compileAsync(quad, this.camera)); });
     renderer.setRenderTarget(before);
     return Promise.all(all);
   }
