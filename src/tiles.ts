@@ -65,19 +65,20 @@ export async function patient<T>(ask: () => Promise<T>): Promise<T> {
 
 /** The world with the tiles that are needed before the start: around the place `at`, and those of what is built once for the whole town. */
 export async function loadWorld(fetcher: Fetcher, progress: (share: number) => void, at: { x: number; z: number }): Promise<World> {
-  const early = new Map<string, Promise<Tile | null>>(); let done = 0, all = 1;
-  const step = <T>(p: Promise<T>) => p.then(v => { progress(++done / all); return v; });
+  const early = new Map<string, Promise<Tile | null>>(); let done = 0, all = 2;
+  // Every tile counts twice: when it is here and when the world has taken it, which on a phone takes as long as the files.
+  const one = () => progress(++done / all), step = <T>(p: Promise<T>) => p.then(v => { one(); return v; });
   const town = step(stubborn(() => fetcher.town()));
   const near = (i: number, j: number) => reach(i, j, at.x, at.z) < READY || (Math.abs(Math.floor(at.x / TILE) - i) <= 1 && Math.abs(Math.floor(at.z / TILE) - j) <= 1), ci = Math.floor(at.x / TILE), cj = Math.floor(at.z / TILE), wanted = new Set<string>();
   for (let i = TOWN.i[0]; i <= TOWN.i[1]; i++) for (let j = TOWN.j[0]; j <= TOWN.j[1]; j++) wanted.add(i + ',' + j);
   for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) if (near(i, j)) wanted.add(i + ',' + j);
-  for (const [i, j] of [...wanted].map(k => k.split(',').map(Number))) { all++; early.set(i + ',' + j, step(fetcher.tile(i, j)).catch(() => null)); }
+  for (const [i, j] of [...wanted].map(k => k.split(',').map(Number))) { all += 2; early.set(i + ',' + j, step(fetcher.tile(i, j)).catch(() => null)); }
   const world = new World(await town), [x0, z0, x1, z1] = world.data.core;
   const { tiles, first } = world.data, once = first && new Set(first.map(String));
   const need = tiles.filter(([i, j]) => near(i, j) || (once ? once.has(i + ',' + j) : (i + 1) * TILE > x0 && i * TILE < x1 && (j + 1) * TILE > z0 && j * TILE < z1));
-  all = 1 + early.size + need.filter(([i, j]) => !early.has(i + ',' + j)).length;
+  all = 1 + early.size + need.filter(([i, j]) => !early.has(i + ',' + j)).length + need.length;
   const here = await Promise.all(need.map(async ([i, j]) => { const k = i + ',' + j; return await early.get(k) ?? (early.has(k) ? stubborn(() => fetcher.tile(i, j)) : step(stubborn(() => fetcher.tile(i, j)))); }));
-  await inSlices(function* () { for (const t of here) { world.put(t); yield; } }());
+  await inSlices(function* () { for (const t of here) { world.put(t); one(); yield; } }());
   return world;
 }
 
