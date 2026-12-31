@@ -19,10 +19,10 @@ export class Cover {
     if (!this.done) { go().textContent = 'Gleich geht es los'; go().setAttribute('aria-disabled', 'true'); }
   };
 
-  /** Enter and the space bar do it from anywhere, but for a link or the button of the headset, which mean something else. */
+  /** Enter and the space bar do it from anywhere, but for links and other buttons, which mean something else. The key is used up then: in the game the space bar hops. */
   private key = (e: KeyboardEvent) => {
-    if (!this.open || !['Enter', 'Space'].includes(e.code) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]') || e.target instanceof Element && e.target.closest('a, #headset')) return;
-    e.preventDefault(); this.press();
+    if (!this.open || !['Enter', 'Space'].includes(e.code) || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]') || e.target instanceof Element && e.target.closest('a, button:not(#go)')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); this.press();
   };
 
   /** There is something to see: the button can be pressed. Said again when the game is ready, for whoever had no table. */

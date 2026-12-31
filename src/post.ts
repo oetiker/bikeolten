@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { linked } from './warm';
 import { device } from './device';
 
 const VERTEX = 'varying vec2 uv_; void main(){ uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
@@ -100,7 +101,7 @@ export class Post {
   compile() {
     if (this.direct) return Promise.resolve([]);
     const { renderer, quad } = this, before = renderer.getRenderTarget();
-    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return renderer.compileAsync(quad, this.camera); });
+    const all = ([[this.occlusion, this.half], [this.blur, this.soft], [this.show, null]] as const).map(([m, target]) => { quad.material = m; renderer.setRenderTarget(target); return linked(renderer.compileAsync(quad, this.camera)); });
     renderer.setRenderTarget(before);
     return Promise.all(all);
   }

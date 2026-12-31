@@ -6,11 +6,14 @@
 //   node tools/start/prologue.mjs dive [name]    a sheet with a picture every 0.1 s of the fall into the real town, wide and upright (needs ffmpeg)
 //   node tools/start/prologue.mjs film grow|dive a film of 30 pictures a second, wide (needs ffmpeg)
 //   node tools/start/prologue.mjs press [name]   the button in the real game: early, on the way, late, twice, not at all; hidden page, headset (press.mjs; takes minutes: LIMIT=280)
+//   node tools/start/prologue.mjs fail [name]    the same when something fails: files, shaders, classes that throw, a lost picture (fail.mjs; takes minutes: LIMIT=900)
+//   node tools/start/prologue.mjs calm [name]    less motion, by the wish of the system or on the lowest level
+//   node tools/start/prologue.mjs headset [name] when the button of the glasses can be pressed, and what is seen then
 //   node tools/start/prologue.mjs seam           both cameras at the change of the scenes in the real game
 // Pictures go to OUT (data/raw/work/headset/shots by default). PAGE: another page that has `window.bench` with `to(progress, seconds)`.
 import { spawn } from 'node:child_process';
 import { BASE, OUT, chrome } from '../headset/chrome.mjs';
-import { press } from './press.mjs';
+import { calm, fail, headset } from './fail.mjs'; import { press } from './press.mjs';
 
 const [, , what = 'look', wanted = ''] = process.argv, PAGE = process.env.PAGE ?? 'tools/start/table.html';
 const SIZES = { wide: [1280, 800, Number(process.env.RATIO ?? 1)], upright: [393, 852, 2, 'phone'] }, PLACES = { bridge: '', trimbach: 'x=-60&z=-1700' }, STAGES = [0, 0.25, 0.5, 0.75, 1];
@@ -108,7 +111,8 @@ if (what === 'time') for (const [name, size] of Object.entries(SIZES)) {
   for (const [k, list] of Object.entries(steps)) console.log(name, k.padEnd(6), show(list), 'at step', list.indexOf(Math.max(...list)));
   await c.run(() => window.bench.to(0.5, 2)); console.log(name, 'picture', show(await c.run(() => window.bench.time(300))));
 }
-if (what === 'press' || what === 'seam') { bad += await press(c, what, wanted); c.stop(); console.log(bad ? 'FAILED' : 'ALL OK'); process.exit(bad ? 1 : 0); }
+const REAL = { press, seam: press, fail, calm, headset };
+if (REAL[what]) { bad += await REAL[what](c, wanted, what); c.stop(); console.log(bad ? 'FAILED' : 'ALL OK'); process.exit(bad ? 1 : 0); }
 if (c.seen.errors.length) { bad++; console.log(c.seen.errors); }
 { const faults = await c.run(() => window.bench.faults); if (faults.length) { bad++; console.log('SHADER', faults); } }
 console.log(bad ? 'FAILED' : 'ALL OK'); c.stop(); process.exit(bad ? 1 : 0);

@@ -6,6 +6,8 @@
  * Everything is as cheap as it can be. There are no lights: every corner gets its final colour in the vertex shader, and the shadows are the
  * houses once more, pressed flat onto the paper and painted with a darker map. All colours are those of the screen (sRGB as they are, no tone
  * mapping), so nothing the game sets on the renderer meanwhile, like the exposure of the hour, is seen here.
+ *
+ * For whoever wants calm, and on the lowest level, everything stands from the beginning, nothing turns, and it is drawn only when something is new.
  */
 import * as THREE from 'three';
 import { outlines } from './buildings';
@@ -115,6 +117,10 @@ export class Table {
   progress = 0;
   /** Whether there has been a picture with the map in it. */
   drawn = false;
+  /** For `calm`: something is new since the last picture, or somebody else has drawn since then, which counts the pictures of the renderer up. */
+  private stale = true; private frame = 0;
+  /** Materials whose shaders have been found to work. */
+  private sound = new Set<THREE.Material>();
 
   private scene = new THREE.Scene();
   /** Seconds since the first picture with the map in it, and the time of the picture before. */
@@ -197,16 +203,17 @@ export class Table {
   map(picture: ImageBitmap) {
     if (this.over) { picture.close(); return; } // came too late
     const t = once(new THREE.Texture(picture)); t.flipY = false; t.generateMipmaps = true; t.anisotropy = device.direct ? 4 : 8; t.needsUpdate = true;
-    this.uniforms.map.value = t; this.paper.visible = true;
+    this.uniforms.map.value = t; this.paper.visible = this.stale = true; if (this.calm) this.uniforms.fresh.value = 1;
   }
 
   /** When something at a place begins to grow, as a share of the wave. */
   private begin(x: number, z: number) { const far = Math.hypot(x - this.at.x, z - this.at.z); return far < NEAR ? far / NEAR * MOST : MOST + Math.min(1, (far - NEAR) / (REACH - NEAR)) * (LAST - MOST); }
 
-  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; if (m.geometry !== g) m.geometry.dispose(); m.geometry = g; m.visible = true; }
+  private show(name: Name, g: THREE.BufferGeometry) { settle(g); const m = this.meshes[name]; if (m.geometry !== g) m.geometry.dispose(); m.geometry = g; m.visible = this.stale = true; }
 
   /** Houses and trees of far.bin. Only those of the communes grow; the neighbours are not on the map either. */
   *town(file: TownFile): Generator<void> {
+    if (this.over) return; // came too late
     const list = houses(file), some: number[] = []; for (let k = 0; k < list.n; k++) if (!list.beyond[k] || castleBox(list.x[k], list.z[k])) some.push(k);
     yield; if (this.over) return;
     const n = some.length, place = new Float32Array(n * 4), size = new Float32Array(n * 4), wall = new Uint8Array(n * 4), roof = new Uint8Array(n * 4);
@@ -226,6 +233,7 @@ export class Table {
     g.setAttribute('wall', new THREE.InstancedBufferAttribute(wall, 4, true)); g.setAttribute('roof', new THREE.InstancedBufferAttribute(roof, 4, true));
     this.show('house', g); this.show('shade', g);
     yield; if (this.over) return;
+    if (device.kind === 'safe') return; // no trees
     // Phones: half of the trees, with fewer sides.
     const half = device.kind !== 'full', work = treesInPieces(file, 4); let part = work.next(); while (!part.done) { yield; if (this.over) return; part = work.next(); }
     const trees = part.value, step = half ? 2 : 1, m = Math.floor(trees.x.length / step), rows = new Float32Array(m * 4);
@@ -334,6 +342,15 @@ export class Table {
     return true;
   }
 
+  /** Something has happened to the canvas: the next picture is drawn in any case. */
+  refresh() { this.stale = true; }
+
+  /** Throws if a shader of what has just been drawn does not work: three.js only says so and leaves the thing out. */
+  private check() {
+    const { properties } = this.renderer as unknown as { properties: { get(m: THREE.Material): { currentProgram?: { diagnostics?: { runnable: boolean } } } } };
+    for (const { visible, material } of [this.paper, ...Object.values(this.meshes)]) if (visible && !this.sound.has(material)) { if (properties.get(material).currentProgram?.diagnostics?.runnable === false) throw new Error('a shader of the table does not work'); this.sound.add(material); }
+  }
+
   /** Draws one picture; `now` in milliseconds, as the loop of the renderer hands it over. Nothing is drawn before the map is there. */
   tick = (now: number) => {
     const { uniforms, town_, marks_, meshes, calm, paper } = this; if (!paper.visible && !this.fall) return;
@@ -344,7 +361,8 @@ export class Table {
     uniforms.fresh.value = Math.min(1, uniforms.fresh.value + dt / 0.5);
     if (meshes.house.visible) this.follow(town_, dt, calm);
     if (meshes.mark.visible || meshes.beam.visible) this.follow(marks_, dt, calm);
-    this.post.render(this.scene, this.camera, 1); this.drawn = true;
+    const { info } = this.renderer; if (calm && !this.stale && info.render.frame === this.frame) return;
+    this.post.render(this.scene, this.camera, 1); this.frame = info.render.frame; this.stale = false; this.check(); this.drawn = true;
   };
 
   private follow(front: { value: number }, dt: number, calm: boolean) {

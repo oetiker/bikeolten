@@ -13,6 +13,7 @@ import type { Ground } from './ground';
 import { DETAIL, type Nature } from './nature';
 import { plants, scope } from './plants';
 import type { Sky } from './sky';
+import { linked } from './warm';
 import type { Mode } from './vr/types';
 
 /** What the game hands over. `extras` are drawn from level 2 on, `folk` from level 3 on. */
@@ -106,7 +107,7 @@ export class Headset implements Mode {
   async prepare(camera: THREE.PerspectiveCamera) {
     const { renderer, scene } = this.game;
     this.blocks(); this.board.visible = this.veil.visible = this.black.visible = true;
-    this.lights(false); const lean = renderer.compileAsync(scene, camera); this.lights(true); await lean; await renderer.compileAsync(scene, camera);
+    this.lights(false); const lean = linked(renderer.compileAsync(scene, camera)); this.lights(true); await lean; await linked(renderer.compileAsync(scene, camera));
     this.board.visible = this.veil.visible = this.black.visible = false;
     let able = false; try { able = await navigator.xr?.isSessionSupported('immersive-vr') ?? false; } catch { /* forbidden by a frame around the page */ }
     if (able) this.able = true;

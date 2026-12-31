@@ -19,6 +19,9 @@ export class Sound {
     this.wind = w.g; this.windTone = w.b; this.train = t.g;
   }
 
+  /** There is nothing to hear any more: the device of the sound is given back. */
+  stop() { void this.ctx?.suspend(); }
+
   private tone(f: number, length: number, volume: number, delay = 0, type: OscillatorType = 'sine') {
     const c = this.ctx; if (!c || this.muted) return;
     const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + delay;

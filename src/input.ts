@@ -39,6 +39,8 @@ export class Input {
   private steer = 0; private pedal = 0; private brake = 0; private sprint = false; private look = -1;
   /** Right thumb, only with the jetpack: up 1, down -1. */
   private climb = 0;
+  /** The space bar is still down from before the ride. */
+  private stale = false;
   private hop = false; private high = -1; private rising = -1;
   private padHop = false; private padAct = false;
   private show: () => void = () => {};
@@ -50,6 +52,7 @@ export class Input {
     addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || TYPING.includes((e.target as HTMLElement).tagName) || document.querySelector('dialog[open]')) return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      if (e.code === 'Space') { if (e.repeat && this.stale) return; this.stale = false; }
       if (!e.repeat) { if (e.code === 'Space') this.hop = true; this.onKey(e.code); }
       this.down.add(e.code);
     });
@@ -107,6 +110,9 @@ export class Input {
 
   /** Lets go of everything the fingers hold; a finger that is still down has to be lifted first. */
   release() { this.high = this.rising = this.look = -1; this.thumb = null; this.show(); }
+
+  /** The ride begins: what the space bar did before was meant for the first page. It counts again when it has been let go. */
+  begin() { this.hop = false; this.stale = true; this.down.delete('Space'); }
 
   held(...codes: string[]) { return codes.some(c => this.down.has(c)); }
   /** Looking over the shoulder. */

@@ -181,5 +181,7 @@ export class Far implements Layer {
 
   /** The real houses and trees of a tile stand: the far ones go. */
   *attach(t: Tile): Generator<void> { this.fading.add(this.at(t) + 1); }
+  /** Before the first picture nobody sees them go: they have gone. */
+  settle() { const data = this.taken.image.data as Uint8Array; for (const k of this.fading) data[k] = 255; this.fading.clear(); this.taken.needsUpdate = this.changed = true; }
   detach(t: Tile) { const k = this.at(t) + 1; this.fading.delete(k); (this.taken.image.data as Uint8Array)[k] = 0; this.taken.needsUpdate = this.changed = true; }
 }

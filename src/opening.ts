@@ -7,7 +7,7 @@
  */
 import type * as THREE from 'three';
 import { Cloud } from './cloud';
-import { fault } from './device';
+import { device, fault } from './device';
 import type { Post } from './post';
 import { Table, picture } from './prologue';
 import { inSlices } from './slices';
@@ -27,14 +27,14 @@ export class Opening {
     // A lost picture (src/main.ts asks how to go on) takes the loop along: nobody would finish the fall, and its cloud would lie over the page.
     renderer.domElement.addEventListener('webglcontextlost', () => { this.shown = false; this.end(); });
     try {
-      const table = this.table = new Table(renderer, post, at, matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
+      const table = this.table = new Table(renderer, post, at, device.kind === 'safe' || matchMedia('(prefers-reduced-motion: reduce)').matches), map = picture(root + 'map.webp', renderer.capabilities.maxTextureSize).then(p => table.map(p));
       for (const work of [map, far.then(f => inSlices(table.town(f)))]) work.catch(this.fail);
     } catch (e) { this.fail(e); }
   }
 
   /** The table stops and the bar is back; its last picture stays behind it until the game draws. What it has on the graphics card goes only at `leave`: src/warm.ts would wait for ever for programs that are gone. */
   private fail = (e: unknown) => {
-    if (this.failed) return; this.failed = true; console.warn('table', e); fault('table ' + String(e));
+    if (this.failed) return; this.failed = true; console.warn('prologue', e); fault('prologue ' + String(e));
     this.shown = false; document.body.classList.remove('table'); this.table?.stop(); this.arrive?.();
   };
 
@@ -51,6 +51,9 @@ export class Opening {
     if (!this.table || this.failed) return;
     try { const work = this.table.marks(world.loaded, world.data.finds.filter(f => !found.has(String(f[0]))).map(f => [f[2], f[4]])); work.next(); inSlices(work).catch(this.fail); } catch (e) { this.fail(e); }
   }
+
+  /** The canvas has another size, and nothing in it. */
+  resized() { this.table?.refresh(); }
 
   /** Something else has just been drawn into the canvas: the table again, before anybody sees it. */
   cover() { if (this.shown) this.tick(performance.now()); }

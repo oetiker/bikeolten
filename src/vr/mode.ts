@@ -7,6 +7,7 @@ import type { Controls } from '../bike';
 import { device, lighter } from '../device';
 import { onLost } from '../info';
 import { current, setSeason } from '../season';
+import { linked } from '../warm';
 import { Board, Menu } from './board';
 import { DEFAULTS, parse, type Choices } from './choices';
 import { Levels, MOST, blocks } from './levels';
@@ -113,7 +114,7 @@ export class HeadsetMode implements Mode {
     // Seen from the saddle, as in the headset. Pictures of the page may come while this waits: they find everything as it was.
     const build = (rich: boolean) => {
       const first = bike['first'], target = renderer.getRenderTarget(); bike.firstPerson(true, true); levels.lights(rich); renderer.setRenderTarget(null);
-      try { const ready = renderer.compileAsync(scene, camera!); levels.lights(true); if (!rich) levels.casters(); return ready; }
+      try { const ready = linked(renderer.compileAsync(scene, camera!)); levels.lights(true); if (!rich) levels.casters(); return ready; }
       finally { levels.lights(true); renderer.setRenderTarget(target); bike.firstPerson(first); }
     };
     await build(false); if (this.session !== session) return; await build(true);

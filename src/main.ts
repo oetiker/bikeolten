@@ -78,11 +78,11 @@ const PIECES = { layers: 480, fronts: 3520, shaders: 80, picture: 180, tiles: 12
 const START = { x: 95, z: -212 }; // station end of the Bahnhofbrücke, facing the town
 
 /** The first page, for `main` and for what is said when it fails. */
-let cover: Cover | undefined;
+let cover: Cover | undefined, mute = () => {};
 
 async function main() {
   // First of all, so that whoever presses while the game still loads is heard: a sound may begin only then.
-  const sound = new Sound(); let arrived = false; const page = cover = new Cover(() => { if (arrived) begin(); else sound.start(); });
+  const sound = new Sound(); let arrived = false; mute = () => sound.stop(); const page = cover = new Cover(() => { if (arrived) begin(); else sound.start(); });
   const canvas = $<HTMLCanvasElement>('view'), params = new URLSearchParams(location.search);
   const bar = $('bar').firstElementChild as HTMLElement;
   // Development: another world, for example ?world=dev/whole/world.
@@ -97,14 +97,14 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: device.direct, depth: device.direct, powerPreference: 'high-performance' });
   // Here and not further down: the picture can be lost in every break of the start, and then somebody asks for them.
   let memory: Groups = [], dead = false, playing = false;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: me.position.x, z: me.position.z, h: me.heading } : undefined)); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; renderer.setAnimationLoop(null); if (!playing) sound.stop(); fault('webglcontextlost ' + ((e as WebGLContextEvent).statusMessage ?? '')); finish('lost'); lost(level => restart(level, playing ? { x: me.position.x, z: me.position.z, h: me.heading } : undefined)); });
   renderer.debug.onShaderError = (gl, program, v, f) => fault('shader ' + (gl.getShaderInfoLog(v) || gl.getShaderInfoLog(f) || gl.getProgramInfoLog(program) || '').slice(0, 300));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.15, 12000);
   let ratio = Math.min(devicePixelRatio, device.ratio);
   const post = new Post(renderer);
-  const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  const size = () => { if (renderer.xr.isPresenting) return; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); opening?.resized(); };
   addEventListener('resize', size); size();
   opening = new Opening(renderer, post, root, first, far, () => page.offer()); const table = opening;
   const world = await loading;
@@ -228,7 +228,7 @@ async function main() {
   };
   const begin = () => {
     if (playing) return;
-    playing = true; step('ride'); page.over(); sound.start(); canvas.focus(); flight = 1;
+    playing = true; step('ride'); page.over(); input.begin(); sound.start(); canvas.focus(); flight = 1;
     const outer = ui.open(true);
     if (!ui.open() && !golden()) { win(); matter.gold.value = 1; ui.toast('Alle goldenen Tannen gefunden', 'Dafür ist dein Velo jetzt golden, für immer.', 7); }
     else if (outer && !ui.open(false) && outer === world.data.finds.filter(f => f[5]).length) ui.toast('Stadtrunde komplett', `Neu gibt es die grosse Runde: ${outer} goldene Tannen in Trimbach, auf den Hügeln und der Aare entlang.`, 8);
@@ -372,7 +372,7 @@ async function main() {
     await headset.prepare(camera);
   }
   // Geometry and textures go to the graphics card while the start button still waits. First everything finds its place: people and cyclists learn from the drawing where the eye is.
-  step('first picture'); reach('first picture'); advance(0); await breath(); await inSlices(counted(warming(renderer, scene, camera, () => post.dry(scene, camera)), PIECES.picture, s => reach('first picture', s))); post.dried(); draw(); table.cover();
+  step('first picture'); reach('first picture'); ground.far.settle(); advance(0); await breath(); await inSlices(counted(warming(renderer, scene, camera, () => post.dry(scene, camera)), PIECES.picture, s => reach('first picture', s))); post.dried(); draw(); table.cover();
   // For a look back after a crash: where and with how much. The count walks through the scene, so it is made rarely.
   const groups: [string, THREE.Object3D][] = [['Boden', ground.group], ['Gebäude', buildings.group], ['Strassen', street.group], ['Randsteine', kerbs.group], ['Bäume', nature.group], ['Leben', life.group], ['Parkierte Autos', parking.group], ['Raben', crows.group], ['Velo', bike.group], ['Veloständer', stands.group], ['Tunnel', tunnels.group]];
   const count = () => { let bytes = 0; for (const t of world.loaded) for (const v of Object.values(t)) if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) bytes += v.byteLength; memory = estimate(groups, renderer, sky.sun.shadow.map, bytes); };
@@ -394,9 +394,10 @@ async function main() {
     if (slow > 60 && post.level) { quality(post.level - 1); slow = 0; }
     else if (slow > 60 && ratio > 0.75) { ratio = Math.max(0.75, ratio * 0.8); slow = 0; size(); }
   };
-  document.body.classList.add('ready'); page.offer(); tiles.started = true; headset?.offer?.(); step('ready');
+  document.body.classList.add('ready'); page.offer(); tiles.started = true; step('ready');
+  // Glasses only now: whoever puts them on is in the town at once, never on the table, and there is one loop. On a lost picture nothing begins, so that the note about it stays true.
   // The clock of the game stands until it is seen: its first picture is the one that has just been drawn.
-  table.leave(camera, loop, () => { arrived = true; if (page.pressed) begin(); });
+  table.leave(camera, loop, () => { arrived = true; if (dead) return; headset?.offer?.(); if (page.pressed) begin(); });
   if (import.meta.env.DEV) Object.assign(window, { velo: { show: () => show, party, sound, gold: matter.gold, headset, game, jet, badi, robot: async (both = false) => { const m = await import('./robot'); return m.robot(await m.everywhere(fetcher), 50, both); }, leaks: async () => (await import('./leaks')).leaks(world, scene, renderer), unreachable: async () => { const m = await import('./robot'); return m.unreachable(await m.everywhere(fetcher), me.position.x, me.position.z); }, world, tiles, bike, me, walker, stands, input, life, parking, crows, setSeason, renderer, scene, camera, ui, get arrived() { return arrived; }, begin: () => { table.end(); begin(); }, frame, put, actions, land: () => { flight = 0; snap = true; }, quality,
     /** Looks from a fixed spot, heights above the ground: velo.look([x, z, h], [x, z, h], opening angle); velo.look() goes back to the bike. */
     look: (from?: number[], to?: number[], fov = 62) => { const p = ([x, z, h]: number[]) => new THREE.Vector3(x, world.terrain(x, z) + h, z); tripod = from && to ? [p(from), p(to), fov] : null; },
@@ -405,5 +406,5 @@ async function main() {
 
 main().catch((e: unknown) => {
   console.error(e); fault(String(e)); finish('closed'); if (showInfo) panel(() => '');
-  cover?.failed('Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).');
+  mute(); cover?.failed('Olten konnte nicht geladen werden. Bitte Seite neu laden (WebGL 2 nötig).');
 });

@@ -3,6 +3,7 @@
  * Another picture may be drawn with the same renderer in every break. So nothing of the renderer is different there from what it was before the piece.
  */
 import * as THREE from 'three';
+import { fault } from './device';
 import { REST, inSlices, type Break } from './slices';
 
 type Drawn = THREE.Mesh | THREE.Points | THREE.Line | THREE.Sprite;
@@ -34,6 +35,17 @@ class Few extends THREE.Object3D {
   override traverseVisible() { /* no lights here */ }
 }
 
+/** Seconds that anybody waits for shaders. Some drivers never say that one is ready, and the game would never come; asked for a picture they draw it all the same, only the page stands still meanwhile. */
+const PATIENCE = 20;
+/** Nobody has said anything for that long: from then on nobody waits. */
+let silent = false;
+const hush = () => { if (silent) return; silent = true; fault(`shaders: no answer in ${PATIENCE} s`); };
+/** Waits for `compileAsync` of three.js, which has no limit of its own. */
+export const linked = (work: Promise<unknown>): Promise<void> => new Promise((done, fail) => {
+  if (silent) { done(); return; } const timer = setTimeout(() => { hush(); done(); }, PATIENCE * 1000);
+  work.then(() => { clearTimeout(timer); done(); }, (e: unknown) => { clearTimeout(timer); fail(e as Error); });
+});
+
 /**
  * Compiles part by part: starts a few materials, breaks, waits for all of them at the end. `meanwhile` is work that needs no shader: it begins once all have been started and fills the wait.
  * The shaders of the shadows come along. `compile` of three.js leaves them out, and they would be made at the first picture, one after the other, while the page stands still.
@@ -62,7 +74,8 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   await inSlices(starting()); if (meanwhile) await inSlices(meanwhile);
   // Not material by material: one that is used in two ways knows only the last of its programs.
   // And all of them before anybody uses the first: a question about one waits until the browser has done with every other, 2 s where they are new, and the page stands still.
-  const lost = () => renderer.getContext().isContextLost(); await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!p.isReady() && !lost()) yield REST; }());
+  const lost = () => renderer.getContext().isContextLost(), end = performance.now() + PATIENCE * 1000;
+  await inSlices(function* (): Generator<Break> { for (const p of programs(renderer)) while (!silent && !p.isReady() && !lost()) { if (performance.now() > end) hush(); yield REST; } }());
   release.set(renderer, () => { for (const m of own) m.dispose(); map.dispose(); });
 }
 /** The materials of the shadows hold their programs until three.js has taken them for its own, which is after the first picture. */
