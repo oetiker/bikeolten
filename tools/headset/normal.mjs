@@ -12,8 +12,9 @@ if (name !== 'base' && name !== 'new' || name === 'base' && parts.length || part
 if (name === 'new' && !existsSync(stored('base'))) { console.log('nothing to compare with: run `normal.mjs base` first'); process.exit(1); }
 const c = await chrome();
 await c.go(`${BASE}?season=summer&q=full`, `let s_ = 7; Math.random = () => (s_ = (s_ * 16807) % 2147483647) / 2147483647; { let q = [], t = 1000, id = 0; window.requestAnimationFrame = f => (q.push(f), ++id); window.cancelAnimationFrame = () => {}; window.STEP = n => { for (let i = 0; i < n; i++) { const l = q; q = []; t += 16; l.forEach(f => f(t)); } }; }`);
-// Pictures from the first moment on, so that the start shows its table and falls into the town; the game begins to count after that. A version without a table has nothing to draw before `ready`.
-for (let i = 0; ; i++) { if (await c.run(() => { STEP(1); return document.body.classList.contains('ready') && window.velo && velo.arrived !== false; }).catch(() => false)) break; if (i > 1600) throw new Error('the game does not come'); await c.sleep(50); }
+// Pictures from the first moment on, so that the start shows its table and falls into the town; the game begins to count after that. A version without a table has nothing to draw before `ready`,
+// and no picture may be drawn once the game is there: one more or less, and every leaf stands elsewhere.
+for (let i = 0; ; i++) { if (await c.run(() => { const there = !!(document.body.classList.contains('ready') && window.velo && velo.arrived !== false); if (!there) STEP(1); return there; }).catch(() => false)) break; if (i > 1600) throw new Error('the game does not come'); await c.sleep(50); }
 console.log('fell from the table:', await c.run(() => performance.getEntriesByName('velo:table').length > 0));
 for (let i = 0; i < 60; i++) { await c.run(() => STEP(3)); await c.sleep(120); }
 const info = {};

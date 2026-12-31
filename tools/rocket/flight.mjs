@@ -11,7 +11,7 @@ const PARTS = ['off', 'bike', 'mist', 'foot', 'eyes', 'row', 'skip', 'touch', 'v
 if (asked.some(p => ![...PARTS, 'pictures'].includes(p))) { console.log('parts:', ...PARTS, 'pictures'); process.exit(1); }
 const c = await chrome(Number(process.env.PORT ?? 5790), 'flight-profile');
 let bad = 0; const check = (ok, what) => { console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) bad++; };
-const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|rocket-cloud|cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
+const fetched = () => c.seen.requests.filter(u => /\/src\/(rocket|space|rocket-path|rocket-cloud)\.ts|earth\.webp/.test(u)).map(u => u.replace(BASE, '/').replace(/\?.*/, ''));
 
 /** The page beside the mats, its clock in our hands: STEP(n, ms) draws n pictures that lie so far apart. */
 const SCRIPT = CLOCK + `
