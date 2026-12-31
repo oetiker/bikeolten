@@ -136,3 +136,15 @@ Trees around the camera are under 2 ms. Where the shaders are new, the parts are
 
 - `getProgramInfoLog` blocks, not because of its own program: it waits until the browser has done with everything asked of it before. While others are still being linked that is all of them (2.0 to 2.4 s), after a drawing it is what the drawing needs. So all programs are waited for with `COMPLETION_STATUS` first, then asked, then drawn.
 - The first drawing with a program costs the graphics card 80 ms, up to 0.3 s for some, one after the other, 5 to 6 s in all. Nothing but drawing brings it about, and it cannot be split below one kind of object with its shadow. It holds up no script any more, but every picture of the page: `Pace` waits after each few objects with a fence, so gaps between two pictures stay at that length.
+
+## What is seen meanwhile
+
+`prologue.mjs` checks the table and the way into the town, `watch.mjs` films a whole start of a build; what each part does stands at their beginning. `prologue.mjs` needs the server of `tools/headset/vite.config.mjs` (`BASE`), and `DEBUG` is its debugging port; for `watch.mjs` they are `PORT` and `DEBUG_PORT`.
+
+    LIMIT=280 node tools/start/prologue.mjs fall       # the fall by itself: uneven pictures, ended half way, errors in what it calls
+    LIMIT=280 node tools/start/prologue.mjs press      # the button in the real game: early, on the way, late, twice; hidden page, headset. A name runs one part
+    node tools/start/prologue.mjs seam                 # both cameras at the change of the scenes
+    node tools/start/watch.mjs data/raw/work/start/new --press=1 --after=7 --film=data/raw/work/start/press.mp4
+
+- A sound may begin only after a press. Whatever goes through `run` of `tools/headset/chrome.mjs` counts as one, so `press.mjs` asks the page in another way.
+- A page that nobody sees is made by a second tab in front. `Page.setWebLifecycleState` freezes it as well, but a headless Chrome says `hidden` for ever after, and the development server loads the page anew.

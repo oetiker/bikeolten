@@ -1,6 +1,6 @@
 // What a visitor sees while the game loads, by the clock: a film of a production build in a headless Chrome and a sheet with a picture every half second. Needs ffmpeg.
-//   node tools/start/watch.mjs <folder> [--phone] [--second] [--rate=3000] [--delay=20] [--after=2] [--every=0.5] [--query=season=summer] [--film=<file.mp4>] [--sheet=<file.jpg>]
-// The line is that of times.mjs. `--second`: the files are in the cache already; `--after`: seconds beyond `ready`. The shaders are those the computer knows, unless the program is new.
+//   node tools/start/watch.mjs <folder> [--phone] [--second] [--rate=3000] [--delay=20] [--after=2] [--press=1] [--every=0.5] [--query=season=summer] [--film=<file.mp4>] [--sheet=<file.jpg>]
+// The line is that of times.mjs. `--second`: the files are in the cache already; `--after`: seconds beyond `ready`; `--press`: seconds after the first picture of the table in which 'Losfahren' is pressed (nobody does without it). The shaders are those the computer knows, unless the program is new.
 // Prints the times of the steps, the numbers of the wave are not to be had from outside. What the pictures cost makes the start a little slower than times.mjs says.
 import { spawn } from 'node:child_process'; import { resolve } from 'node:path'; import { fileURLToPath } from 'node:url';
 process.env.OUT ??= fileURLToPath(new URL('../../data/raw/work/start', import.meta.url));
@@ -19,6 +19,11 @@ const frames = [], page = (await (await fetch(`http://127.0.0.1:${DEBUG}/json`))
 const ask = (method, params = {}) => cast.send(JSON.stringify({ id: ++id, method, params }));
 cast.onmessage = e => { const { method, params: p } = JSON.parse(e.data); if (method !== 'Page.screencastFrame') return; frames.push([p.metadata.timestamp * 1000, Buffer.from(p.data, 'base64')]); ask('Page.screencastFrameAck', { sessionId: p.sessionId }); };
 ask('Page.enable'); ask('Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: w * ratio, maxHeight: h * ratio }); await c.sleep(200); await c.go(url);
+if (option('press')) {
+  await c.until(() => performance.getEntriesByName('velo:table').length > 0, 90); await c.sleep(Number(option('press')) * 1000);
+  const at = { ...await c.run(() => { const r = document.getElementById('go').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), button: 'left', clickCount: 1 };
+  for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at }); console.log('pressed at', await c.run(() => Math.round(performance.now())));
+}
 await c.until(() => performance.getEntriesByName('velo:ready').length > 0, 90); await c.sleep(after * 1000 + 300);
 const { zero, marks } = await c.run(() => ({ zero: performance.timeOrigin, marks: performance.getEntriesByType('mark').filter(m => /^velo:(?!tile )/.test(m.name)).map(m => [m.name.slice(5), Math.round(m.startTime)]) })); ask('Page.stopScreencast');
 for (const m of marks) console.log(m[0].padEnd(14), m[1]);
