@@ -13,7 +13,7 @@ const c = await chrome(5740 + PARTS.indexOf(part), `chrome-profile-menu-${part}`
 const stand = readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8');
 
 const load = async (query = '', script = undefined) => {
-  await c.go(`${BASE}?vr&level=2${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
+  await c.go(`${BASE}?vr&level=2${query}`, script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)') && velo.arrived !== false, 80); await c.sleep(600); // a few pictures of the game first: until then the far trees keep the glasses dark
   await c.run(async () => {
     const T = window.T = {}, h = velo.headset; T.season = await import('/src/season.ts');
     T.hold = (side, i, down) => { XR[side].buttons[i] = { pressed: down, value: down ? 1 : 0 }; };

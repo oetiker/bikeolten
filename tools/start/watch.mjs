@@ -9,7 +9,7 @@ const args = process.argv.slice(2), option = (name, other) => { const a = args.f
 const folder = args.find(a => !a.startsWith('--')), phone = option('phone', false), after = Number(option('after', 2)), every = Number(option('every', 0.5)), RATE = 30;
 const [w, h, ratio] = phone ? [393, 852, 2] : [1280, 800, 1], site = await serve(folder, Number(process.env.PORT ?? 5648), { rate: Number(option('rate', phone ? 1500 : 3000)), delay: Number(option('delay', phone ? 60 : 20)) });
 const DEBUG = Number(process.env.DEBUG_PORT ?? 5737), c = await chrome(DEBUG, 'chrome-profile-watch', { limit: 150 }), origin = new URL(site.url).origin; await c.send('Network.disable');
-await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: ratio, mobile: !!phone }); if (phone) await c.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: ratio, mobile: !!phone }); if (phone) { await c.send('Emulation.setCPUThrottlingRate', { rate: 4 }); await c.send('Emulation.setTouchEmulationEnabled', { enabled: true }); }
 await c.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' }); if (!option('second', false)) await c.send('Network.clearBrowserCache');
 const url = site.url + '?' + [phone && 'q=phone', option('query', '')].filter(Boolean).join('&');
 if (option('second', false)) { await c.go(url); await c.until(() => document.body?.classList.contains('ready'), 90); await c.sleep(3000); await c.send('Page.navigate', { url: 'about:blank' }); await c.sleep(500); }
@@ -22,13 +22,17 @@ ask('Page.enable'); ask('Page.startScreencast', { format: 'jpeg', quality: 85, m
 if (option('press')) {
   await c.until(() => performance.getEntriesByName('velo:table').length > 0, 90); await c.sleep(Number(option('press')) * 1000);
   const at = { ...await c.run(() => { const r = document.getElementById('go').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), button: 'left', clickCount: 1 };
-  for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at }); console.log('pressed at', await c.run(() => Math.round(performance.now())));
+  if (phone) for (const [type, touchPoints] of [['touchStart', [{ x: at.x, y: at.y }]], ['touchEnd', []]]) await c.send('Input.dispatchTouchEvent', { type, touchPoints });
+  else for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, ...at }); console.log('pressed at', await c.run(() => Math.round(performance.now())));
 }
 await c.until(() => performance.getEntriesByName('velo:ready').length > 0, 90); await c.sleep(after * 1000 + 300);
 const { zero, marks } = await c.run(() => ({ zero: performance.timeOrigin, marks: performance.getEntriesByType('mark').filter(m => /^velo:(?!tile )/.test(m.name)).map(m => [m.name.slice(5), Math.round(m.startTime)]) })); ask('Page.stopScreencast');
 for (const m of marks) console.log(m[0].padEnd(14), m[1]);
 const ready = marks.find(m => m[0] === 'ready')[1], end = ready + after * 1000, at = t => frames.findLast(f => f[0] <= zero + t) ?? frames[0], shown = frames.filter(f => f[0] > zero && f[0] < zero + ready), gaps = shown.map((f, i) => i ? f[0] - shown[i - 1][0] : 0).sort((a, b) => b - a);
-console.log(`${shown.length} pictures up to ready, longest gaps ${gaps.slice(0, 6).map(Math.round)} ms`); if (c.seen.errors.length) console.log('ERRORS', c.seen.errors.slice(0, 5));
+console.log(`${shown.length} pictures up to ready, longest gaps ${gaps.slice(0, 6).map(Math.round)} ms`); // The fall and the cloud, src/dive.ts: 1.5 s, and a little more until the game has its pace. When, and how long nothing new was seen.
+const fell = frames.filter(f => f[0] > zero + ready && f[0] < zero + ready + 2000).map(f => Math.round(f[0] - zero - ready));
+console.log(`${fell.length} pictures in the 2 s after ready, longest gaps ${fell.map((t, i) => [t - (fell[i - 1] ?? 0), fell[i - 1] ?? 0]).sort((a, b) => b[0] - a[0]).slice(0, 5).map(([long, from]) => `${long} ms at ${from}`).join(', ')}`);
+if (c.seen.errors.length) console.log('ERRORS', c.seen.errors.slice(0, 5));
 const pipe = async (list, rate, ...to) => { const p = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(rate), '-i', '-', ...to], { stdio: ['pipe', 'inherit', 'inherit'] }), done = new Promise((f, no) => p.on('close', k => k ? no(new Error('ffmpeg ' + k)) : f())); for (const f of list) if (!p.stdin.write(f)) await new Promise(f => p.stdin.once('drain', f)); p.stdin.end(); await done; };
 const times = (step, to) => Array.from({ length: Math.floor(to / step) + 1 }, (_, i) => at(i * step)[1]);
 if (option('film')) await pipe(times(1000 / RATE, end), RATE, '-vf', `scale=${w * ratio}:${h * ratio},format=yuv420p`, '-c:v', 'libx264', '-crf', '21', '-preset', 'slow', '-movflags', '+faststart', resolve(option('film')));

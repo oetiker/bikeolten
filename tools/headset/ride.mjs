@@ -9,7 +9,7 @@ if (wanted.length !== 1) {
 const part = wanted[0]; if (!PARTS.includes(part)) { console.log('parts:', PARTS.join(' ')); process.exit(1); }
 console.log(`---------- ${part}`);
 const c = await chrome(); let bad = 0; const ok = (n, v, more = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'BAD ', n, typeof more === 'string' ? more : JSON.stringify(more, (_, x) => typeof x === 'number' ? +x.toFixed(4) : x)); };
-await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.sleep(300); await c.until(() => document.body.classList.contains('ready'), 80);
+await c.go(`${BASE}?vr&level=2&season=summer`, readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8')); await c.sleep(300); await c.until(() => document.body.classList.contains('ready') && velo.arrived !== false, 80); await c.sleep(600); // on the ground, with a few pictures of the game behind it; a start during the fall: tools/start/press.mjs
 await c.run(() => {
   // Every 36 pictures one pixel is read back, which waits for them: when hundreds pile up on a busy computer, the graphics process of Chrome gives up and the picture is lost.
   { const { step } = XR, gl = velo.renderer.getContext(), px = new Uint8Array(4); let left = 36; XR.step = (n = 1, dt) => { let on = true; while (n > 0) { const k = Math.min(n, left); on = step(k, dt); n -= k; if (!(left -= k)) { left = 36; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } } return on; }; }

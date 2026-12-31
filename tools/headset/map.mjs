@@ -14,7 +14,7 @@ const stand = readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8');
 
 /** `script` runs in the page before the game: there the picture of the town can be made to come late or not at all. */
 const load = async (query = '', script = '') => {
-  await c.go(`${BASE}?vr&level=2&season=summer${query}`, stand + script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
+  await c.go(`${BASE}?vr&level=2&season=summer${query}`, stand + script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)') && velo.arrived !== false, 80); await c.sleep(600); // a few pictures of the game first: until then the far trees keep the glasses dark
   await c.run((MAP, PAPER) => {
     const T = window.T = {}, h = velo.headset, V = velo.camera.position.constructor, M = velo.camera.matrixWorld.constructor;
     T.hold = (side, i, down) => { XR[side].buttons[i] = { pressed: down, value: down ? 1 : 0 }; };
@@ -133,7 +133,7 @@ const run = {
     const gate = `{ const own = window.fetch; window.MAPS = { asked: 0, mode: 'now', go: [] }; window.fetch = async (u, ...a) => { if (!String(u).endsWith('map.webp')) return own(u, ...a); MAPS.asked++; const { mode } = MAPS; if (mode === 'missing') return new Response('', { status: 404 }); const r = await own(u, ...a); if (mode === 'late') await new Promise(f => MAPS.go.push(f)); return r; }; }`;
     await load('', gate); await start(); const empty = () => c.run(() => { const { atlas } = velo.ui, i = velo.headset.settings.map.material.map.image; return { picture: !!atlas.picture, open: atlas.open, canvas: [i.width, i.height] }; }), nothing = e => !e.picture && !e.open && e.canvas.join() === '1,1', errors = () => { const e = c.seen.errors.splice(0).filter(e => !/404/.test(e)); return e; }; // the browser itself notes the 404
     // Prepared before anybody can press the button.
-    ok('hills and streets are prepared before the first opening', await c.run(() => { const a = velo.ui.atlas; return !!(a.hills && a.all && a.named) && !a.picture && MAPS.asked === 0; }));
+    ok('hills and streets are prepared before the first opening', await c.run(() => { const a = velo.ui.atlas; return !!(a.hills && a.all && a.named) && !a.picture && MAPS.asked === 1; })); // once, by the table of the start (src/prologue.ts)
     // Before hills.bin has come: the heights for the hills are read once, and once more when it is there.
     const shaded = await c.run(() => { const { world, ui: { atlas }, game: { map } } = velo, back = world.array('backHeight'), g = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d'), own = world.coarse, reads = []; let n = 0; world.coarse = function (...a) { n++; return own.apply(this, a); }; const draw = () => { n = 0; map.draw(g, { x: 0, z: 0, scale: 0.05, width: 64, height: 64, ratio: 1 }); reads.push(n); }; atlas.hills = null; world.arrays.backHeight = world.backHeight = undefined; draw(); draw(); draw(); world.hills({ arrays: { backHeight: back } }); draw(); draw(); delete world.coarse; return { reads, there: !!back, kept: !!atlas.hills }; });
     ok('the hills are computed once without hills.bin and once with it', shaded.there && shaded.reads[0] > 1e5 && shaded.reads[3] === shaded.reads[0] && [1, 2, 4].every(i => shaded.reads[i] === 0), shaded);
