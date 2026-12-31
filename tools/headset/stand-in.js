@@ -33,8 +33,11 @@ window.EARLY = 0; { const hurry = setInterval(() => { if (document.body?.classLi
     requestAnimationFrame(f) { this.next = f; return 1; } cancelAnimationFrame() { this.next = null; }
     async end() { if (this.over) return; this.over = true; xr.session = null; this.dispatchEvent(new Event('end')); }
   }
+  // A real headset waits for its pictures. Here nobody does: after hundreds in a row the graphics process of Chrome gives up, the picture is lost and the session over, and whatever is checked then looks
+  // like a game that takes no buttons any more. So one pixel is read back now and then, which waits for all that was drawn.
+  let due = 36; const px = new Uint8Array(4), wait = () => { if (--due) return; due = 36; const gl = document.getElementById('view')?.getContext('webgl2'); gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
   /** Draws n pictures, dt seconds apart. While the session is hidden time passes but nothing is drawn. */
-  xr.step = (n = 1, dt = 1 / 72) => { for (let i = 0; i < n; i++) { const s = xr.session, f = s?.next; if (!f) return false; xr.time = Math.max(xr.time + dt * 1000, 0); if (s.visibilityState === 'hidden') continue; s.next = null; f(xr.time, { session: s, getPose: aim, getViewerPose: () => {
+  xr.step = (n = 1, dt = 1 / 72) => { for (let i = 0; i < n; i++) { const s = xr.session, f = s?.next; if (!f) return false; wait(); xr.time = Math.max(xr.time + dt * 1000, 0); if (s.visibilityState === 'hidden') continue; s.next = null; f(xr.time, { session: s, getPose: aim, getViewerPose: () => {
     if (xr.lost) return null; const h = xr.head, m = mul(mul(mul(mul(move(h.x, h.y, h.z), ry(h.yaw * rad)), rx(h.pitch * rad)), rz(h.roll * rad)), move(0, 0, 0));
     const q = turn(h.yaw, h.pitch, h.roll); return { transform: transform(m, q), views: [0, 1].map(e => ({ eye: e ? 'right' : 'left', projectionMatrix: lens(e), transform: transform(mul(m, move(e ? 0.032 : -0.032, 0, 0)), q) })) }; } }); } return xr.session?.visibilityState !== 'hidden'; };
   window.XRWebGLLayer = class { constructor() { this.framebuffer = null; this.framebufferWidth = 2 * W; this.framebufferHeight = H; this.fixedFoveation = 0; } getViewport(v) { return { x: v.eye === 'right' ? W : 0, y: 0, width: W, height: H }; } };

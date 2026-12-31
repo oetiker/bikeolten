@@ -14,7 +14,7 @@ const stand = readFileSync(new URL('./stand-in.js', import.meta.url), 'utf8');
 
 /** `script` runs in the page before the game: there the picture of the town can be made to come late or not at all. */
 const load = async (query = '', script = '') => {
-  await c.go(`${BASE}?vr&level=2&season=summer${query}`, stand + script); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)') && velo.arrived !== false, 80); await c.sleep(600); // a few pictures of the game first: until then the far trees keep the glasses dark
+  await c.go(`${BASE}?vr&level=2&season=summer${query}`, stand + script); await c.first(); // whoever puts the glasses on in that moment sees and can do everything that is checked here
   await c.run((MAP, PAPER) => {
     const T = window.T = {}, h = velo.headset, V = velo.camera.position.constructor, M = velo.camera.matrixWorld.constructor;
     T.hold = (side, i, down) => { XR[side].buttons[i] = { pressed: down, value: down ? 1 : 0 }; };

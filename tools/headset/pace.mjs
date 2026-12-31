@@ -8,7 +8,7 @@ await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new
 const level = () => c.run(() => velo.headset.numbers.level), ride = async (seconds, rate) => { for (let n = Math.round(seconds * rate); n > 0; n -= 36) await c.run((n, r) => { XR.step(n, 1 / r); const gl = velo.renderer.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }, Math.min(36, n), rate); }, press = i => c.run(i => { XR.right.buttons[i] = { pressed: true, value: 1 }; XR.step(2); XR.right.buttons[i] = { pressed: false, value: 0 }; XR.step(1); }, i);
 
 if (part('level')) {
-  await c.go(`${BASE}?vr&season=summer`); await c.sleep(500); await c.until(() => document.body.classList.contains('ready') && !!document.querySelector('#headset button:not(:disabled)'), 80);
+  await c.go(`${BASE}?vr&season=summer`); await c.first();
   await c.run(async () => { document.querySelector('#headset button').click(); for (let i = 0; i < 100 && !velo.headset.on; i++) await new Promise(f => setTimeout(f, 200)); });
   ok('starts on the second level', await level() === 2, await level());
   // The glasses put down for two minutes, then a part of the town that is fetched during a jump: neither is riding.
