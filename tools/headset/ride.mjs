@@ -34,7 +34,8 @@ await c.run(() => {
 const start = async () => { await c.run(async () => { document.querySelector('#headset button')?.click(); await new Promise(r => setTimeout(r, 400)); }); return c.run(() => velo.headset.on); };
 /** Pictures with time in between for what is still on its way. */
 const wait = async (times, frames = 10) => { for (let i = 0; i < times; i++) { await c.run(n => { XR.step(n); }, frames); await c.sleep(60); } };
-const begin = async () => { ok('starts', await start()); await wait(5); };
+// The loop of the page has to rest meanwhile: with both the game would run twice.
+const begin = async () => { ok('starts', await start()); ok('only the headset asks for pictures', await c.run(async () => { const { headset } = velo, own = headset.poll; let n = 0; headset.poll = function (dt) { n++; own.call(this, dt); }; await new Promise(r => setTimeout(r, 150)); headset.poll = own; return n === 0; })); await wait(5); };
 
 const run = {
   async view() {
