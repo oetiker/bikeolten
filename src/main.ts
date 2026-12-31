@@ -68,7 +68,7 @@ import { matter } from './matter';
 import { Opening } from './opening';
 import { reached, rising, type Step } from './progress';
 import { Ui, foundBefore } from './ui';
-import { Door } from './vr/door';
+import { Door } from './door';
 import type { Game, Mode, Switches } from './vr/types';
 import { Walker } from './walker';
 import { compiled, warming } from './warm';

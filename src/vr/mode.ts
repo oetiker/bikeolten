@@ -10,7 +10,7 @@ import { current, setSeason } from '../season';
 import { linked } from '../warm';
 import { Board, Menu } from './board';
 import { DEFAULTS, parse, type Choices } from './choices';
-import type { Door } from './door';
+import type { Door } from '../door';
 import { Levels, MOST, blocks } from './levels';
 import { ended, fell, flat, hopeless, parse as recall, type Memory } from './memory';
 import { Buttons, ride, type Hand, type Pads } from './sticks';

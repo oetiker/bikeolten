@@ -1,4 +1,4 @@
-// The button into the glasses on the page (src/vr/door.ts): there from the first moment, says itself whether it works, and stays for whoever has pressed 'Losfahren' too early. Last line: ALL OK.
+// The button into the glasses on the page (src/door.ts): there from the first moment, says itself whether it works, and stays for whoever has pressed 'Losfahren' too early. Last line: ALL OK.
 import { readFileSync } from 'node:fs'; import { BASE, chrome } from './chrome.mjs';
 let bad = 0; const ok = (what, good, more) => { if (!good) bad++; console.log(good ? 'ok ' : 'BAD', what, good ? '' : JSON.stringify(more)); };
 // Without the impatient one of the stand-in: here every press is meant.
