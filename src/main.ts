@@ -109,7 +109,7 @@ async function main() {
   opening = new Opening(renderer, post, root, first, far, () => page.offer()); const table = opening;
   const world = await loading;
   // The surfaces, a quarter of all bytes, are not needed before the shaders: until the town is here they would only take the line from it. Now they come while it is built.
-  const surfaces = loadTextures(); surfaces.catch(() => {}); // told below, where they are waited for
+  const surfaces = loadTextures(fetcher); surfaces.catch(() => {}); // told below, where they are waited for
   step('layers'); reach('layers'); table.marks(world, foundBefore());
 
   // The parts of the town, one after the other; at every `yield` the page may answer. A part that takes long by itself comes in as a generator, with `yield*`.
