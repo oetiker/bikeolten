@@ -266,7 +266,7 @@ export class HeadsetMode implements Mode {
     const cell = settings.choose(); if (!cell) return;
     // The glasses show the last picture until a new one is ready, and new shaders take their time: that picture has to be a dark one already.
     if (cell.set && !cell.on && DARK.includes(cell.group!)) { this.next = cell.set; view.dim(); } else if (cell.set) this.set(cell.set);
-    if (cell.deed === 'close') this.shut(); else if (cell.deed === 'road') { this.shut(); this.back(); } else if (cell.deed === 'leave') void this.session?.end().catch(() => {});
+    if (cell.deed === 'close') this.shut(); else if (cell.deed === 'road') { this.shut(); this.back(); } else if (cell.deed === 'leave') { const { session } = this; setTimeout(() => { void session?.end().catch(() => {}); }); } // after the picture: three.js still asks its frame for more, which throws once the session is over
   }
   private shut() { this.settings.close(); this.waited = true; }
   /** To the street. Where the way is near, the jump is too small to be taken for one: dark all the same. */
