@@ -16,6 +16,8 @@ The headset mode is checked in a headless Chrome with a stand-in for the headset
 | `XR.hide(state)` | sets `visibilityState` and fires `visibilitychange`; `'hidden'` draws no pictures, `'visible-blurred'` does |
 | `XR.fail`, `XR.lost`, `XR.supported` | a refused session, no pose of the head, a browser without headset |
 
+After every 36 pictures `XR.step` reads one pixel back, which waits for them. Without that the graphics process of Chrome gives up now and then after some hundred, the picture is lost and the session over: whatever is checked then looks like a game that takes no buttons any more. When a check fails in a way nobody understands, ask `velo.renderer.getContext().isContextLost()` first.
+
 It does not fire `inputsourceschange`, so `renderer.xr.getController()` of three.js learns of no controller.
 
 ## Running
@@ -48,7 +50,7 @@ Pictures of the canvas (`eyes`) show dark dots around distant pale trees that ar
 
 `map.mjs look` prints two times for every slow drawing of the map: what the script takes to note it, and the whole picture until its pixels can be read, because the graphics card draws the canvas only then. On the headset both take several times as long. Wait for the pictures before (`gl.readPixels`) when measuring, or their backlog is counted too.
 
-`chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page).
+`chrome.mjs` is what the scripts share: `chrome(port)` starts the browser and gives `go`, `run`, `until`, `sleep`, `shot`, `eyes` (the canvas right after a picture), `send`, `stop` and `seen` (requests and errors of the page), and `first`, which waits for the very first moment in which the button of the headset can be pressed. Whatever does not work yet then is a fault of the game: its first pictures are dark, and in the dark no choice of the menu is taken.
 
 ## The normal game must stay as it is
 
