@@ -45,10 +45,10 @@ export async function compiled(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     else for (const m of [material].flat()) { const d = shade(m), { side, map, alphaMap, alphaTest } = d; add(kind(o as THREE.Mesh, []) + [side, map?.uuid, alphaMap?.uuid, alphaTest > 0], () => { own.push(d); return d; }); }
   });
   // The shaders of a shadow know neither fog nor the colours of the screen: a target of its own, never drawn into.
-  const map = new THREE.WebGLRenderTarget(1, 1), { fog } = scene;
+  const map = new THREE.WebGLRenderTarget(1, 1);
   const start = (few: Drawn[], to: THREE.WebGLRenderTarget | null, shadow = false) => {
-    const before = renderer.getRenderTarget(); if (shadow) scene.fog = null;
-    try { renderer.setRenderTarget(to); renderer.compile(new Few(few), camera, scene); } finally { if (shadow) scene.fog = fog; renderer.setRenderTarget(before); }
+    const before = renderer.getRenderTarget(), { fog } = scene; if (shadow) scene.fog = null;
+    try { renderer.setRenderTarget(to); renderer.compile(new Few(few), camera, scene); } finally { scene.fog = fog; renderer.setRenderTarget(before); }
   };
   function* starting(): Generator<Break> {
     const all = [...kinds.values()]; for (let i = 0; i < all.length; i += 4) { start(all.slice(i, i + 4), target); yield; }
@@ -106,5 +106,4 @@ export function* warming(renderer: THREE.WebGLRenderer, scene: THREE.Scene, came
       draw(); for (const o of few) o.layers.mask = 0; yield; yield* pace.settled();
     }
   } finally { for (const [o, mask] of masks) o.layers.mask = mask; release.get(renderer)?.(); release.delete(renderer); }
-
 }

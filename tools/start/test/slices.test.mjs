@@ -57,3 +57,9 @@ test('who only imports it can end', () => {
   const url = new URL('../../../src/slices.ts', import.meta.url).href, { status, signal } = spawnSync(process.execPath, ['--input-type=module', '-e', `const { atOnce } = await import(${JSON.stringify(url)}); atOnce((function* () { yield; })());`], { timeout: 5000 });
   assert.deepEqual([status, signal], [0, null]);
 });
+
+test('who waits for something else gets a rest each time, however little time has passed', async () => {
+  const { REST } = await import('../../../src/slices.ts'); let there = false, asked = 0; setTimeout(() => { there = true; }, 20);
+  await inSlices(function* () { while (!there) { asked++; yield REST; } }());
+  assert.ok(asked > 1 && asked < 60, `asked ${asked} times`); assert.deepEqual(breaks, []);
+});
