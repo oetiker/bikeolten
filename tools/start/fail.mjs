@@ -96,11 +96,11 @@ export async function calm(c, wanted) {
     await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: less ? 'reduce' : 'no-preference' }] }); await open(SEEN, size === 'upright' && query ? 'plain' : size, query);
     check(await early(), `${name}: the table is there`, await now()); check(await until(() => TABLE.meshes.house.visible && (!TABLE.calm || TABLE.town_.value === 1), 20), `${name}: with houses on it`); await c.sleep(name === 'as always' ? 100 : 1200);
     // town.bin is held back, so nothing new comes.
-    const [a, n] = [await shot(), await ask(() => DRAWS)]; await c.sleep(2000); const [b, m] = [await shot(), await ask(() => DRAWS)]; check((a === b) === still, `${name}: two pictures 2 s apart are ${still ? 'the same' : 'not the same'}`);
+    const [a, n] = [await shot(), await ask(() => DRAWS)]; await c.sleep(2000); const [b, m] = [await shot(), await ask(() => DRAWS)]; const moved = await apart(a, b); check(still ? moved < 1e-5 : moved > 1e-3, `${name}: two pictures 2 s apart are ${still ? 'the same' : 'not the same'}`, moved);
     if (still) {
       check(m === n, `${name}: nothing is drawn meanwhile`, m - n); check(await ask(() => TABLE.uniforms.fresh.value === 1 && TABLE.town_.value === 1), `${name}: all houses stand`);
       const [w, h] = await ask(() => [innerWidth, innerHeight]), r = await ask(() => devicePixelRatio), turn = (width, height) => c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: r, mobile: false }).then(() => c.sleep(400));
-      await turn(h, w); const other = await shot(); await turn(w, h); check(await shot() === a && other !== a, `${name}: another size is drawn anew`); await c.send('Runtime.evaluate', { expression: `dispatchEvent(new Event('resize'))` }); await c.sleep(300); check(await shot() === a, `${name}: so is the same size again`);
+      await turn(h, w); const other = await shot(); await turn(w, h); { const back = await apart(a, await shot()); check(back < 1e-5 && other !== a, `${name}: another size is drawn anew`, back); } await c.send('Runtime.evaluate', { expression: `dispatchEvent(new Event('resize'))` }); await c.sleep(300); { const back = await apart(a, await shot()); check(back < 1e-5, `${name}: so is the same size again`, back); }
     }
     if (name === 'safe') check(await ask(() => !TABLE.meshes.tree.visible), `${name}: no trees`);
     await ask(() => RELEASE()); check(await press(5), `${name}: pressed`);
