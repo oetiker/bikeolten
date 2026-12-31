@@ -168,6 +168,9 @@ export class Far implements Layer {
     this.last = 0; this.taken.needsUpdate = true;
   }
 
+  /** What `update` would do over the next hundreds of pictures. */
+  *hurry(): Generator<void> { while (this.work.length) { if (this.work[0].next().done) this.work.shift(); yield; } }
+
   private at(t: Tile) { return ((t.j - this.j0) * (this.taken.image.width as number) + t.i - this.i0) * 4; }
   /** Whether tiles have taken over the whole of a square. */
   private hidden({ x, z }: THREE.Vector3, reach: number): boolean {

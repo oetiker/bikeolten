@@ -7,6 +7,7 @@ import type { Controls } from '../bike';
 import { device, fault, lighter } from '../device';
 import { onLost } from '../info';
 import { current, setSeason } from '../season';
+import { inSlices } from '../slices';
 import { linked, trickled } from '../warm';
 import { Board, Menu } from './board';
 import { DEFAULTS, parse, type Choices } from './choices';
@@ -164,7 +165,8 @@ export class HeadsetMode implements Mode {
       // Without pictures nobody asks `paused`: the noise has to stop here.
       mine.addEventListener('visibilitychange', () => { if (mine.visibilityState !== 'visible') { this.waited = true; this.game.quiet(); } });
       if (params.get('layers') === '0' && typeof XRWebGLBinding !== 'undefined') delete (XRWebGLBinding.prototype as unknown as Record<string, unknown>).createProjectionLayer;
-      await this.shaders(mine); if (this.session !== session) return; // for what has come since the page was loaded
+      // For what has come since the page was loaded. First what is still to come of the distance: it has shaders of its own, and would need them in the middle of the ride.
+      await inSlices(this.game.ground.far.hurry()); if (this.session !== session) return; await this.shaders(mine); if (this.session !== session) return;
       if (bike.parked) { await session.end().catch(() => {}); walks(); return; } // got off while the headset was asking: nothing is drawn into it
       xr.enabled = true; xr.cameraAutoUpdate = false; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(number('scale', 0.5, 1.5, 1));
       const wish = number('hz', 60, 120, 72), rates = (session as { supportedFrameRates?: Float32Array }).supportedFrameRates;
