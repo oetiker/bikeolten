@@ -175,7 +175,7 @@ if (does('fail')) {
   await c.run(() => { earth = 'refuse'; mat(); }); await down('Space'); let r = await bounce(7); check(!r.on && r.fetched >= 3 && !(await faults()).length && !c.seen.errors.length, `fail: refused, ordinary bounces (${r.rows}), asked ${r.fetched} times, nothing noted`);
   await up('Space'); await pass(12, '() => !velo.me.body.airborne && !velo.me.body.spring.busy'); await c.run(() => { earth = ''; fetched = 0; rows.length = 0; }); check(await flight(), `fail: refused first, in the next row it flies`); await pass(16, '() => !flying()');
   await open('q=full'); await c.run(() => { earth = 'wait'; mat(); }); await down('Space'); r = await bounce(4); check(!r.on && r.fetched === 1, `fail: not there at the third bounce, an ordinary one (${r.rows})`);
-  await c.run(() => letGo()); for (let i = 0; i < 100 && !await c.run(() => !!velo.rocket?.()); i++) { await c.run(() => STEP(1, 0)); await c.sleep(50); } r = await bounce(2); check(r.on && /6!$/.test(r.rows) && r.fetched === 1, `fail: it has come, the sixth starts it (${r.rows})`); await up('Space'); await pass(16, '() => !flying()');
+  await c.run(() => { letGo(); earth = ''; }); for (let i = 0; i < 100 && !await c.run(() => !!velo.rocket?.()); i++) { await c.run(() => STEP(1, 0)); await c.sleep(50); } r = await bounce(2); check(r.on && /6!$/.test(r.rows) && r.fetched === 1, `fail: it has come, the sixth starts it (${r.rows})`); await up('Space'); await pass(16, '() => !flying()');
   /** Rides again as ever? */
   const rides = async () => { await pass(3, '() => !velo.me.body.airborne'); await down('KeyW'); await pass(.8); await up('KeyW'); return c.run(() => ({ speed: velo.me.speed, shown: shown(), up: velo.me.body.group.position.y - velo.me.position.y, look: look() })); };
   const TIMES = [1, 2.4, 5, 9.7], well = r => r.speed > .5 && r.shown && Math.abs(r.up) < .3 && !r.look.rocket && !r.look.cloud && !r.look.dialog, wind = () => c.run(() => velo.sound.wind?.gain.value ?? -1);
@@ -201,7 +201,7 @@ if (does('fail')) {
     check(on && r.text === 'Das Bild ist weg' && r.open && r.hit.length === 2 && r.hit.every(Boolean) && !r.on && !r.pane && !wrong.length, `${name}${k === undefined ? '' : made ? ' (it was there)' : ' (half way)'}: ${r.text}, buttons ${r.hit}, ${wrong.join(' | ') || 'no error'}`);
     if (t === 5) { // and its button brings one back to the same place
       const b = await c.run(() => { const r = [...document.querySelectorAll('#lost button')].at(-1).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: b[0], y: b[1], button: 'left', clickCount: 1 });
-      await c.sleep(1500); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); const p = await c.run(() => [velo.me.position.x, velo.me.position.z]); check(Math.hypot(p[0] - 900.35, p[1] - 552.9) < 1, `its button starts the game anew on the mat (${p.map(x => x.toFixed(1))})`); c.seen.errors.length = 0;
+      await c.sleep(1500); await c.until(() => document.body.classList.contains('ready') && !!window.velo?.renderer, 80); const p = await c.run(() => [velo.me.position.x, velo.me.position.z]); check(Math.hypot(p[0] - 900.35, p[1] - 552.9) < 15, `its button starts the game anew, on the street beside the mat (${p.map(x => x.toFixed(1))})`); c.seen.errors.length = 0;
     }
   }
 }

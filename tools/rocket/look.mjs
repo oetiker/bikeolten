@@ -59,6 +59,8 @@ if (what === 'play') {
 
 if (what === 'memory') {
   await open(c, BASE, WIDE); const state = () => c.run(() => ({ ...velo.renderer.info.memory, programs: velo.renderer.info.programs.length, elements: document.querySelectorAll('*').length, loaded: velo.tiles.info().loaded, attached: velo.tiles.info().attached }));
+  // The place is new to the page: the tiles around it are still coming.
+  let steady = 0, was = ''; for (let i = 0; i < 200 && steady < 25; i++) { await c.run(() => STEP(3, 16)); await c.sleep(200); const now = JSON.stringify(await state()); steady = now === was ? steady + 1 : 0; was = now; }
   const before = await state(); for (let i = 0; i < 3; i++) { if (!await fly(c)) process.exit(1); await c.run(() => { for (let i = 0; i < 60 && flying(); i++) { STEP(10, 1000 / 30); velo.renderer.getContext().readPixels(0, 0, 1, 1, 6408, 5121, new Uint8Array(4)); } STEP(300, 1000 / 30); }); }
   const after = await state(); check(JSON.stringify(before) === JSON.stringify(after), `after three flights as before: ${JSON.stringify(before)} ${JSON.stringify(after)}`);
 }
