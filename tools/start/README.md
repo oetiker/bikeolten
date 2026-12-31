@@ -138,3 +138,22 @@ Trees around the camera are under 2 ms. Where the shaders are new, the parts are
 
 - `getProgramInfoLog` blocks, not because of its own program: it waits until the browser has done with everything asked of it before. While others are still being linked that is all of them (2.0 to 2.4 s), after a drawing it is what the drawing needs. So all programs are waited for with `COMPLETION_STATUS` first, then asked, then drawn.
 - The first drawing with a program costs the graphics card 80 ms, up to 0.3 s for some, one after the other, 5 to 6 s in all. Nothing but drawing brings it about, and it cannot be split below one kind of object with its shadow. It holds up no script any more, but every picture of the page: `Pace` waits after each few objects with a fence, so gaps between two pictures stay at that length.
+
+## With the table
+
+The commit before the table against the one with it, in turns, medians of five runs (three with new shaders), 31 December 2026:
+
+| `ready` | without | with | |
+| --- | --- | --- | --- |
+| Mac, first visit | 6334 | 5966 | -5.8 % |
+| Mac, second visit | 4027 | 4101 | +1.8 % |
+| Mac, first visit, new shaders | 14646 | 14557 | -0.6 % |
+| Phone, first visit | 19403 | 19084 | -1.6 % |
+| Phone, second visit | 14808 | 15222 | +2.8 % |
+
+The first visits gain because the surfaces no longer take the line from the town. What the table costs, and what was in the way before:
+
+- **Every picture of the page costs, also an empty one.** On the imitated phone a loop at 60 a second took a third of a second of the whole start without drawing anything. So the table asks for its pictures by a timer, 30 a second on computers, 20 on phones.
+- **`createImageBitmap` makes pictures smaller where it is called**, only the unpacking is beside the page: the map in half took 0.2 s of the phone with `high`, 0.05 s with `medium`. The surfaces of phones go to a worker for it.
+- **The bar** was a new layout for each of 4000 steps. Behind the table it is left alone.
+- **A slow graphics card**: `Pace` in `src/warm.ts` counted the pictures of the table as its own time. With a table made to take about 20 ms a picture its portions stayed at one object, and the first picture of the game took up to 17 s instead of 0.4 s, not every time. Now it waits for what others have drawn before it begins to count, and the table draws nothing while its last picture is still being worked on.
