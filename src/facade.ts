@@ -20,7 +20,7 @@ export interface Town {
   wallPos: Int32Array; wallInfo: Uint16Array; wallId: Uint16Array; roofPos: Int32Array; roofId: Uint16Array;
 }
 
-export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof, Rubble, Patchy, Brick, Boards, Sedum }
+export const enum Skin { Plaster, Stone, Paint, Shutter, Metal, Door, Smooth, Roof, Rubble, Patchy, Brick, Boards, Sedum, Slats }
 export type V3 = [number, number, number];
 
 /** Local directions of a front: s to the right as seen from the street, v up, d out of the wall. */
@@ -937,6 +937,10 @@ function makeSolid(): THREE.Material {
           float at = m.x / .118, id = floor(at), e = abs(fract(at) - .5), tone = fract(sin(mod(id, 97.) * 12.7) * 4375.5), clear = 1. - smoothstep(.02, .09, px), w = px / .118; vec4 fibre = texture2D(grainMap, vec2(m.x / .16 + id * .37, m.y / 3.1 + tone)), knot = texture2D(grainMap, vec2(m.x / .3 + id * .61, m.y / .55 + tone * 7.));
           col *= 1. + (tone - .5) * .16 * clear + (fibre.b - .5) * .24 * clear + (texture2D(grainMap, m / 5.3).b - .5) * .18; col = mix(col, col * vec3(1.03, .99, .95), step(.7, fract(tone * 7.3)) * clear);
           col *= 1. - .3 * clear * smoothstep(.5 - .035 - w, .5 - .01, e) - .22 * near * smoothstep(.8, .88, knot.b); bend = vec2(fibre.r - .5, 0.) * .3 * near; rough = .85;
+        } else if (skin == ${Skin.Slats}) {
+          // Painted slats that lap like tiles, every 0.2 m a dark line below the edge of the next one; from afar their mean.
+          float at = m.y / .2, t = fract(at), w = max(fwidth(m.y), 1e-4) / .2, clear = 1. - smoothstep(.12, .6, w), tone = fract(sin(mod(floor(at), 97.) * 12.7) * 4375.5);
+          col *= (.95 + .1 * texture2D(grainMap, vec2(m.x / 3.1, m.y / 1.3)).b) * (1. + (tone - .5) * .05 * clear); col *= mix(.93, 1.02 - .62 * smoothstep(.9 - w, .93, t) * (1. - smoothstep(.985, 1. + w, t)) - .08 * t, clear); bend = vec2(0., -.12) * near; rough = .6;
         } else if (skin == ${Skin.Sedum}) {
           // Low plants on a flat roof: brownish green with fresher patches and bare spots.
           float a = texture2D(grainMap, m / 31.).b, b = texture2D(grainMap, mat2(.8, .6, -.6, .8) * m / 13.7 + .3).b, c = texture2D(grainMap, m / 1.7 + .6).b, clear = 1. - smoothstep(.05, .5, px); col *= .78 + .3 * a + .5 * (c - .5) * clear + .11;

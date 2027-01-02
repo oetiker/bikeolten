@@ -307,6 +307,7 @@ export class Street implements Layer {
     return {
       lamp: [pool(model(piece(tube(0.05, 0.09, 6), 0x59605f, 0, 3), piece(box(0.12, 0.1, 0.9), 0x59605f, 0, 6, 0.35)), true), pool(new THREE.BoxGeometry(0.22, 0.08, 0.5).translate(0, 5.93, 0.6), false, this.lampGlow)],
       // Slim masts on the Hausmattbrücke, 9 m high, one curved arm.
+      disclamp: [pool(model(piece(tube(0.055, 0.085, 5.5, 8), 0xd3d7d8, 0, 2.75), piece(tube(0.4, 0.44, 0.06, 14), 0xc9cdce, 0, 5.62), piece(tube(0.1, 0.07, 0.14, 8), 0xaab0b2, 0, 5.5)), true), pool(new THREE.CylinderGeometry(0.17, 0.12, 0.06, 10).translate(0, 5.57, 0), false, this.lampGlow)],
       mast9: [pool(model(piece(tube(0.05, 0.09, 8.3, 6), 0x7d8486, 0, 4.15), piece(tube(0.04, 0.05, 0.6, 5), 0x7d8486, 0.1, 8.55, 0, 0, 0, -0.35), piece(tube(0.035, 0.04, 0.9, 5), 0x7d8486, 0.55, 8.93, 0, 0, 0, -1.25), piece(box(0.75, 0.09, 0.24), 0x565c5f, 1.3, 9.08, 0, 0, 0, 0.12)), true), pool(new THREE.BoxGeometry(0.52, 0.08, 0.21).translate(1.32, 8.99, 0), false, this.lampGlow)],
       bench: [pool(model(piece(box(1.7, 0.06, 0.45), 0x8b5a35, 0, 0.45), piece(box(1.7, 0.4, 0.05), 0x8b5a35, 0, 0.75, -0.24, -0.15),
         piece(box(0.06, 0.45, 0.4), 0x3c4042, -0.7, 0.22), piece(box(0.06, 0.45, 0.4), 0x3c4042, 0.7, 0.22)), true)],

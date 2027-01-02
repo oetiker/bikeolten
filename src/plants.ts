@@ -204,15 +204,42 @@ function spruce(seed: number): Shaped {
   return s.build();
 }
 
-export const LIME_TREE = 0, PLANE_TREE = 1, STREET_TREE = 2, CONIFER = 3, SHRUB = 4;
-const KINDS = [() => broad(3, LIME, BARK, 0.17, 340, 0.078), () => broad(8, PLANE, FLAKY, 0.2, 320, 0.086), () => slim(5), () => spruce(4), () => shrub(6)];
+/** Tree of a yard, cut flat every winter: slim trunk, crooked limbs that fork three times and spread out low, above them one wide level crown. */
+function flatTop(seed: number): Shaped {
+  const s = new Shape(seed), { rnd } = s, WIDE = 0.53, off = (k: number) => (rnd() - 0.5) * k;
+  /** Crooked line of short pieces; the next order starts at its joints and two at its end. */
+  const grow = (from: Vec, dir: Vec, long: number, r: number, order: number) => {
+    const n = [4, 3, 2][order], piece = long / n; let at = from, d = dir, thick = r;
+    for (let i = 1; i <= n; i++) {
+      const out = Math.hypot(at[0], at[2]), low = at[1] < 0.5 ? 0.16 : 0, high = at[1] > 0.84 ? -0.5 : 0.1;
+      d = unit([d[0] + off(0.75), d[1] + off(0.5) + low + high, d[2] + off(0.75)]); if (out > WIDE * 0.86) d = unit([d[0] * 0.35, d[1] + 0.45, d[2] * 0.35]);
+      const next = add(at, d, piece), thin = thick * (order ? 0.78 : 0.84); s.wood(at, add(mix(at, next, 0.5), [off(0.012), off(0.012), off(0.012)]), next, thick, thin, [6, 5, 3][order], order < 2 ? 2 : 1, LIMB, BARK); at = next; thick = thin;
+      if (order === 2) { for (let k = 0; k < 2; k++) { const e = unit([d[0] + off(1.7), Math.abs(d[1]) * 0.5 + 0.25 + off(0.7), d[2] + off(1.7)]); s.wood(at, add(at, e, 0.04), add(at, unit([e[0], e[1] + 0.35, e[2]]), 0.07 + rnd() * 0.05), 0.0015, 0.0005, 3, 1, TWIG, BARK); } continue; }
+      for (let k = i === n ? 2 : i > 1 || order ? 1 : 0; k > 0; k--) { const a = (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.6), e: Vec = [d[0] * Math.cos(a) - d[2] * Math.sin(a), d[1] * 0.6 + off(0.9) + 0.12, d[0] * Math.sin(a) + d[2] * Math.cos(a)]; grow(at, unit(e), [0.2, 0.12][order] * (0.8 + rnd() * 0.45), thick * (i === n ? 0.85 : 0.66), order + 1); }
+    }
+  };
+  s.wood([0, -0.02, 0], [0.006, 0.18, -0.004], [0, 0.4, 0], 0.024, 0.0185, 9, 6, TRUNK, BARK, 0.009);
+  for (let i = 0; i < 8; i++) { const a = i * 2.4 + off(0.5), rise = [0.12, 0.3, 0.2, 0.55, 0.35, 0.9, 0.7, 2.2][i]; grow([Math.cos(a) * 0.006, 0.36 + i * 0.008, Math.sin(a) * 0.006], unit([Math.cos(a), rise, Math.sin(a)]), i > 4 ? 0.34 : 0.38 + rnd() * 0.06, 0.0115 - i * 0.0005, 0); }
+  // Leaves on a body with a level top and a round edge, and darker ones within.
+  const N = 380; for (let i = 0; i < N; i++) {
+    const inner = i % 6 === 5, y = 1 - (i + 0.5) / N * 2, a = i * 2.39996 + off(0.5), k = Math.sqrt(1 - y * y) ** 0.55, edge = 1 + 0.07 * Math.sin(a * 3 + seed) + 0.05 * Math.sin(a * 7), deep = inner ? 0.35 + rnd() * 0.45 : 0.84 + rnd() * 0.18;
+    const at: Vec = [Math.cos(a) * k * WIDE * edge * deep, 0.71 + Math.sign(y) * Math.abs(y) ** 0.6 * 0.21 * deep + off(0.03), Math.sin(a) * k * WIDE * edge * deep], dir = unit([Math.cos(a) * k * 0.8, y * 1.5, Math.sin(a) * k * 0.8]);
+    s.card(at, unit([dir[0] + off(1.5), dir[1] * 0.7 + off(1.5), dir[2] + off(1.5)]), unit([dir[0] * 0.7 + off(0.7), 0.75 + dir[1] * 0.4, dir[2] * 0.7 + off(0.7)]), 0.068 * (0.8 + rnd() * 0.4), PLANE, dir, (inner ? 0.5 : 0.86) * (0.84 + 0.16 * y) + 0.06, inner);
+  }
+  s.wood([0, 0, 0], [0, 0.2, 0], [0, 0.55, 0], 0.02, 0.014, 4, 1, 1e5, BARK);
+  s.core([0, 0.71, 0], WIDE * 0.92, 0.19, DENSE); s.litter(WIDE * 1.1);
+  return s.build();
+}
+
+export const LIME_TREE = 0, PLANE_TREE = 1, STREET_TREE = 2, CONIFER = 3, SHRUB = 4, FLAT_TREE = 5;
+const KINDS = [() => broad(3, LIME, BARK, 0.17, 340, 0.078), () => broad(8, PLANE, FLAKY, 0.2, 320, 0.086), () => slim(5), () => spruce(4), () => shrub(6), () => flatTop(7)];
 let grown: Shaped[] | undefined;
-/** The five kinds in slices, one after the other, put aside for whoever asks for `shapes` next. */
+/** The kinds in slices, one after the other, put aside for whoever asks for `shapes` next. */
 export function* growing(): Generator<void> {
   const all: Shaped[] = []; for (const kind of KINDS) { all.push(kind()); yield; }
   grown = all;
 }
-/** The five kinds: those that `growing` has put aside, for one taker only, else made at once. */
+/** The kinds: those that `growing` has put aside, for one taker only, else made at once. */
 export function shapes(): Shaped[] { if (!grown) atOnce(growing()); const all = grown!; grown = undefined; return all; }
 
 /** Where the levels of detail are measured from, how early leaves are left out, and the wind. */

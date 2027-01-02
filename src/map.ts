@@ -2,6 +2,7 @@
  * The town as a map. Near the rider it is painted from the loaded squares (`sheet`), for the whole area there is a picture of water, woods and
  * houses made by tools/town_map.py; streets, border and names are drawn on top, so that they are sharp at every size.
  */
+import { ONMAP } from './new-house-plan';
 import { Outline } from './border';
 import { TILE, type Tile } from './tile';
 import type { Box, World } from './world';
@@ -164,6 +165,7 @@ export class Atlas {
     g.fillStyle = C.land; g.fillRect(x0, z0, x1 - x0, z1 - z0); g.imageSmoothingQuality = 'high';
     if (this.picture) g.drawImage(this.picture, x0, z0, this.picture.width * data.map!.step, this.picture.height * data.map!.step);
     else if (!data.map) for (const t of world.loaded) if (t.x0 < box[2] && t.x0 + TILE > box[0] && t.z0 < box[3] && t.z0 + TILE > box[1]) g.drawImage(this.sheet(t), t.x0, t.z0, TILE + 0.3, TILE + 0.3);
+    g.fillStyle = C.house; g.beginPath(); for (const p of ONMAP) g.lineTo(...p); g.fill();
     const hills = this.ground; g.drawImage(this.shade(), hills.x0, hills.z0, hills.cols * hills.step, hills.rows * hills.step);
     if (data.map) {
       this.all ??= this.lines(data.roads.keys(), data.rails.keys());

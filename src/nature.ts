@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Castle } from './castle';
 import { Pace } from './kit';
-import { CONIFER, LIME_TREE, SHRUB, plantDepth, plantMaterial, plants, shapes, scope } from './plants';
+import { CONIFER, FLAT_TREE, LIME_TREE, SHRUB, plantDepth, plantMaterial, plants, shapes, scope } from './plants';
 import type { Layer, Tile } from './tile';
 import { show } from './tiles';
 import type { World } from './world';
@@ -65,8 +65,8 @@ export class Nature implements Layer {
       mesh.customDepthMaterial = this.depth; mesh.receiveShadow = true; mesh.computeBoundingSphere();
       const { center, radius } = mesh.boundingSphere!;
       for (let i = 0, a = mesh.instanceMatrix.array; i < totals[kind]; i++) {
-        // Where a way runs below the crown the branches are kept short: the fourth row of the matrix, else unused, says where it is (see `clear` in plants.ts).
-        const k = i * 16, way = this.world.verge(a[k + 12], a[k + 14], Math.hypot(a[k], a[k + 2]) * REACH);
+        // Where a way runs below the crown the branches are kept short: the fourth row of the matrix, else unused, says where it is (see `clear` in plants.ts). Trees cut flat are cut already.
+        const k = i * 16, way = kind === FLAT_TREE ? null : this.world.verge(a[k + 12], a[k + 14], Math.hypot(a[k], a[k + 2]) * REACH);
         if (way) { a[k + 3] = way[0]; a[k + 11] = way[1]; a[k + 7] = way[2] - a[k + 13]; }
         if (!(i & 63)) yield* pace.rest();
       }

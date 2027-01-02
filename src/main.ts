@@ -4,6 +4,8 @@ import { Badi } from './badi';
 import { lightHall } from './stadthalle-grounds';
 import { SchoolGrounds } from './kleinholz';
 import { paintGrounds } from './kleinholz-plan';
+import { SchoolYard } from './hpsz-yard';
+import { paintSchoolYard } from './hpsz-yard-plan';
 import { paintYard } from './zementi-plan';
 import { lightStation } from './jetpack-station';
 import { Bike } from './bike';
@@ -20,6 +22,7 @@ import type { Show, Stage } from './finale';
 import { FineParts } from './fine';
 import { Buildings } from './buildings';
 import { BusStops } from './bus-stops';
+import { newVolumes } from './new-house-plan';
 import { clearShelters } from './bus-stops-plan';
 import { Gardens } from './gardens';
 import { paintGardens } from './gardens-plan';
@@ -124,9 +127,9 @@ async function main() {
     const snow = new Snow(world); yield; const townSigns = new TownSigns(world); yield; const ui = new Ui(world, root); yield; const input = new Input(canvas); yield;
     const walker = new Walker(world, bike); yield; const stands = new Stands(world); yield; const jet = new Jetpack(world, walker); yield; const me = new Character(world, bike, walker, stands, jet); scene.add(jet.effects, walker.group, stands.group, me.left); yield;
     const trimbach = new TrimbachStation(world, street.lampGlow); scene.add(trimbach.group); yield;
-    const school = new SchoolGrounds(); scene.add(school.group); yield;
-    const tiles = new Tiles(world, fetcher, [crows.layer, ground, school, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
-    tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGrounds(t); paintGardens(t); note(t); };
+    const school = new SchoolGrounds(); scene.add(school.group); const hpszYard = new SchoolYard(world); scene.add(hpszYard.group); yield;
+    const tiles = new Tiles(world, fetcher, [crows.layer, ground, school, hpszYard, buildings, street, parking, kerbs, nature, gardens, busStops, trimbach, ground.far, townSigns], [t => life.layer.attach(t), t => street.arrive(t)]);
+    tiles.onLoad = t => buildings.known(t); tiles.onPictures = t => { clearHut(t); clearShelters(t); paintYard(t); paintGrounds(t); paintSchoolYard(t); paintGardens(t); newVolumes(t, world.data.base); note(t); };
     scene.add(ground.group, kerbs.group, buildings.group, street.group, tunnels.group, nature.group, gardens.group, busStops.group, life.group, parking.group, crows.group, bike.group, snow.group, townSigns.group); yield;
     for (const part of [() => new Landmarks(world).group, () => new Riverside(world).group, () => new Riverfront(world, world.loaded).group, () => new Riversouth().group, () => new Riverbend().group, () => new Laendiweg(world, street.lampGlow).group, () => new Toulouse(world).group, () => hammer(world)]) { scene.add(part()); yield; }
     lightHall(street.lampGlow); lightStation(street.lampGlow); yield;
@@ -358,7 +361,7 @@ async function main() {
     tunnels.update(camera.position, bike, bike.light.intensity / 60);
     if (headlamp) {
       const { x, z } = me.position, near: (readonly [number, number[]])[] = [];
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of [world.tile(x + a * TILE, z + b * TILE)?.objects]) for (const l of [...o?.lamp ?? [], ...o?.spotlamp ?? []]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of [world.tile(x + a * TILE, z + b * TILE)?.objects]) for (const l of [...o?.lamp ?? [], ...o?.spotlamp ?? [], ...o?.disclamp ?? []]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       for (const l of [...mastLights(world), ...lights(world), ...stationLights()]) { const d = Math.hypot(l[0] - x, l[2] - z); if (d < 200) near.push([d, l]); }
       near.sort((x, y) => x[0] - y[0]);
       lamps.forEach((l, i) => { const q = near[i]?.[1]; if (q) l.position.set(q[0], q[1] + 5.6, q[2]); });

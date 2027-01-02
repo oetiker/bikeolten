@@ -3,8 +3,8 @@ import type { Pavement } from './pavement';
 import type { Look } from './world';
 
 export const TILE = 256;
-/** Kind of a shrub in `treeKind`; the same number as SHRUB in src/plants.ts, for files that do not draw. */
-export const SHRUB_KIND = 4;
+/** Kind of a shrub and of a tree cut flat in `treeKind`; the same numbers as SHRUB and FLAT_TREE in src/plants.ts, for files that do not draw. */
+export const SHRUB_KIND = 4, FLAT_KIND = 5;
 /** `special`: name of a building that src/town-buildings.ts draws. */
 export type House = [wall: number, roof: number, style: number, front: number, look?: Look | null, special?: string];
 

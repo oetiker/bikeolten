@@ -3,6 +3,7 @@
  * src/gardens.json; another quarter needs only its entry there. Nothing in public/world had to change: what a tile knows is put right when it is unpacked (`guardGardens`).
  */
 import raw from './gardens.json';
+import { HEDGE } from './hpsz-yard-plan';
 import { SHRUB_KIND, TILE, type Tile } from './tile';
 
 /** x, z, half width, height. */
@@ -20,6 +21,7 @@ const { floor, hypot, min, max, ceil } = Math;
 const posts = (p: number[]) => Array.from({ length: p.length / 4 }, (_, i) => p.slice(i * 4, i * 4 + 4) as Post);
 const areas = Object.values(raw as Record<string, { hedges: { p: number[]; e: number }[]; walls: number[][]; paved: number[][]; beds: number[][]; rows: number[][]; sheds: number[][] }>);
 export const hedges: Hedge[] = areas.flatMap(a => a.hedges.map(h => ({ posts: posts(h.p), ever: h.e === 1 })));
+hedges.push({ posts: HEDGE, ever: true });
 export const walls: P2[][] = areas.flatMap(a => a.walls.map(w => Array.from({ length: w.length / 2 }, (_, i): P2 => [w[i * 2], w[i * 2 + 1]])));
 
 /** Rows of vegetables and flowers in the beds, knee-high: nobody stops at them. Sheds: one line of two posts each. */

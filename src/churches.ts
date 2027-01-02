@@ -22,6 +22,9 @@ import { freeHall, hallExtras } from './stadthalle-grounds';
 import { house } from './zementi';
 import { garages, yard } from './zementi-yard';
 import { kleinholz, kleinholzExtras } from './kleinholz-house';
+import { hpsz, hpszExtras } from './hpsz-house';
+import { arkadis } from './arkadis';
+import { lotExtras, newHouse } from './new-house';
 import { freeStation, station, stationExtras } from './jetpack-station';
 import { frieden, friedenHouse } from './church-frieden';
 import { marien, marienTower } from './church-marien';
@@ -57,7 +60,7 @@ export class Churches {
       walls.castShadow = walls.receiveShadow = glass.receiveShadow = small.receiveShadow = true;
       main.computeBoundingSphere(); const { center, radius } = main.boundingSphere!;
       near.position.copy(center).negate(); near.add(small, ...clocks.flatMap(hands)); lod.position.copy(center); lod.addLevel(near, 0); lod.addLevel(new THREE.Object3D(), NEAR + radius);
-      const more = name === 'house-stadthalle' ? hallExtras(b) : name === 'house-zementi' ? stationExtras() : name === 'house-kleinholz' ? kleinholzExtras() : [];
+      const more = name === 'house-stadthalle' ? hallExtras(b) : name === 'house-zementi' ? stationExtras() : name === 'house-kleinholz' ? kleinholzExtras() : name === 'house-hpsz' ? hpszExtras() : name === 'house-new' || name === 'house-arkadis' ? lotExtras() : [];
       this.built.set(tile, [...this.built.get(tile) ?? [], walls, glass, lod, ...more]); this.group.add(walls, glass, lod, ...more); show(walls); show(glass);
       yield;
     }
@@ -253,7 +256,7 @@ const mauritius: Step[] = (() => {
   return [tower, nave, choir, court];
 })();
 
-const BUILD: Record<string, Step[]> = { 'house-kleinholz': kleinholz, 'house-stadthalle': stadthalle, 'house-zementi': [...house, ...yard, ...station], 'house-zementi-garages': garages, 'house-stadthalle-stand': [], // drawn with the hall
+const BUILD: Record<string, Step[]> = { 'house-kleinholz': kleinholz, 'house-hpsz': hpsz, 'house-new': newHouse, 'house-arkadis': arkadis, 'house-arkadis-link': [], 'house-stadthalle': stadthalle, 'house-zementi': [...house, ...yard, ...station], 'house-zementi-garages': garages, 'house-stadthalle-stand': [], // drawn with the hall
   'house-city-corner': cityCorner, 'house-post-customs': customs, 'house-post-arcade': arcadeHouses, 'house-post-bay': terraceHouse, 'house-post-court': courtHouse, 'house-post-south': southernHouse, 'house-post-office': postOffice, 'church-reformed': reformed, 'church-mauritius': mauritius, 'church-frieden': frieden, 'church-frieden-house': friedenHouse,
   'church-paulus': paulus, 'church-paulus-block': paulusBlock, 'church-paulus-bells': paulusBells,
   'church-marien': marien, 'church-marien-tower': marienTower };

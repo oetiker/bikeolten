@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { castleBox } from './castle';
 import type { Covered } from './far';
 import { houses, type FarHead } from './far-list';
+import { farNewHouse } from './new-house-plan';
 import { light } from './glass';
 import type { TownFile } from './tile-worker';
 import type { World } from './world';
@@ -58,7 +59,7 @@ function material(covered: Covered): THREE.Material {
 
 /** Fills the group in pieces, one mesh after the other. */
 export function* farHouses(world: World, file: TownFile, covered: Covered, add: (mesh: THREE.Mesh, reach: number, stays: boolean) => void): Generator<void> {
-  const { n: count, x, z, long, wide, turn, eaves: above, rise, kind, beyond, wall, roof } = houses(file), base = shape(), look = material(covered);
+  const { n: count, x, z, long, wide, turn, eaves: above, rise, kind, beyond, wall, roof } = farNewHouse(houses(file), (a, b) => world.coarse(a, b)), base = shape(), look = material(covered);
   const blocks = new Map<number, number[]>();
   for (let k = 0; k < count; k++) {
     if (castleBox(x[k], z[k])) continue;
