@@ -50,6 +50,16 @@ export function lotFloor(x: number, z: number): number | null {
   if (PLAIN || !near(x, z)) return null; if (inside(RAMP, x, z)) return rampAt(x, z);
   return inside(YARD, x, z) || inside(GARDEN, x, z) ? level(z) + 0.03 : null;
 }
+/** Open-ground covered zones below Arkadis and the new house: whoever flies below them cannot rise through the ceiling. */
+const PARK_RING: P2[] = [wing(PARK.from, 0), wing(PARK.from, PARK.deep), wing(PARK.to, PARK.deep), wing(PARK.to, 0)];
+const LINK_RING: P2[] = [[302.9, 217.9], [303.7, 211], K[2], K[3]];
+const OVER_RING: P2[] = [S, G1, G2, G3, C, B, A];
+/** Whether a body from `y` to `top` would be in the storeys above Arkadis parking, link passage or the new house overhang. */
+export function inNewStoreys(x: number, z: number, y: number, top: number): boolean {
+  if (PLAIN || !near(x, z) || top <= Y.over - 0.05 || y >= Y.top - 0.1) return false;
+  if (top > Y.ledge - 0.05 && (y < Y.wing - 0.1 && inside(PARK_RING, x, z) || y < Y.link - 0.1 && inside(LINK_RING, x, z))) return true;
+  return top > Y.over - 0.05 && y < Y.top - 0.1 && inside(OVER_RING, x, z);
+}
 /** Whether something firm stands at a place; null: the world decides. */
 function firm(x: number, z: number): boolean | null {
   if (away(NORTH, x, z) < 0.3 || away(SOUTH, x, z) < 0.3 || away([NORTH[3], SOUTH[5]], x, z) < 0.4 || away(FENCE, x, z) < 0.3) return true;

@@ -101,6 +101,8 @@ export function yardFloor(x: number, z: number): number | null {
   const u = (x - RO[0]) * RU[0] + (z - RO[1]) * RU[1], v = (x - RO[0]) * RV[0] + (z - RO[1]) * RV[1]; if (u > 0 && u < RAMP.long && v > 0 && v < RAMP.deep + 0.2) return rampY(x, z);
   return inside(WATER_AT, x, z) || inside(STRIP_AT, x, z) ? STRIP_Y : null;
 }
+/** Corrugated canopy over the eastern half of the gate, for whoever flies: one lands on it and cannot pass through. */
+export const canopyRoof = (x: number, z: number): number | undefined => x > 369.5 && x < 375 && z > 251.5 && z < 260 && inside(CANOPY, x, z) ? CANOPY_Y : undefined;
 const deep = (x: number, z: number) => inside(WATER_AT, x, z) || inside(STRIP_AT, x, z);
 const ramp = [rampAt(0, 0), rampAt(RAMP.long, 0), rampAt(RAMP.long, RAMP.deep + 0.2), rampAt(0, RAMP.deep + 0.2)], sunk: P2[][] = [WATER_AT, STRIP_AT, ramp], near = (p: P2[], x: number, z: number, d: number) => inside(p, x, z) || p.some((a, i) => off(a, p[(i + 1) % p.length], x, z) < d);
 

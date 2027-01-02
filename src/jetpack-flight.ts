@@ -12,6 +12,8 @@ import { device } from './device';
 import { JETPACK, jetpackGeometry, jetpackMaterial } from './jetpack';
 import { DOCKS, SQUARE, dockState, setDock } from './jetpack-station';
 import { inStoreys, roofOver } from './hpsz-house-plan';
+import { canopyRoof } from './hpsz-yard-plan';
+import { inNewStoreys } from './new-house-plan';
 import { roofAt } from './roofs';
 import { SEASON } from './season';
 import { ASIDE, type Walker } from './walker';
@@ -91,13 +93,13 @@ export class Jetpack implements Body {
   }
 
   // ---- What is solid in the air.
-  private roof(x: number, z: number) { return roofOver(x, z) ?? roofAt(this.world, x, z) ?? shelterRoof(x, z, (a, b) => this.world.terrain(a, b)); }
+  private roof(x: number, z: number) { return roofOver(x, z) ?? canopyRoof(x, z) ?? roofAt(this.world, x, z) ?? shelterRoof(x, z, (a, b) => this.world.terrain(a, b)); }
   /** Whether a body with its feet at height y would be in something at this point. */
   hard(x: number, z: number, y: number): boolean {
     const w = this.world; if (!w.ready(x, z)) return true; let r = this.roof(x, z); const wall = w.blocked(x, z, y);
     if (wall && r === null) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = this.roof(x + a, z + b); if (q !== null && (r === null || q > r)) r = q; }
     if (r !== null && y < r - 0.5) { if (wall || y + TALL > r - 0.35) return true; } else if (wall && r === null && y < w.terrain(x, z) + (hedgeTop(x, z) ?? 3)) return true;
-    if (y < w.surface(x, z, y) - 0.45 || inStoreys(x, z, y, y + TALL)) return true;
+    if (y < w.surface(x, z, y) - 0.45 || inStoreys(x, z, y, y + TALL) || inNewStoreys(x, z, y, y + TALL)) return true;
     const d = w.deck(x, z, y + TALL + 1); if (d !== null && d > y + 0.5) return true;
     if (y + TALL > w.bores.ceiling(x, z, y)) return true;
     const a = (x - middle.x) * fx + (z - middle.z) * fz, b = (x - middle.x) * fz - (z - middle.z) * fx; // roof of the station

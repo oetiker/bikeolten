@@ -51,8 +51,8 @@ function stripe(b: Builder, p: P2, q: P2, w: number, y: (x: number, z: number) =
   const l = span(p, q), u = (q[0] - p[0]) / l, v = (q[1] - p[1]) / l, n = Math.ceil(l / 0.5), at = (t: number, e: number): V3 => { const x = p[0] + u * t - v * e, z = p[1] + v * t + u * e; return [x, y(x, z), z]; };
   for (let i = 0; i < n; i++) { const a = l * i / n, c = l * (i + 1) / n; b.fine.face([at(a, w / 2), at(c, w / 2), at(c, -w / 2), at(a, -w / 2)], [0, 1, 0], YELLOW); }
 }
-/** Zigzag lines of the bus stop before the house, one for each direction. */
-const ZIGZAG: P2[][] = [[[289, 223.1], [286.4, 223.4], [289, 225.4], [286.4, 227.1], [289, 228.9], [286.4, 231], [289, 233.8], [286.4, 236.4]], [[283.7, 225.9], [285.7, 227.1], [283.7, 229.2], [285.7, 230.9], [283.7, 232.6], [285.7, 234.3], [283.7, 236], [285.7, 237]]];
+/** Zigzag lines of the bus stop before the house, one for each direction, kept cleanly on the asphalt between the kerbs (x 284.5..290.5). */
+const ZIGZAG: P2[][] = [[[290.35, 223.1], [287.9, 223.4], [290.35, 225.4], [287.9, 227.1], [290.35, 228.9], [287.9, 231], [290.35, 233.8], [287.9, 236.4]], [[284.75, 225.9], [287.0, 227.1], [284.75, 229.2], [287.0, 230.9], [284.75, 232.6], [287.0, 234.3], [284.75, 236], [287.0, 237]]];
 const bus: Step = b => { for (const line of ZIGZAG) line.slice(1).forEach((q, i) => stripe(b, line[i], q, 0.18, (x, z) => b.ground(x, z) + 0.03)); };
 
 const street: Step = b => {
